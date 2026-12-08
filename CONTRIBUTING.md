@@ -32,12 +32,6 @@ Use your real name. Pull requests containing commits without a sign-off cannot b
 
 ## Before opening a pull request
 
-```sh
-# App
-cd app && flutter pub get --enforce-lockfile && flutter analyze && flutter test
+Run the checks listed under **Checks** in [`app/CLAUDE.md`](app/CLAUDE.md) and [`engine/CLAUDE.md`](engine/CLAUDE.md) for each side you changed. CI runs the same checks on every pull request.
 
-# Engine
-cd engine && uv sync --locked && uv run pytest
-```
-
-CI runs the same checks on every pull request.
+Architecture boundaries, testing principles and security rules are in [`.claude/rules/`](.claude/rules/). Several of them are enforced by tests and linters.
