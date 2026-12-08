@@ -19,6 +19,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
+          # Pinned: each Flutter release pins SDK packages (meta, vector_math, …),
+          # so pubspec.lock is only valid for the version it was generated with.
+          # Update this together with pubspec.lock when upgrading Flutter.
+          flutter-version: 3.47.0
           channel: stable
           cache: true
       - run: flutter pub get --enforce-lockfile
