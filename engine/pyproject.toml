@@ -9,7 +9,11 @@ requires-python = ">=3.13,<3.14"
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = [
+    "pyright>=1.1.414",
+    "pytest>=8",
+    "ruff>=0.17.6",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -20,3 +24,38 @@ packages = ["src/mintmancer_engine"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = ["gpu: needs a real CUDA GPU; skipped in CI (run with -m gpu)"]
+addopts = "-m 'not gpu'"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F",  # pycodestyle, pyflakes
+    "I",            # import sorting
+    "B",            # bugbear
+    "UP",           # pyupgrade
+    "S",            # security (bandit): shell=True, pickle, ...
+    "T20",          # no print(): stdout carries only JSON-RPC
+    "TID251",       # banned modules, see below
+    "ANN",          # type hints on every function in src/
+]
+
+[tool.ruff.lint.flake8-tidy-imports.banned-api]
+"socket".msg = "The Engine makes no network calls."
+"urllib".msg = "The Engine makes no network calls."
+"http.client".msg = "The Engine makes no network calls."
+"requests".msg = "The Engine makes no network calls."
+"httpx".msg = "The Engine makes no network calls."
+"pickle".msg = "Never unpickle data; load Model weights with torch.load(..., weights_only=True)."
+
+[tool.ruff.lint.per-file-ignores]
+# Tests use assert and start the Engine process with a fixed argument list.
+"tests/**" = ["S101", "S603", "ANN"]
+
+[tool.pyright]
+include = ["src"]
+typeCheckingMode = "standard"
+pythonVersion = "3.13"

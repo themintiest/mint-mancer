@@ -1,5 +1,25 @@
 # MintMancer
 
+Offline Windows desktop app for local AI image upscaling.
+
+| Folder | What | Instructions |
+|---|---|---|
+| `app/` | Flutter **App**: UI, settings, the Job queue | `app/CLAUDE.md` |
+| `engine/` | Python **Engine**: runs Jobs, talks to the App over JSON-RPC stdio | `engine/CLAUDE.md` |
+| `installer/` | Windows installer | |
+| `docs/` | Private planning: gitignored, its own repo, present only on maintainer machines | |
+
+Project-wide rules live in `.claude/rules/`: `architecture.md` (boundaries, ownership, import direction), `testing.md` and `security.md`.
+
+## Workflow
+
+- One branch per task, `task-<id>-<slug>`, merged through a pull request.
+- Sign off every commit (`git commit -s`); CI rejects unsigned commits.
+- Name things with the domain terms in `docs/GLOSSARY.md` (App, Engine, Job, Model, Architecture, Device, Target scale, …) in code, tests and commit messages.
+- Content from `docs/` stays in `docs/`. Commits, code comments and PR descriptions in this repo describe the change on its own terms, without task text, ADR text or internal notes.
+- One `.gitignore` at the repo root. Anchor subproject rules (for example `/app/build/`).
+- Before pushing, run the checks in `app/CLAUDE.md` and/or `engine/CLAUDE.md` for each side you touched.
+
 ## Agent skills
 
 ### Issue tracker

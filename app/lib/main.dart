@@ -15,9 +15,7 @@ class MintMancerApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return const MaterialApp(
       title: 'MintMancer',
-      home: Scaffold(
-        body: Center(child: Text('MintMancer')),
-      ),
+      home: Scaffold(body: Center(child: Text('MintMancer'))),
     );
   }
 }

@@ -77,3 +77,6 @@ htmlcov/
 # ---------------------------------------------------------------------------
 /installer/build/
 /installer/dist/
+
+# Claude Code: personal settings stay local; shared rules in .claude/rules/ are committed
+/.claude/settings.local.json

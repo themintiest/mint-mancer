@@ -1,0 +1,108 @@
+"""Static check of the Engine's import boundaries (see .claude/rules/architecture.md).
+
+This test reads source files as text; it does not import or exercise Engine code.
+"""
+
+import ast
+from pathlib import Path
+
+ENGINE = Path(__file__).resolve().parents[1]
+PACKAGE = "mintmancer_engine"
+SOURCE = ENGINE / "src" / PACKAGE
+TESTS = ENGINE / "tests"
+
+# Each Engine module (a top-level subpackage or module of mintmancer_engine) and the
+# Engine modules it may import. Imports point downward only:
+#   rpc -> jobs -> pipeline -> architectures, with imaging and devices beside them.
+# A module missing from this map fails the check: add it here and to
+# .claude/rules/architecture.md in the same change.
+ALLOWED_IMPORTS: dict[str, set[str]] = {
+    "rpc": {"jobs", "devices"},
+    "jobs": {"pipeline", "imaging", "devices"},
+    "pipeline": {"architectures", "imaging"},
+    "architectures": {"devices"},
+    "imaging": set(),
+    "devices": set(),
+}
+
+# Only these Engine modules may import torch.
+TORCH_ALLOWED = {"architectures", "devices"}
+
+# Package entry points may import any Engine module.
+ENTRY_POINTS = {"__init__", "__main__"}
+
+
+def imported_modules(path: Path) -> list[str]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    names: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            names.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom):
+            if node.level:
+                raise AssertionError(f"{path}: use absolute imports, not relative ones")
+            if node.module:
+                names.append(node.module)
+    return names
+
+
+def engine_module_of(name: str) -> str | None:
+    """`mintmancer_engine.jobs.run` -> `jobs`; anything outside the package -> None."""
+    parts = name.split(".")
+    if parts[0] != PACKAGE:
+        return None
+    return parts[1] if len(parts) > 1 else "__init__"
+
+
+def source_files() -> list[tuple[str, Path]]:
+    files = []
+    for path in sorted(SOURCE.rglob("*.py")):
+        relative = path.relative_to(SOURCE)
+        owner = relative.parts[0].removesuffix(".py")
+        files.append((owner, path))
+    return files
+
+
+def test_every_engine_module_is_in_the_layer_map():
+    unknown = {
+        owner for owner, _ in source_files() if owner not in ENTRY_POINTS | ALLOWED_IMPORTS.keys()
+    }
+    assert not unknown, f"Add {sorted(unknown)} to ALLOWED_IMPORTS and architecture.md"
+
+
+def test_engine_modules_import_only_downward():
+    violations = []
+    for owner, path in source_files():
+        if owner in ENTRY_POINTS:
+            continue
+        for name in imported_modules(path):
+            target = engine_module_of(name)
+            if target in (None, owner):
+                continue
+            if target not in ALLOWED_IMPORTS.get(owner, set()):
+                violations.append(f"{path.relative_to(ENGINE)}: {owner} -> {target}")
+    assert not violations, "Imports against the layer direction:\n" + "\n".join(violations)
+
+
+def test_only_architectures_and_devices_import_torch():
+    violations = [
+        str(path.relative_to(ENGINE))
+        for owner, path in source_files()
+        if owner not in TORCH_ALLOWED
+        for name in imported_modules(path)
+        if name.split(".")[0] == "torch"
+    ]
+    assert not violations, "torch imported outside architectures/devices:\n" + "\n".join(violations)
+
+
+def test_tests_use_only_the_public_package_surface():
+    violations = [
+        f"{path.relative_to(ENGINE)}: {name}"
+        for path in sorted(TESTS.rglob("*.py"))
+        for name in imported_modules(path)
+        if engine_module_of(name) not in (None, "__init__")
+    ]
+    assert not violations, (
+        "Tests drive the Engine process over stdio; they must not import Engine internals:\n"
+        + "\n".join(violations)
+    )
