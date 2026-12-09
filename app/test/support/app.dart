@@ -59,6 +59,17 @@ Future<void> setLanguage(
   await tester.pumpAndSettle();
 }
 
+/// Changes the color scheme as the Settings screen does, waits for the
+/// settings file to be written, and lets the App rebuild.
+Future<void> setColorScheme(
+  WidgetTester tester,
+  SettingsCubit settings,
+  ColorSchemePreference colorScheme,
+) async {
+  await tester.runAsync(() => settings.setColorScheme(colorScheme));
+  await tester.pumpAndSettle();
+}
+
 /// Removes the App, as when it exits, so that it can be pumped again.
 Future<void> closeApp(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());

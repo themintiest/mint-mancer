@@ -68,6 +68,12 @@ lib/src/state/             shared Cubits and Blocs (for example the Job queue), 
 - Every folder in `ui/` is `shell` or a Workspace, and every folder in `state/` is a Workspace.
 - `import_boundaries_test.dart` enforces this from its `appWorkspaces` list. To add a Workspace, add its name there and to the first line of this section in the same change.
 
+### Colors
+
+- Every color value lives in the palette in `lib/src/theme/design_tokens.dart`, and each color scheme's roles point at palette entries: Material roles in a `ColorScheme`, the rest in the `AppColors` theme extension.
+- Widgets read roles only, through `Theme.of(context).colorScheme` and `AppColors.of(context)`.
+- `test/color_tokens_check_test.dart` enforces this: outside `lib/src/theme/` it fails on `Color(…)`, `Color.fromARGB`, `Color.fromRGBO`, `Color.from`, `Colors.<name>` and `CupertinoColors.<name>` (`Colors.transparent` is allowed), and on any use of `Palette` or import of `design_tokens.dart`.
+
 ## Scope
 
 Create a module when a task needs it, under the names above. The maps list the agreed names, so they can include modules that don't exist yet; that's fine.

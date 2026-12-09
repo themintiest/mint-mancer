@@ -2,7 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 
 export 'package:mintmancer/src/services/settings_service.dart'
-    show LanguagePreference, Settings;
+    show ColorSchemePreference, LanguagePreference, Settings;
 
 /// The user's preferences. Every change applies at once and is saved.
 class SettingsCubit extends Cubit<Settings> {
@@ -16,6 +16,9 @@ class SettingsCubit extends Cubit<Settings> {
 
   Future<void> setLanguage(LanguagePreference language) =>
       _update(state.copyWith(language: language));
+
+  Future<void> setColorScheme(ColorSchemePreference colorScheme) =>
+      _update(state.copyWith(colorScheme: colorScheme));
 
   Future<void> _update(Settings settings) async {
     if (settings == state) return;

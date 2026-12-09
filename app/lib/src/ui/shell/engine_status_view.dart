@@ -4,8 +4,6 @@ import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 
 /// The Engine's handshake outcome and the detected Devices.
-///
-/// The widgets use the default theme only.
 class EngineStatusView extends StatelessWidget {
   const EngineStatusView({super.key});
 
