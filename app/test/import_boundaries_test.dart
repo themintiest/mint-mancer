@@ -23,6 +23,20 @@ const allowedImports = <String, Set<String>>{
 /// Modules that must stay plain Dart, with no Flutter imports.
 const pureDartModules = {'services', 'engine_client'};
 
+/// The Workspaces, one per Media type. Each has a folder in `ui/` and may have
+/// one in `state/`. A folder in `ui/` or `state/` that is neither a Workspace
+/// nor `ui/shell` fails the check: add a new Workspace here and to
+/// .claude/rules/architecture.md in the same change.
+const appWorkspaces = {'image'};
+
+/// The shared shell (navigation rail, Settings, About) in `ui/`.
+const shellFolder = 'shell';
+
+/// The one file of a Workspace that the shell may import: the file that
+/// defines the Workspace's entry widget, `ui/<workspace>/<workspace>_workspace.dart`.
+String workspaceEntryFile(String workspace) =>
+    'ui/$workspace/${workspace}_workspace.dart';
+
 final _importPattern = RegExp(
   r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
   multiLine: true,
@@ -59,6 +73,95 @@ String? _moduleOfImport(String uri) {
   return uri.substring(prefix.length).split('/').first;
 }
 
+/// `lib/src/ui/image/x.dart` -> `ui/image/x.dart`; files outside lib/src/ -> null.
+String? _srcPathOfFile(String path) {
+  final normalized = path.replaceAll(r'\', '/');
+  const marker = 'lib/src/';
+  final start = normalized.indexOf(marker);
+  return start < 0 ? null : normalized.substring(start + marker.length);
+}
+
+/// `package:mintmancer/src/ui/image/x.dart` -> `ui/image/x.dart`.
+String? _srcPathOfImport(String uri) {
+  const prefix = 'package:mintmancer/src/';
+  return uri.startsWith(prefix) ? uri.substring(prefix.length) : null;
+}
+
+/// `ui/image/x.dart` or `state/image/y.dart` -> `image`; shared code -> null.
+String? _workspaceOf(String srcPath, Set<String> workspaces) {
+  final parts = srcPath.split('/');
+  if (parts.length < 3 || !{'ui', 'state'}.contains(parts[0])) return null;
+  return workspaces.contains(parts[1]) ? parts[1] : null;
+}
+
+/// Files in `ui/` and `state/` that sit outside the agreed folders.
+/// Takes paths relative to lib/src/.
+List<String> workspaceLayoutViolations(
+  Iterable<String> srcPaths, {
+  Set<String> workspaces = appWorkspaces,
+}) => [
+  for (final path in srcPaths)
+    if (_layoutProblem(path, workspaces) case final problem?) '$path: $problem',
+];
+
+String? _layoutProblem(String srcPath, Set<String> workspaces) {
+  final parts = srcPath.split('/');
+  switch (parts[0]) {
+    case 'ui':
+      if (parts.length < 3) {
+        return 'ui files live in ui/$shellFolder/ or a Workspace folder';
+      }
+      if (parts[1] != shellFolder && !workspaces.contains(parts[1])) {
+        return "'${parts[1]}' is not ui/$shellFolder/ or a Workspace "
+            '(add new Workspaces to `appWorkspaces`)';
+      }
+    case 'state':
+      if (parts.length >= 3 && !workspaces.contains(parts[1])) {
+        return "'${parts[1]}' is not a Workspace; shared Cubits and Blocs "
+            'sit directly in state/';
+      }
+  }
+  return null;
+}
+
+/// Imports that cross a Workspace boundary. Takes each file's path relative to
+/// lib/src/ and the URIs it imports.
+///
+/// - A Workspace never imports another Workspace's `ui` or `state` code.
+/// - Shared code imports no Workspace code, except that `ui/shell` may import
+///   a Workspace's entry widget file.
+List<String> workspaceImportViolations(
+  Map<String, Iterable<String>> importsBySrcPath, {
+  Set<String> workspaces = appWorkspaces,
+}) => [
+  for (final MapEntry(key: path, value: uris) in importsBySrcPath.entries)
+    for (final uri in uris)
+      if (_workspaceImportProblem(path, uri, workspaces) case final problem?)
+        '$path -> $uri: $problem',
+];
+
+String? _workspaceImportProblem(
+  String ownerPath,
+  String uri,
+  Set<String> workspaces,
+) {
+  final targetPath = _srcPathOfImport(uri);
+  if (targetPath == null) return null;
+  final target = _workspaceOf(targetPath, workspaces);
+  if (target == null) return null;
+  final owner = _workspaceOf(ownerPath, workspaces);
+  if (owner == target) return null;
+  if (owner != null) {
+    return "the '$owner' Workspace imports the '$target' Workspace; "
+        'move shared code to ui/$shellFolder/ or services';
+  }
+  final inShell = ownerPath.startsWith('ui/$shellFolder/');
+  if (inShell && targetPath == workspaceEntryFile(target)) return null;
+  return inShell
+      ? 'ui/$shellFolder may import only ${workspaceEntryFile(target)}'
+      : "shared code imports the '$target' Workspace";
+}
+
 Iterable<String> _imports(File file) =>
     _importPattern.allMatches(file.readAsStringSync()).map((m) => m.group(1)!);
 
@@ -89,6 +192,130 @@ void main() {
       }
     }
     expect(violations, isEmpty);
+  });
+
+  test('ui and state folders are the shell or a Workspace', () {
+    expect(
+      workspaceLayoutViolations([
+        for (final f in libFiles) ?_srcPathOfFile(f.path),
+      ]),
+      isEmpty,
+    );
+  });
+
+  test('Workspaces stay apart', () {
+    expect(
+      workspaceImportViolations({
+        for (final f in libFiles) ?_srcPathOfFile(f.path): _imports(f),
+      }),
+      isEmpty,
+    );
+  });
+
+  group('the Workspace check', () {
+    // Planted layouts, as paths relative to lib/src/. They exist only in this
+    // test; `video` stands in for a second Workspace.
+    const planted = {'image', 'video'};
+    const image = 'package:mintmancer/src/ui/image/image_workspace.dart';
+    const imagePanel = 'package:mintmancer/src/ui/image/upscale_panel.dart';
+    const imageCubit = 'package:mintmancer/src/state/image/upscale_cubit.dart';
+
+    List<String> check(Map<String, List<String>> files) =>
+        workspaceImportViolations(files, workspaces: planted);
+
+    test('passes a correct layout', () {
+      expect(
+        check({
+          'ui/shell/app_shell.dart': [
+            image,
+            'package:mintmancer/src/ui/video/video_workspace.dart',
+            'package:mintmancer/src/state/job_queue_cubit.dart',
+          ],
+          'ui/image/image_workspace.dart': [
+            imagePanel,
+            imageCubit,
+            'package:mintmancer/src/ui/shell/section_header.dart',
+            'package:mintmancer/src/state/job_queue_cubit.dart',
+            'package:mintmancer/src/l10n/strings.dart',
+          ],
+          'state/image/upscale_cubit.dart': [
+            'package:mintmancer/src/services/job_queue.dart',
+          ],
+        }),
+        isEmpty,
+      );
+    });
+
+    test('fails a cross-Workspace import in ui', () {
+      expect(
+        check({
+          'ui/video/video_workspace.dart': [image],
+        }),
+        hasLength(1),
+      );
+    });
+
+    test('fails a cross-Workspace import in state', () {
+      expect(
+        check({
+          'state/video/frames_cubit.dart': [imageCubit],
+        }),
+        hasLength(1),
+      );
+    });
+
+    test("fails a Workspace's ui importing another Workspace's state", () {
+      expect(
+        check({
+          'ui/video/video_workspace.dart': [imageCubit],
+        }),
+        hasLength(1),
+      );
+    });
+
+    test('fails the shell importing past the entry widget', () {
+      expect(
+        check({
+          'ui/shell/app_shell.dart': [imagePanel],
+        }),
+        hasLength(1),
+      );
+    });
+
+    test('fails shared code importing a Workspace', () {
+      expect(
+        check({
+          'state/job_queue_cubit.dart': [imageCubit],
+          'ui/shell/settings/settings_page.dart': [imageCubit],
+        }),
+        hasLength(2),
+      );
+    });
+
+    test('fails files outside the shell and the Workspace folders', () {
+      expect(
+        workspaceLayoutViolations([
+          'ui/home.dart',
+          'ui/settings/settings_page.dart',
+          'state/shared/job_queue_cubit.dart',
+        ], workspaces: planted),
+        hasLength(3),
+      );
+    });
+
+    test('passes files in the shell and the Workspace folders', () {
+      expect(
+        workspaceLayoutViolations([
+          'ui/shell/app_shell.dart',
+          'ui/shell/settings/settings_page.dart',
+          'ui/image/image_workspace.dart',
+          'state/image/upscale_cubit.dart',
+          'state/video/frames_cubit.dart',
+          'state/job_queue_cubit.dart',
+        ], workspaces: planted),
+        isEmpty,
+      );
+    });
   });
 
   test('services and engine_client are plain Dart', () {
