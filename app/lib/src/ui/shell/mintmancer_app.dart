@@ -7,6 +7,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
+import 'package:mintmancer/src/theme/app_theme.dart';
 import 'package:mintmancer/src/ui/shell/engine_status_view.dart';
 
 /// Root widget of the MintMancer App.
@@ -60,6 +61,9 @@ class _MintMancerAppState extends State<MintMancerApp> {
       child: BlocBuilder<SettingsCubit, Settings>(
         builder: (context, settings) => MaterialApp(
           title: 'MintMancer',
+          theme: lightTheme,
+          darkTheme: darkTheme,
+          themeMode: _themeMode(settings.colorScheme),
           locale: _locale(settings.language),
           supportedLocales: AppLocalizations.supportedLocales,
           localizationsDelegates: const [
@@ -81,4 +85,11 @@ class _MintMancerAppState extends State<MintMancerApp> {
     LanguagePreference.english => const Locale('en'),
     LanguagePreference.vietnamese => const Locale('vi'),
   };
+
+  static ThemeMode _themeMode(ColorSchemePreference colorScheme) =>
+      switch (colorScheme) {
+        ColorSchemePreference.system => ThemeMode.system,
+        ColorSchemePreference.light => ThemeMode.light,
+        ColorSchemePreference.dark => ThemeMode.dark,
+      };
 }

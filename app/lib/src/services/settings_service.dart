@@ -10,13 +10,24 @@ enum LanguagePreference {
   vietnamese,
 }
 
+/// The color scheme the user chose for the App.
+enum ColorSchemePreference {
+  /// Follow Windows' light or dark app mode.
+  system,
+  light,
+  dark,
+}
+
 /// The user's preferences, as saved in the settings file.
 ///
 /// To add a preference: add a field with its default, read it in [fromJson]
 /// (falling back to the default on its own, so one bad value doesn't reset the
 /// others), write it in [toJson], and add it to [copyWith].
 class Settings {
-  const Settings({this.language = LanguagePreference.system});
+  const Settings({
+    this.language = LanguagePreference.system,
+    this.colorScheme = ColorSchemePreference.system,
+  });
 
   /// Reads settings from the file's JSON. A missing or invalid value falls
   /// back to its default.
@@ -26,21 +37,37 @@ class Settings {
       LanguagePreference.values,
       const Settings().language,
     ),
+    colorScheme: _enumByName(
+      json['color_scheme'],
+      ColorSchemePreference.values,
+      const Settings().colorScheme,
+    ),
   );
 
   final LanguagePreference language;
+  final ColorSchemePreference colorScheme;
 
-  Map<String, Object?> toJson() => {'language': language.name};
+  Map<String, Object?> toJson() => {
+    'language': language.name,
+    'color_scheme': colorScheme.name,
+  };
 
-  Settings copyWith({LanguagePreference? language}) =>
-      Settings(language: language ?? this.language);
+  Settings copyWith({
+    LanguagePreference? language,
+    ColorSchemePreference? colorScheme,
+  }) => Settings(
+    language: language ?? this.language,
+    colorScheme: colorScheme ?? this.colorScheme,
+  );
 
   @override
   bool operator ==(Object other) =>
-      other is Settings && other.language == language;
+      other is Settings &&
+      other.language == language &&
+      other.colorScheme == colorScheme;
 
   @override
-  int get hashCode => language.hashCode;
+  int get hashCode => Object.hash(language, colorScheme);
 }
 
 T _enumByName<T extends Enum>(Object? value, List<T> values, T fallback) {
