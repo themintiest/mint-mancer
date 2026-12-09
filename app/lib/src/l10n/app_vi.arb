@@ -1,0 +1,18 @@
+{
+  "@@locale": "vi",
+  "engineStarting": "Đang khởi động MintMancer…",
+  "engineIncompatible": "MintMancer chưa được cài đặt đúng cách. Hãy cài đặt lại MintMancer.",
+  "engineFailed": "MintMancer không thể khởi động bộ phận xử lý. Hãy cài đặt lại MintMancer.",
+  "devicesHeading": "Thiết bị",
+  "deviceCpu": "CPU: {name}",
+  "deviceCpuUnnamed": "Bộ xử lý",
+  "deviceGpuUnnamed": "Card đồ họa NVIDIA",
+  "deviceUnnamed": "Thiết bị",
+  "deviceReady": "Sẵn sàng",
+  "deviceMemory": "{gigabytes} GB",
+  "deviceSlow": "chậm",
+  "deviceNoNvidiaGpu": "Không tìm thấy card đồ họa NVIDIA",
+  "deviceDriverTooOld": "Trình điều khiển NVIDIA {found} đã quá cũ; cần phiên bản {required} trở lên",
+  "deviceDetectionFailed": "Không thể kiểm tra card đồ họa NVIDIA",
+  "deviceUnusable": "Không thể dùng thiết bị này"
+}

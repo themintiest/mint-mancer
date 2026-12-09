@@ -3,17 +3,25 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
+import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/ui/shell/engine_status_view.dart';
 
 /// Root widget of the MintMancer App.
 ///
-/// It owns [engineCubit]: it starts the Engine when shown, and stops it when
-/// the App exits or this widget goes away.
+/// It owns [engineCubit] and [settingsCubit]: it starts the Engine when shown,
+/// and stops it when the App exits or this widget goes away.
 class MintMancerApp extends StatefulWidget {
-  const MintMancerApp({super.key, required this.engineCubit});
+  const MintMancerApp({
+    super.key,
+    required this.engineCubit,
+    required this.settingsCubit,
+  });
 
   final EngineCubit engineCubit;
+  final SettingsCubit settingsCubit;
 
   @override
   State<MintMancerApp> createState() => _MintMancerAppState();
@@ -38,17 +46,39 @@ class _MintMancerAppState extends State<MintMancerApp> {
   void dispose() {
     _lifecycle.dispose();
     unawaited(widget.engineCubit.close());
+    unawaited(widget.settingsCubit.close());
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return BlocProvider.value(
-      value: widget.engineCubit,
-      child: const MaterialApp(
-        title: 'MintMancer',
-        home: Scaffold(body: EngineStatusView()),
+    return MultiBlocProvider(
+      providers: [
+        BlocProvider.value(value: widget.engineCubit),
+        BlocProvider.value(value: widget.settingsCubit),
+      ],
+      child: BlocBuilder<SettingsCubit, Settings>(
+        builder: (context, settings) => MaterialApp(
+          title: 'MintMancer',
+          locale: _locale(settings.language),
+          supportedLocales: AppLocalizations.supportedLocales,
+          localizationsDelegates: const [
+            AppLocalizations.delegate,
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: const Scaffold(body: EngineStatusView()),
+        ),
       ),
     );
   }
+
+  /// The locale for [language]; null follows Windows, and an unsupported
+  /// Windows language resolves to the first supported locale, English.
+  static Locale? _locale(LanguagePreference language) => switch (language) {
+    LanguagePreference.system => null,
+    LanguagePreference.english => const Locale('en'),
+    LanguagePreference.vietnamese => const Locale('vi'),
+  };
 }

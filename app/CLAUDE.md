@@ -45,7 +45,8 @@ To add a Workspace (for example `video`):
 
 ## Text and colors
 
-- Every user-facing string comes from the localization files (`l10n`), in English and Vietnamese.
+- Every user-facing string comes from the localization files (`l10n`), in English and Vietnamese. Add it to `lib/src/l10n/app_en.arb` (the template, with a `description`) and to `app_vi.arb`; `test/l10n_test.dart` fails on a key missing from either. `flutter pub get` generates `AppLocalizations` into `lib/src/l10n/generated/`, which is not committed.
+- Add each new screen or state to `test/vietnamese_layout_test.dart`, which renders it in Vietnamese at the minimum window size and fails on overflow.
 - Every color comes from the design tokens (`theme`).
 
 ## Tests
