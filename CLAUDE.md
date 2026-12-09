@@ -6,6 +6,7 @@ Offline Windows desktop app for local AI image upscaling.
 |---|---|---|
 | `app/` | Flutter **App**: UI, settings, the Job queue | `app/CLAUDE.md` |
 | `engine/` | Python **Engine**: runs Jobs, talks to the App over JSON-RPC stdio | `engine/CLAUDE.md` |
+| `protocol/` | `protocol.schema.json`: the App ↔ Engine protocol, shared by both sides' tests | |
 | `installer/` | Windows installer | |
 | `docs/` | Private planning: gitignored, its own repo, present only on maintainer machines | |
 

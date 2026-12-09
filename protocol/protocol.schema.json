@@ -1,0 +1,182 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mintmancer.invalid/protocol.schema.json",
+  "title": "MintMancer App <-> Engine protocol",
+  "description": "JSON-RPC 2.0 over the Engine's stdin and stdout. Each message is one line of UTF-8 JSON ending in a newline. The Engine's stdout carries only these messages. Messages carry codes and parameters, never user-facing text. Validate a message against the definition in $defs that names it.",
+  "x-protocol-version": 1,
+  "$defs": {
+    "Id": {
+      "description": "A request id, chosen by the sender of the request.",
+      "type": ["integer", "string"]
+    },
+
+    "EngineHelloRequest": {
+      "description": "Sent by the App once, right after it starts the Engine.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/Id" },
+        "method": { "const": "engine.hello" },
+        "params": { "type": "object", "additionalProperties": false }
+      },
+      "required": ["jsonrpc", "id", "method"],
+      "additionalProperties": false
+    },
+
+    "EngineHelloResponse": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/Id" },
+        "result": { "$ref": "#/$defs/EngineHelloResult" }
+      },
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false
+    },
+
+    "EngineHelloResult": {
+      "type": "object",
+      "properties": {
+        "protocol_version": {
+          "description": "The Engine's protocol version. The App refuses to work with an Engine whose version differs from its own.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "engine_version": { "type": "string", "minLength": 1 },
+        "devices": {
+          "description": "Every Device the Engine detected, usable or not. The CPU is always listed and usable.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Device" }
+        },
+        "models": {
+          "description": "The installed Models.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Model" }
+        },
+        "tasks": {
+          "description": "The Tasks the Engine can run.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Task" }
+        }
+      },
+      "required": ["protocol_version", "engine_version", "devices", "models", "tasks"],
+      "additionalProperties": false
+    },
+
+    "Device": {
+      "description": "A Device. The App treats `id` as opaque and passes it back unchanged. A `cuda` entry with no `name` stands for the absence of a usable NVIDIA GPU (reason `no_nvidia_gpu` or `detection_failed`).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["cuda", "cpu"] },
+        "name": { "type": "string", "minLength": 1 },
+        "memory_bytes": {
+          "description": "Total memory of a GPU.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "driver_version": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["usable", "unusable"] },
+        "reason": { "$ref": "#/$defs/DeviceReason" }
+      },
+      "required": ["id", "kind", "status"],
+      "additionalProperties": false,
+      "if": { "properties": { "status": { "const": "unusable" } } },
+      "then": { "required": ["reason"] },
+      "else": { "not": { "required": ["reason"] } }
+    },
+
+    "DeviceReason": {
+      "description": "Why a Device is unusable.",
+      "oneOf": [
+        {
+          "description": "No NVIDIA GPU was found.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "no_nvidia_gpu" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "The NVIDIA driver is older than the Engine needs.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "driver_too_old" },
+            "params": {
+              "type": "object",
+              "properties": {
+                "found": { "type": "string", "minLength": 1 },
+                "required": { "type": "string", "minLength": 1 }
+              },
+              "required": ["found", "required"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "An NVIDIA driver is installed, but GPU detection failed. Technical detail goes to the Engine's log only.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "detection_failed" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        }
+      ]
+    },
+
+    "Model": {
+      "description": "An installed Model.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "architecture": { "type": "string", "minLength": 1 },
+        "runtime": { "type": "string", "minLength": 1 }
+      },
+      "required": ["id", "architecture", "runtime"],
+      "additionalProperties": false
+    },
+
+    "Task": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The Task id, for example `image_upscaling`.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "media_type": { "enum": ["image", "video"] }
+      },
+      "required": ["id", "media_type"],
+      "additionalProperties": false
+    },
+
+    "ErrorResponse": {
+      "description": "A JSON-RPC error. `message` is technical text for logs, never shown to the user.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "oneOf": [{ "$ref": "#/$defs/Id" }, { "type": "null" }] },
+        "error": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "description": "-32700 parse error, -32600 invalid request, -32601 method not found, -32602 invalid params, -32603 internal error.",
+              "enum": [-32700, -32600, -32601, -32602, -32603]
+            },
+            "message": { "type": "string" }
+          },
+          "required": ["code", "message"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["jsonrpc", "id", "error"],
+      "additionalProperties": false
+    }
+  }
+}

@@ -13,6 +13,10 @@ flutter analyze                                      # lint; any issue fails CI
 flutter test
 ```
 
+## Running
+
+The App starts the Engine with the Python named by `MINTMANCER_ENGINE_PYTHON`, or with `engine/python/python.exe` next to the App's executable when it is unset. For development, run `uv sync` in `engine/` and point the variable at `engine/.venv/Scripts/python.exe`. The shared run configuration `.run/MintMancer.run.xml` does that.
+
 ## Layout
 
 Code lives in `lib/src/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`: `ui` → `state` → `services` → `engine_client`, plus `l10n` and `theme` for `ui`. Import other App files as `package:mintmancer/...`.
