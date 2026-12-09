@@ -1,0 +1,78 @@
+import 'package:desktop_drop/desktop_drop.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:mintmancer/src/state/engine_cubit.dart';
+import 'package:mintmancer/src/state/incoming_files_cubit.dart';
+import 'package:mintmancer/src/state/navigation_cubit.dart';
+import 'package:mintmancer/src/ui/image/image_workspace.dart';
+import 'package:mintmancer/src/ui/shell/about_page.dart';
+import 'package:mintmancer/src/ui/shell/choose_image.dart';
+import 'package:mintmancer/src/ui/shell/navigation_rail.dart';
+import 'package:mintmancer/src/ui/shell/reinstall_screen.dart';
+import 'package:mintmancer/src/ui/shell/settings_page.dart';
+
+/// The App's main window: the navigation rail beside the current page.
+///
+/// Files dropped anywhere in the window, and Ctrl+O, go to the Image
+/// Workspace, which opens first. When the Engine doesn't match the App, the
+/// reinstall screen takes over the whole window.
+class AppShell extends StatelessWidget {
+  const AppShell({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final engine = context.watch<EngineCubit>().state;
+    if (engine is EngineIncompatible) return const ReinstallScreen();
+
+    final incoming = context.read<IncomingFilesCubit>();
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.keyO, control: true): () =>
+            chooseImage(context),
+      },
+      child: Focus(
+        autofocus: true,
+        child: DropTarget(
+          onDragEntered: (_) => incoming.dragEntered(),
+          onDragExited: (_) => incoming.dragExited(),
+          onDragDone: (details) => deliverFiles(context, [
+            for (final file in details.files) file.path,
+          ]),
+          child: Scaffold(
+            body: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const AppNavigationRail(),
+                // Toasts appear at the bottom of the content area, beside the
+                // rail.
+                Expanded(
+                  child: ScaffoldMessenger(
+                    child: Scaffold(body: _CurrentPage()),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CurrentPage extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) {
+    final destination = context.watch<NavigationCubit>().state;
+    // The Workspace stays alive behind Settings and About, so its image and
+    // settings are kept.
+    return IndexedStack(
+      index: switch (destination) {
+        WorkspaceDestination() => 0,
+        SettingsDestination() => 1,
+        AboutDestination() => 2,
+      },
+      children: const [ImageWorkspace(), SettingsPage(), AboutPage()],
+    );
+  }
+}

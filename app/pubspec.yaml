@@ -28,6 +28,8 @@ environment:
 # the latest version available on pub.dev. To see which dependencies have newer
 # versions available, run `flutter pub outdated`.
 dependencies:
+  desktop_drop: ^0.8.4
+  file_selector: ^1.1.0
   flutter:
     sdk: flutter
   flutter_bloc: ^9.1.2
@@ -74,6 +76,10 @@ flutter:
   # Be Vietnam Pro, SIL Open Font License 1.1 (OFL.txt next to the fonts).
   assets:
     - assets/fonts/BeVietnamPro/OFL.txt
+    # MintMancer's license, shown on the About page.
+    - assets/legal/
+    # Notices for the software the installer bundles, shown on the license page.
+    - assets/licenses/
   fonts:
     - family: Be Vietnam Pro
       fonts:

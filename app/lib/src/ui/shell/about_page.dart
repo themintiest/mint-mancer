@@ -1,0 +1,137 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
+import 'package:mintmancer/src/ui/shell/page_layout.dart';
+
+/// The App's version: the `version` in pubspec.yaml, without the build number.
+const appVersion = '1.0.0';
+
+/// The About page: the App, its version and its legal notices.
+class AboutPage extends StatelessWidget {
+  const AboutPage({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final textTheme = Theme.of(context).textTheme;
+    return SingleColumnPage(
+      children: [
+        Row(
+          spacing: 16,
+          children: [
+            Container(
+              width: 48,
+              height: 48,
+              decoration: BoxDecoration(
+                color: colors.primaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Icon(Icons.auto_awesome, color: colors.onPrimaryContainer),
+            ),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('MintMancer', style: textTheme.headlineSmall),
+                  Text(
+                    l10n.aboutVersion(appVersion),
+                    style: textTheme.bodyMedium?.copyWith(
+                      color: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        Text(l10n.aboutTagline, style: textTheme.bodyLarge),
+        SectionCard(
+          children: [
+            Text(l10n.aboutCopyright),
+            Text(l10n.aboutWarranty),
+            Text(l10n.aboutCudaPermission),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                FilledButton.tonal(
+                  onPressed: () => _showLicense(context),
+                  child: Text(l10n.viewLicense),
+                ),
+                FilledButton.tonal(
+                  onPressed: () => showLicensePage(
+                    context: context,
+                    applicationName: 'MintMancer',
+                    applicationVersion: appVersion,
+                    applicationLegalese: l10n.aboutCopyright,
+                  ),
+                  child: Text(l10n.thirdPartyLicenses),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  static Future<void> _showLicense(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (context) => const _LicenseDialog(),
+  );
+}
+
+/// The full license, always in English: the GPL text, then the additional
+/// permission for the NVIDIA CUDA libraries.
+class _LicenseDialog extends StatefulWidget {
+  const _LicenseDialog();
+
+  @override
+  State<_LicenseDialog> createState() => _LicenseDialogState();
+}
+
+class _LicenseDialogState extends State<_LicenseDialog> {
+  late final Future<String> _text = _load();
+
+  static Future<String> _load() async {
+    final gpl = await rootBundle.loadString('assets/legal/LICENSE');
+    final permission = await rootBundle.loadString(
+      'assets/legal/LICENSE-ADDITIONAL-PERMISSION.md',
+    );
+    return '$gpl\n\n$permission';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.licenseDialogTitle),
+      content: SizedBox(
+        width: 640,
+        child: FutureBuilder(
+          future: _text,
+          builder: (context, snapshot) => switch (snapshot.data) {
+            final text? => Scrollbar(
+              thumbVisibility: true,
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.only(right: 16),
+                child: SelectableText(
+                  text,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
+            ),
+            null => const Center(child: CircularProgressIndicator()),
+          },
+        ),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(l10n.closeAction),
+        ),
+      ],
+    );
+  }
+}

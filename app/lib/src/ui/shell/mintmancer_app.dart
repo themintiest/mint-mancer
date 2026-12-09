@@ -6,9 +6,12 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
+import 'package:mintmancer/src/state/incoming_files_cubit.dart';
+import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
-import 'package:mintmancer/src/ui/shell/engine_status_view.dart';
+import 'package:mintmancer/src/ui/shell/app_shell.dart';
+import 'package:mintmancer/src/ui/shell/licenses.dart';
 
 /// Root widget of the MintMancer App.
 ///
@@ -30,10 +33,13 @@ class MintMancerApp extends StatefulWidget {
 
 class _MintMancerAppState extends State<MintMancerApp> {
   late final AppLifecycleListener _lifecycle;
+  late final _navigation = NavigationCubit(widget.settingsCubit);
+  final _incomingFiles = IncomingFilesCubit();
 
   @override
   void initState() {
     super.initState();
+    registerLicenses();
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
     unawaited(widget.engineCubit.start());
   }
@@ -47,6 +53,8 @@ class _MintMancerAppState extends State<MintMancerApp> {
   void dispose() {
     _lifecycle.dispose();
     unawaited(widget.engineCubit.close());
+    unawaited(_navigation.close());
+    unawaited(_incomingFiles.close());
     unawaited(widget.settingsCubit.close());
     super.dispose();
   }
@@ -57,6 +65,8 @@ class _MintMancerAppState extends State<MintMancerApp> {
       providers: [
         BlocProvider.value(value: widget.engineCubit),
         BlocProvider.value(value: widget.settingsCubit),
+        BlocProvider.value(value: _navigation),
+        BlocProvider.value(value: _incomingFiles),
       ],
       child: BlocBuilder<SettingsCubit, Settings>(
         builder: (context, settings) => MaterialApp(
@@ -72,7 +82,7 @@ class _MintMancerAppState extends State<MintMancerApp> {
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
-          home: const Scaffold(body: EngineStatusView()),
+          home: const AppShell(),
         ),
       ),
     );

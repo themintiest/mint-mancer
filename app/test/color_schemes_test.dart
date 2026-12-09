@@ -87,7 +87,7 @@ const boundaryPairs = [
 
 /// Every role of the Theme the App shows, by name.
 Map<String, Color> rolesOnScreen(WidgetTester tester) {
-  final context = tester.element(find.byType(Scaffold));
+  final context = tester.element(find.byType(Scaffold).first);
   final s = Theme.of(context).colorScheme;
   final a = AppColors.of(context);
   return {
@@ -144,10 +144,12 @@ Map<String, int> argb(Map<String, Color> roles) => {
 /// The background color the App paints behind its pages.
 Color windowColor(WidgetTester tester) => tester
     .widget<Material>(
-      find.descendant(
-        of: find.byType(Scaffold),
-        matching: find.byType(Material),
-      ),
+      find
+          .descendant(
+            of: find.byType(Scaffold).first,
+            matching: find.byType(Material),
+          )
+          .first,
     )
     .color!;
 
