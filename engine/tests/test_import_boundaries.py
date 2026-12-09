@@ -10,15 +10,20 @@ ENGINE = Path(__file__).resolve().parents[1]
 PACKAGE = "mintmancer_engine"
 SOURCE = ENGINE / "src" / PACKAGE
 TESTS = ENGINE / "tests"
+# The fake upscaler, injected into the Engine process. It implements the upscaling
+# contract, so it may import what an Architecture's implementation sees.
+FAKES = TESTS / "fakes"
+FAKES_MAY_IMPORT = {"architectures", "jobs"}
 
 # Each Engine module (a top-level subpackage or module of mintmancer_engine) and the
 # Engine modules it may import. Imports point downward only:
 #   rpc -> jobs -> pipeline -> architectures, with imaging and devices beside them.
+# pipeline and architectures belong to the Image Upscaling Task.
 # A module missing from this map fails the check: add it here and to
 # .claude/rules/architecture.md in the same change.
 ALLOWED_IMPORTS: dict[str, set[str]] = {
     "rpc": {"jobs", "devices"},
-    "jobs": {"pipeline", "imaging", "devices"},
+    "jobs": {"pipeline", "architectures", "imaging", "devices"},
     "pipeline": {"architectures", "imaging"},
     "architectures": {"devices"},
     "imaging": set(),
@@ -99,10 +104,26 @@ def test_tests_use_only_the_public_package_surface():
     violations = [
         f"{path.relative_to(ENGINE)}: {name}"
         for path in sorted(TESTS.rglob("*.py"))
+        if not path.is_relative_to(FAKES)
         for name in imported_modules(path)
         if engine_module_of(name) not in (None, "__init__")
     ]
     assert not violations, (
         "Tests drive the Engine process over stdio; they must not import Engine internals:\n"
         + "\n".join(violations)
+    )
+
+
+def test_the_fake_upscaler_uses_only_the_contract_and_the_model_table():
+    violations = [
+        f"{path.relative_to(ENGINE)}: {name}"
+        for path in sorted(FAKES.rglob("*.py"))
+        for name in imported_modules(path)
+        if engine_module_of(name) not in {None, "__init__", *FAKES_MAY_IMPORT}
+    ]
+    assert not violations, (
+        "The fake may import only "
+        + str(sorted(FAKES_MAY_IMPORT))
+        + ":\n"
+        + ("\n".join(violations))
     )

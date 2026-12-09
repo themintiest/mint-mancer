@@ -33,6 +33,8 @@ class Device:
     kind: str
     name: str | None = None
     memory_bytes: int | None = None
+    # Free memory when the Devices were detected: a snapshot, for sizing a Job's work.
+    free_memory_bytes: int | None = None
     driver_version: str | None = None
     reason: DeviceReason | None = None
 
@@ -65,7 +67,7 @@ def _detect_nvidia_gpus() -> list[Device]:
         result = subprocess.run(  # noqa: S603  # fixed executable and arguments, no shell
             [
                 str(smi),
-                "--query-gpu=index,name,memory.total,driver_version",
+                "--query-gpu=index,name,memory.total,memory.free,driver_version",
                 "--format=csv,noheader,nounits",
             ],
             capture_output=True,
@@ -94,7 +96,7 @@ def _detect_nvidia_gpus() -> list[Device]:
 
 
 def _parse_gpu_line(line: str) -> Device:
-    index, name, memory_mib, driver = (part.strip() for part in line.split(","))
+    index, name, memory_mib, free_mib, driver = (part.strip() for part in line.split(","))
     reason = None
     if _version_key(driver) < _version_key(MIN_DRIVER_VERSION):
         reason = DeviceReason("driver_too_old", {"found": driver, "required": MIN_DRIVER_VERSION})
@@ -103,6 +105,7 @@ def _parse_gpu_line(line: str) -> Device:
         kind="cuda",
         name=name,
         memory_bytes=int(memory_mib) * 1024 * 1024,
+        free_memory_bytes=int(free_mib) * 1024 * 1024,
         driver_version=driver,
         reason=reason,
     )

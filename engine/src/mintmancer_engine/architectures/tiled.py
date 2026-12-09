@@ -1,0 +1,152 @@
+"""The `tiled()` adapter: an ImageUpscaler built from an implementation that upscales tiles.
+
+The adapter owns everything about tiles: splitting the image, the overlap that hides
+seams, the initial tile size, and halving the tile size when the Device runs out of
+memory. Progress is counted in input pixels, and cancellation is checked before each tile.
+"""
+
+import logging
+import math
+from collections import deque
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+
+from mintmancer_engine.architectures.contract import (
+    Context,
+    DeviceFacts,
+    Image,
+    ImageUpscaler,
+    Model,
+    OutOfMemory,
+    UpscalerFactory,
+)
+
+logger = logging.getLogger(__name__)
+
+# Pixels of context added on each side of a tile and cropped off after upscaling, so that
+# the Model sees past every tile edge and the joins don't show.
+OVERLAP = 10
+# Tile sides, in input pixels.
+MIN_TILE = 32
+MAX_TILE = 1024
+# On the CPU memory is rarely the limit; a moderate fixed size keeps progress moving.
+CPU_TILE = 256
+# Share of a GPU's free memory a tile may plan to use. The rest absorbs the estimate's
+# error and whatever else is using the GPU.
+GPU_MEMORY_SHARE = 0.5
+# A generic estimate of Device memory used per input pixel of a tile. An implementation
+# that knows better passes its own to tiled().
+DEFAULT_BYTES_PER_PIXEL = 16 * 1024
+
+
+class TileUpscaler(Protocol):
+    """An implementation that upscales one tile at a time at the Model's Native scale."""
+
+    def load(self, model: Model, device: DeviceFacts) -> None: ...
+
+    def upscale_tile(self, tile: Image) -> Image:
+        """Return `tile` enlarged by the Native scale. Raise OutOfMemory when it doesn't fit."""
+        ...
+
+
+def tiled(
+    factory: Callable[[], TileUpscaler], *, bytes_per_pixel: int = DEFAULT_BYTES_PER_PIXEL
+) -> UpscalerFactory:
+    """Register a TileUpscaler as an ImageUpscaler."""
+
+    def make() -> ImageUpscaler:
+        return _Tiled(factory(), bytes_per_pixel)
+
+    return make
+
+
+def initial_tile_size(device: DeviceFacts, bytes_per_pixel: int) -> int:
+    if device.free_memory_bytes is None:
+        return CPU_TILE
+    side = math.isqrt(int(device.free_memory_bytes * GPU_MEMORY_SHARE) // bytes_per_pixel)
+    return max(MIN_TILE, min(MAX_TILE, side))
+
+
+@dataclass(frozen=True)
+class _Region:
+    """A rectangle of the input image: x0 <= x < x1, y0 <= y < y1."""
+
+    x0: int
+    y0: int
+    x1: int
+    y1: int
+
+    @property
+    def area(self) -> int:
+        return (self.x1 - self.x0) * (self.y1 - self.y0)
+
+    def longest_side(self) -> int:
+        return max(self.x1 - self.x0, self.y1 - self.y0)
+
+    def split(self, tile: int) -> Iterator["_Region"]:
+        for y in range(self.y0, self.y1, tile):
+            for x in range(self.x0, self.x1, tile):
+                yield _Region(x, y, min(x + tile, self.x1), min(y + tile, self.y1))
+
+
+class _Tiled:
+    def __init__(self, tiles: TileUpscaler, bytes_per_pixel: int) -> None:
+        self._tiles = tiles
+        self._bytes_per_pixel = bytes_per_pixel
+        self._scale = 0
+        self._initial_tile = CPU_TILE
+
+    def load(self, model: Model, device: DeviceFacts) -> None:
+        self._tiles.load(model, device)
+        self._scale = model.native_scale
+        self._initial_tile = initial_tile_size(device, self._bytes_per_pixel)
+
+    def upscale(self, image: Image, ctx: Context) -> Image:
+        height, width, channels = image.shape
+        scale = self._scale
+        output = np.empty((height * scale, width * scale, channels), dtype=np.float32)
+        total = height * width
+        done = 0
+        tile = self._initial_tile
+        pending = deque([_Region(0, 0, width, height)])
+        while pending:
+            ctx.raise_if_cancelled()
+            region = pending.popleft()
+            if region.longest_side() > tile:
+                pending.extendleft(reversed(list(region.split(tile))))
+                continue
+            try:
+                self._upscale_region(image, output, region)
+            except OutOfMemory:
+                smaller = min(tile, region.longest_side()) // 2
+                if smaller < MIN_TILE:
+                    logger.warning("Out of memory at the smallest tile size, %s px", tile)
+                    raise
+                logger.info("Out of memory at tile size %s px; retrying at %s px", tile, smaller)
+                tile = smaller
+                pending.appendleft(region)
+                continue
+            done += region.area
+            ctx.report(done, total)
+        return output
+
+    def _upscale_region(self, image: Image, output: Image, region: _Region) -> None:
+        height, width = image.shape[:2]
+        scale = self._scale
+        # The tile is the region plus up to OVERLAP pixels of context on each side.
+        px0, py0 = max(region.x0 - OVERLAP, 0), max(region.y0 - OVERLAP, 0)
+        px1, py1 = min(region.x1 + OVERLAP, width), min(region.y1 + OVERLAP, height)
+        tile = np.ascontiguousarray(image[py0:py1, px0:px1])
+        result = self._tiles.upscale_tile(tile)
+        expected = ((py1 - py0) * scale, (px1 - px0) * scale, image.shape[2])
+        if result.shape != expected:
+            raise ValueError(f"upscale_tile returned shape {result.shape}, expected {expected}")
+        output[region.y0 * scale : region.y1 * scale, region.x0 * scale : region.x1 * scale] = (
+            result[
+                (region.y0 - py0) * scale : (region.y1 - py0) * scale,
+                (region.x0 - px0) * scale : (region.x1 - px0) * scale,
+            ]
+        )
