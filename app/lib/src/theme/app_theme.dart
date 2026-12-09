@@ -20,7 +20,23 @@ ThemeData _theme(ColorScheme colorScheme, AppColors appColors) => ThemeData(
   scaffoldBackgroundColor: appColors.windowBackground,
   fontFamily: appFontFamily,
   extensions: [appColors],
+  filledButtonTheme: const FilledButtonThemeData(style: _controlStyle),
+  textButtonTheme: const TextButtonThemeData(style: _controlStyle),
+  elevatedButtonTheme: const ElevatedButtonThemeData(style: _controlStyle),
+  outlinedButtonTheme: const OutlinedButtonThemeData(style: _controlStyle),
+  iconButtonTheme: const IconButtonThemeData(style: _controlStyle),
+  menuButtonTheme: const MenuButtonThemeData(style: _controlStyle),
 );
+
+/// Keeps every button's label out of text selection, so dragging on a button
+/// selects nothing even inside a selectable area.
+const _controlStyle = ButtonStyle(foregroundBuilder: _unselectable);
+
+Widget _unselectable(
+  BuildContext context,
+  Set<WidgetState> states,
+  Widget? child,
+) => SelectionContainer.disabled(child: child ?? const SizedBox.shrink());
 
 /// Adds the bundled font's license to the App's license page.
 void registerFontLicense() {

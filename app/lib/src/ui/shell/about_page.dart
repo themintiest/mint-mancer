@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
+import 'package:mintmancer/src/ui/shell/dialogs.dart';
 import 'package:mintmancer/src/ui/shell/page_layout.dart';
 
 /// The App's version: the `version` in pubspec.yaml, without the build number.
@@ -76,7 +77,7 @@ class AboutPage extends StatelessWidget {
     );
   }
 
-  static Future<void> _showLicense(BuildContext context) => showDialog<void>(
+  static Future<void> _showLicense(BuildContext context) => showAppDialog<void>(
     context: context,
     builder: (context) => const _LicenseDialog(),
   );
@@ -93,6 +94,13 @@ class _LicenseDialog extends StatefulWidget {
 
 class _LicenseDialogState extends State<_LicenseDialog> {
   late final Future<String> _text = _load();
+  final _scroll = ScrollController();
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   static Future<String> _load() async {
     final gpl = await rootBundle.loadString('assets/legal/LICENSE');
@@ -113,13 +121,12 @@ class _LicenseDialogState extends State<_LicenseDialog> {
           future: _text,
           builder: (context, snapshot) => switch (snapshot.data) {
             final text? => Scrollbar(
+              controller: _scroll,
               thumbVisibility: true,
               child: SingleChildScrollView(
+                controller: _scroll,
                 padding: const EdgeInsets.only(right: 16),
-                child: SelectableText(
-                  text,
-                  style: Theme.of(context).textTheme.bodySmall,
-                ),
+                child: Text(text, style: Theme.of(context).textTheme.bodySmall),
               ),
             ),
             null => const Center(child: CircularProgressIndicator()),
