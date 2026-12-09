@@ -17,6 +17,21 @@ flutter test
 
 Code lives in `lib/src/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`: `ui` → `state` → `services` → `engine_client`, plus `l10n` and `theme` for `ui`. Import other App files as `package:mintmancer/...`.
 
+### Workspaces
+
+Screens are grouped into one Workspace per Media type, reached from the navigation rail. See "Workspaces" in `.claude/rules/architecture.md` for the rules.
+
+- `lib/src/ui/shell/`: the rail, Settings, About and widgets shared by Workspaces.
+- `lib/src/ui/<workspace>/`: a Workspace's screens. Its entry widget, `<Workspace>Workspace` in `<workspace>_workspace.dart`, is the only file the shell imports.
+- `lib/src/state/<workspace>/`: a Workspace's Cubits and Blocs. Shared ones, such as the Job queue, sit directly in `lib/src/state/`.
+
+To add a Workspace (for example `video`):
+
+1. Add its name to `appWorkspaces` in `test/import_boundaries_test.dart` and to the Workspaces section of `.claude/rules/architecture.md`.
+2. Create `lib/src/ui/<workspace>/<workspace>_workspace.dart` with the entry widget, and `lib/src/state/<workspace>/` if it has its own state.
+3. Add it to the rail in `ui/shell`, with its label in `l10n`.
+4. Move anything it shares with another Workspace into `ui/shell`, shared `state` or `services`; never import the other Workspace.
+
 ## State
 
 - State management is `flutter_bloc`. Use a **Cubit** by default, and a **Bloc** when the state needs explicit events or transitions. Cubits and Blocs go in `lib/src/state/`.
@@ -32,4 +47,4 @@ Code lives in `lib/src/<module>/`, with modules and import direction as defined 
 ## Tests
 
 - Widget tests pump the App with a fake Engine. See `.claude/rules/testing.md`.
-- `test/import_boundaries_test.dart` enforces the layering and the no-network and process rules. Update its map when adding a module.
+- `test/import_boundaries_test.dart` enforces the layering, the Workspace boundaries, and the no-network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.

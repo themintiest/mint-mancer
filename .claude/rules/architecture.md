@@ -34,6 +34,12 @@ Imports point downward only. Each side has a static check that reads the source 
 - `torch` is imported only in `architectures` and `devices`.
 - An Architecture implements only "load a Model onto a Device" and "upscale one tile". Tiling, progress, cancellation and resampling live in `pipeline`.
 
+### Tasks
+
+- Every `job.run` names its Task. `jobs` picks the code for a Job from one plain mapping of Task id to implementation; it does not branch on the Task elsewhere.
+- Adding a Task means a new entry in that mapping, plus new sibling modules in the map above when the Task needs them. `pipeline` and `architectures` belong to the Image Upscaling Task; another Task gets its own modules instead of a branch inside them.
+- The Engine knows nothing about Workspaces. It deals in Tasks and their Media types only.
+
 **App** (`app/test/import_boundaries_test.dart`), modules are folders under `lib/src/`:
 
 ```text
@@ -44,6 +50,22 @@ ui ──► l10n, theme
 - `state` holds every Cubit and Bloc, and nothing else.
 - `services` and `engine_client` are plain Dart, with no Flutter or `flutter_bloc` imports.
 - Only `engine_client` starts processes and speaks JSON-RPC.
+
+### Workspaces
+
+The App has one Workspace per Media type. Only the Image Workspace exists today.
+
+```text
+lib/src/ui/shell/          shared shell: navigation rail, Settings, About, shared widgets
+lib/src/ui/<workspace>/    one Workspace's screens
+lib/src/state/<workspace>/ one Workspace's Cubits and Blocs
+lib/src/state/             shared Cubits and Blocs (for example the Job queue), directly in the folder
+```
+
+- A Workspace never imports another Workspace's `ui` or `state` code. Code two Workspaces need goes in `ui/shell`, shared `state`, or `services`.
+- Shared code imports no Workspace code, with one exception: `ui/shell` may import a Workspace's **entry widget**, which is the file `ui/<workspace>/<workspace>_workspace.dart` (for example `ui/image/image_workspace.dart`, defining `ImageWorkspace`). It is identified by that path.
+- Every folder in `ui/` is `shell` or a Workspace, and every folder in `state/` is a Workspace.
+- `import_boundaries_test.dart` enforces this from its `appWorkspaces` list. To add a Workspace, add its name there and to the first line of this section in the same change.
 
 ## Scope
 
