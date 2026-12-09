@@ -154,7 +154,9 @@ void main() {
     final settings = await pumpApp(tester, engine.start);
     await setColorScheme(tester, settings, ColorSchemePreference.light);
 
-    final paragraph = tester.renderObject<RenderParagraph>(find.text(name));
+    final paragraph = tester.renderObject<RenderParagraph>(
+      find.descendant(of: find.text(name), matching: find.byType(RichText)),
+    );
     expect(paragraph.text.style?.fontFamily, family);
     await expectLater(
       find.ancestor(of: find.text(name), matching: find.byType(ListTile)),

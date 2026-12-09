@@ -17,13 +17,20 @@ import 'package:mintmancer/src/ui/shell/settings_page.dart';
 /// Files dropped anywhere in the window, and Ctrl+O, go to the Image
 /// Workspace, which opens first. When the Engine doesn't match the App, the
 /// reinstall screen takes over the whole window.
+///
+/// Readable text in the content area can be selected and copied; the rail and
+/// toasts sit outside that area, and the theme keeps buttons out of it. The
+/// area sits below the window's shortcuts, which keep working while it has
+/// focus.
 class AppShell extends StatelessWidget {
   const AppShell({super.key});
 
   @override
   Widget build(BuildContext context) {
     final engine = context.watch<EngineCubit>().state;
-    if (engine is EngineIncompatible) return const ReinstallScreen();
+    if (engine is EngineIncompatible) {
+      return const SelectionArea(child: ReinstallScreen());
+    }
 
     final incoming = context.read<IncomingFilesCubit>();
     return CallbackShortcuts(
@@ -65,14 +72,22 @@ class _CurrentPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final destination = context.watch<NavigationCubit>().state;
     // The Workspace stays alive behind Settings and About, so its image and
-    // settings are kept.
+    // settings are kept. Each page is its own selectable area: one area
+    // around the stack would also select the hidden pages' text.
     return IndexedStack(
       index: switch (destination) {
         WorkspaceDestination() => 0,
         SettingsDestination() => 1,
         AboutDestination() => 2,
       },
-      children: const [ImageWorkspace(), SettingsPage(), AboutPage()],
+      children: [
+        for (final page in const [
+          ImageWorkspace(),
+          SettingsPage(),
+          AboutPage(),
+        ])
+          SelectionArea(child: page),
+      ],
     );
   }
 }

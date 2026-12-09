@@ -7,6 +7,7 @@ import 'package:mintmancer/src/state/image/chosen_image_cubit.dart';
 import 'package:mintmancer/src/state/incoming_files_cubit.dart';
 import 'package:mintmancer/src/ui/image/empty_canvas.dart';
 import 'package:mintmancer/src/ui/image/file_names.dart';
+import 'package:mintmancer/src/ui/shell/dialogs.dart';
 import 'package:mintmancer/src/ui/shell/engine_status_view.dart';
 
 /// The Image Workspace: the canvas, and the side panel beside it.
@@ -51,7 +52,7 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
       case ImageOffer.needsReplaceConfirmation:
         final path = arrival.paths.single;
         _confirming = true;
-        final replace = await showDialog<bool>(
+        final replace = await showAppDialog<bool>(
           context: context,
           builder: (context) => _ReplaceDialog(
             newName: fileNameOf(path),
@@ -76,7 +77,13 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               const Expanded(child: _Canvas()),
-              SizedBox(width: panelWidth, child: const _SidePanel()),
+              // A pane beside another is its own selectable area: in one area
+              // spanning both, a drag that starts above the canvas's text
+              // would select nothing.
+              SizedBox(
+                width: panelWidth,
+                child: const SelectionArea(child: _SidePanel()),
+              ),
             ],
           );
         },

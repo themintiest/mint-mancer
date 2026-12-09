@@ -73,9 +73,9 @@ void main() {
     expect(find.text('GNU General Public License v3.0'), findsOneWidget);
     final text = find.descendant(
       of: find.byType(AlertDialog),
-      matching: find.byType(SelectableText),
+      matching: find.textContaining('GNU GENERAL PUBLIC LICENSE'),
     );
-    final shown = tester.widget<SelectableText>(text).data!;
+    final shown = tester.widget<Text>(text).data!;
     expect(shown, contains('GNU GENERAL PUBLIC LICENSE'));
     expect(shown, contains('Version 3, 29 June 2007'));
     expect(

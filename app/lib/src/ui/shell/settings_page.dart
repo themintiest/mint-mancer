@@ -20,19 +20,23 @@ class SettingsPage extends StatelessWidget {
         SectionCard(
           title: l10n.languageSection,
           children: [
-            DropdownButton<LanguagePreference>(
-              value: settings.state.language,
-              onChanged: (language) {
-                if (language != null) settings.setLanguage(language);
-              },
-              items: [
-                for (final (value, label) in [
-                  (LanguagePreference.system, l10n.systemDefault),
-                  (LanguagePreference.english, l10n.languageEnglish),
-                  (LanguagePreference.vietnamese, l10n.languageVietnamese),
-                ])
-                  DropdownMenuItem(value: value, child: Text(label)),
-              ],
+            // The theme keeps buttons out of text selection; a dropdown isn't
+            // one, so it opts out here.
+            SelectionContainer.disabled(
+              child: DropdownButton<LanguagePreference>(
+                value: settings.state.language,
+                onChanged: (language) {
+                  if (language != null) settings.setLanguage(language);
+                },
+                items: [
+                  for (final (value, label) in [
+                    (LanguagePreference.system, l10n.systemDefault),
+                    (LanguagePreference.english, l10n.languageEnglish),
+                    (LanguagePreference.vietnamese, l10n.languageVietnamese),
+                  ])
+                    DropdownMenuItem(value: value, child: Text(label)),
+                ],
+              ),
             ),
           ],
         ),
@@ -40,19 +44,22 @@ class SettingsPage extends StatelessWidget {
           title: l10n.appearanceSection,
           children: [
             Text(l10n.colorSchemeLabel, style: textTheme.labelLarge),
-            SegmentedButton<ColorSchemePreference>(
-              showSelectedIcon: false,
-              selected: {settings.state.colorScheme},
-              onSelectionChanged: (selected) =>
-                  settings.setColorScheme(selected.single),
-              segments: [
-                for (final (value, label) in [
-                  (ColorSchemePreference.system, l10n.systemDefault),
-                  (ColorSchemePreference.light, l10n.colorSchemeLight),
-                  (ColorSchemePreference.dark, l10n.colorSchemeDark),
-                ])
-                  ButtonSegment(value: value, label: Text(label)),
-              ],
+            // Segments aren't buttons the theme reaches either.
+            SelectionContainer.disabled(
+              child: SegmentedButton<ColorSchemePreference>(
+                showSelectedIcon: false,
+                selected: {settings.state.colorScheme},
+                onSelectionChanged: (selected) =>
+                    settings.setColorScheme(selected.single),
+                segments: [
+                  for (final (value, label) in [
+                    (ColorSchemePreference.system, l10n.systemDefault),
+                    (ColorSchemePreference.light, l10n.colorSchemeLight),
+                    (ColorSchemePreference.dark, l10n.colorSchemeDark),
+                  ])
+                    ButtonSegment(value: value, label: Text(label)),
+                ],
+              ),
             ),
           ],
         ),
