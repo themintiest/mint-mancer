@@ -1,5 +1,7 @@
 #include "win32_window.h"
 
+#include <algorithm>
+
 #include <dwmapi.h>
 #include <flutter_windows.h>
 
@@ -122,8 +124,10 @@ Win32Window::~Win32Window() {
 
 bool Win32Window::Create(const std::wstring& title,
                          const Point& origin,
-                         const Size& size) {
+                         const Size& size,
+                         const Size& minimum_size) {
   Destroy();
+  minimum_size_ = minimum_size;
 
   const wchar_t* window_class =
       WindowClassRegistrar::GetInstance()->GetWindowClass();
@@ -134,11 +138,27 @@ bool Win32Window::Create(const std::wstring& title,
   UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
   double scale_factor = dpi / 96.0;
 
-  HWND window = CreateWindow(
-      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
-      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
-      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
-      nullptr, nullptr, GetModuleHandle(nullptr), this);
+  // The outer size for the requested content size, fitted to the work area.
+  RECT frame = {0, 0, Scale(size.width, scale_factor),
+                Scale(size.height, scale_factor)};
+  AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+  LONG width = frame.right - frame.left;
+  LONG height = frame.bottom - frame.top;
+  LONG left = Scale(origin.x, scale_factor);
+  LONG top = Scale(origin.y, scale_factor);
+  MONITORINFO monitor_info = {sizeof(monitor_info)};
+  if (GetMonitorInfo(monitor, &monitor_info)) {
+    const RECT& work = monitor_info.rcWork;
+    width = (std::min)(width, work.right - work.left);
+    height = (std::min)(height, work.bottom - work.top);
+    left = work.left + (work.right - work.left - width) / 2;
+    top = work.top + (work.bottom - work.top - height) / 2;
+  }
+
+  HWND window =
+      CreateWindow(window_class, title.c_str(), WS_OVERLAPPEDWINDOW, left, top,
+                   width, height, nullptr, nullptr, GetModuleHandle(nullptr),
+                   this);
 
   if (!window) {
     return false;
@@ -216,6 +236,20 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_DWMCOLORIZATIONCOLORCHANGED:
       UpdateTheme(hwnd);
       return 0;
+
+    case WM_GETMINMAXINFO: {
+      // Keeps the content area at least |minimum_size_| at the window's DPI.
+      double scale_factor = FlutterDesktopGetDpiForMonitor(MonitorFromWindow(
+                                hwnd, MONITOR_DEFAULTTONEAREST)) /
+                            96.0;
+      RECT frame = {0, 0, Scale(minimum_size_.width, scale_factor),
+                    Scale(minimum_size_.height, scale_factor)};
+      AdjustWindowRect(&frame, WS_OVERLAPPEDWINDOW, FALSE);
+      auto info = reinterpret_cast<MINMAXINFO*>(lparam);
+      info->ptMinTrackSize.x = frame.right - frame.left;
+      info->ptMinTrackSize.y = frame.bottom - frame.top;
+      return 0;
+    }
   }
 
   return DefWindowProc(window_handle_, message, wparam, lparam);

@@ -18,6 +18,12 @@ enum ColorSchemePreference {
   dark,
 }
 
+/// A Workspace of the App: one per Media type.
+enum WorkspaceId {
+  /// The Image Workspace.
+  image,
+}
+
 /// The user's preferences, as saved in the settings file.
 ///
 /// To add a preference: add a field with its default, read it in [fromJson]
@@ -27,6 +33,7 @@ class Settings {
   const Settings({
     this.language = LanguagePreference.system,
     this.colorScheme = ColorSchemePreference.system,
+    this.lastWorkspace = WorkspaceId.image,
   });
 
   /// Reads settings from the file's JSON. A missing or invalid value falls
@@ -42,32 +49,44 @@ class Settings {
       ColorSchemePreference.values,
       const Settings().colorScheme,
     ),
+    lastWorkspace: _enumByName(
+      json['last_workspace'],
+      WorkspaceId.values,
+      const Settings().lastWorkspace,
+    ),
   );
 
   final LanguagePreference language;
   final ColorSchemePreference colorScheme;
 
+  /// The Workspace the App opens in.
+  final WorkspaceId lastWorkspace;
+
   Map<String, Object?> toJson() => {
     'language': language.name,
     'color_scheme': colorScheme.name,
+    'last_workspace': lastWorkspace.name,
   };
 
   Settings copyWith({
     LanguagePreference? language,
     ColorSchemePreference? colorScheme,
+    WorkspaceId? lastWorkspace,
   }) => Settings(
     language: language ?? this.language,
     colorScheme: colorScheme ?? this.colorScheme,
+    lastWorkspace: lastWorkspace ?? this.lastWorkspace,
   );
 
   @override
   bool operator ==(Object other) =>
       other is Settings &&
       other.language == language &&
-      other.colorScheme == colorScheme;
+      other.colorScheme == colorScheme &&
+      other.lastWorkspace == lastWorkspace;
 
   @override
-  int get hashCode => Object.hash(language, colorScheme);
+  int get hashCode => Object.hash(language, colorScheme, lastWorkspace);
 }
 
 T _enumByName<T extends Enum>(Object? value, List<T> values, T fallback) {

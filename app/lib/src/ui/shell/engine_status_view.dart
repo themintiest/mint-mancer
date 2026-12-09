@@ -3,7 +3,8 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 
-/// The Engine's handshake outcome and the detected Devices.
+/// The Engine's handshake outcome and the detected Devices, at the top of a
+/// Workspace's side panel.
 class EngineStatusView extends StatelessWidget {
   const EngineStatusView({super.key});
 
@@ -11,24 +12,25 @@ class EngineStatusView extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<EngineCubit>().state;
     final l10n = AppLocalizations.of(context);
-    return Center(
-      child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560),
-        child: switch (state) {
-          EngineStarting() => Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const CircularProgressIndicator(),
-              const SizedBox(height: 16),
-              Text(l10n.engineStarting),
-            ],
-          ),
-          EngineReady(:final devices) => _DeviceList(devices),
-          EngineIncompatible() => _Message(l10n.engineIncompatible),
-          EngineFailed() => _Message(l10n.engineFailed),
-        },
+    return switch (state) {
+      EngineStarting() => Padding(
+        padding: const EdgeInsets.all(16),
+        child: Row(
+          spacing: 12,
+          children: [
+            const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(strokeWidth: 2.5),
+            ),
+            Expanded(child: Text(l10n.engineStarting)),
+          ],
+        ),
       ),
-    );
+      EngineReady(:final devices) => _DeviceList(devices),
+      // The App shows the reinstall screen instead of any Workspace.
+      EngineIncompatible() => _Message(l10n.reinstallTitle),
+      EngineFailed() => _Message(l10n.engineFailed),
+    };
   }
 }
 
@@ -38,10 +40,8 @@ class _Message extends StatelessWidget {
   final String text;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.all(24),
-    child: Text(text, textAlign: TextAlign.center),
-  );
+  Widget build(BuildContext context) =>
+      Padding(padding: const EdgeInsets.all(16), child: Text(text));
 }
 
 class _DeviceList extends StatelessWidget {
@@ -52,26 +52,31 @@ class _DeviceList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
-    return ListView(
-      shrinkWrap: true,
-      padding: const EdgeInsets.all(24),
-      children: [
-        Text(
-          l10n.devicesHeading,
-          style: Theme.of(context).textTheme.titleLarge,
-        ),
-        const SizedBox(height: 8),
-        for (final device in devices)
-          ListTile(
-            leading: Icon(
-              device.kind == DeviceKind.cpu
-                  ? Icons.memory
-                  : Icons.developer_board,
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              l10n.devicesHeading,
+              style: Theme.of(context).textTheme.titleMedium,
             ),
-            title: Text(_title(l10n, device)),
-            subtitle: Text(_subtitle(l10n, device)),
           ),
-      ],
+          const SizedBox(height: 4),
+          for (final device in devices)
+            ListTile(
+              leading: Icon(
+                device.kind == DeviceKind.cpu
+                    ? Icons.memory
+                    : Icons.developer_board,
+              ),
+              title: Text(_title(l10n, device)),
+              subtitle: Text(_subtitle(l10n, device)),
+            ),
+        ],
+      ),
     );
   }
 

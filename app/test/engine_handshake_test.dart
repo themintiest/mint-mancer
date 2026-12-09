@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 
@@ -107,7 +108,17 @@ void main() {
     );
     await pumpApp(tester, engine.start);
 
-    expect(find.textContaining('Please reinstall MintMancer'), findsOneWidget);
+    expect(find.text('MintMancer needs to be reinstalled'), findsOneWidget);
+    expect(
+      find.text(
+        'Some of MintMancer’s parts don’t match each other. Reinstall '
+        'MintMancer to fix this. Your images are not affected.',
+      ),
+      findsOneWidget,
+    );
+    expect(find.widgetWithText(FilledButton, 'Close'), findsOneWidget);
+    expect(find.byKey(const ValueKey('navigation-rail')), findsNothing);
+    expect(find.text('Drop an image here'), findsNothing);
     expect(find.text('NVIDIA GeForce RTX 5070'), findsNothing);
     expect(engine.killed, isTrue);
   });

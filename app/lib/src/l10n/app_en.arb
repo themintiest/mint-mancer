@@ -4,10 +4,6 @@
   "@engineStarting": {
     "description": "Shown while the Engine starts and runs its handshake."
   },
-  "engineIncompatible": "MintMancer is not installed correctly. Please reinstall MintMancer.",
-  "@engineIncompatible": {
-    "description": "The App and the Engine speak different protocol versions."
-  },
   "engineFailed": "MintMancer could not start its processing engine. Please reinstall MintMancer.",
   "@engineFailed": {
     "description": "The Engine could not be started, or stopped during the handshake."
@@ -85,5 +81,153 @@
   "deviceUnusable": "This Device can’t be used",
   "@deviceUnusable": {
     "description": "Why a Device can't be used, for a reason this App doesn't recognize."
+  },
+  "navImage": "Image",
+  "@navImage": {
+    "description": "Navigation rail entry for the Image Workspace."
+  },
+  "navSettings": "Settings",
+  "@navSettings": {
+    "description": "Navigation rail entry for Settings, and the Settings page heading."
+  },
+  "navAbout": "About",
+  "@navAbout": {
+    "description": "Navigation rail entry for the About page."
+  },
+  "dropTitle": "Drop an image here",
+  "@dropTitle": {
+    "description": "Main line of the empty Image Workspace's drop target."
+  },
+  "dropOr": "or",
+  "@dropOr": {
+    "description": "Between \"Drop an image here\" and the Choose an image… button."
+  },
+  "chooseImage": "Choose an image…",
+  "@chooseImage": {
+    "description": "Button that opens the Windows Open dialog to choose an image."
+  },
+  "dropHint": "PNG, JPEG or WebP · one image at a time",
+  "@dropHint": {
+    "description": "Hint under the Choose an image… button: the accepted formats, and that only one image is taken."
+  },
+  "imageFileType": "Images",
+  "@imageFileType": {
+    "description": "Name of the file type filter in the Windows Open dialog."
+  },
+  "noImageChosen": "No image chosen yet",
+  "@noImageChosen": {
+    "description": "Side panel file information before an image is chosen."
+  },
+  "multipleFilesDropped": "MintMancer works on one image at a time. Drop a single image.",
+  "@multipleFilesDropped": {
+    "description": "Toast when several files are dropped at once; all of them are refused."
+  },
+  "replaceImageTitle": "Replace the current image?",
+  "@replaceImageTitle": {
+    "description": "Title of the dialog shown when a new image is chosen while another one is open."
+  },
+  "replaceImageBody": "{newName} will replace {oldName}. Your settings are kept.",
+  "@replaceImageBody": {
+    "description": "Body of the Replace dialog.",
+    "placeholders": {
+      "newName": {
+        "type": "String",
+        "example": "cat.png"
+      },
+      "oldName": {
+        "type": "String",
+        "example": "beach_sunset.jpg"
+      }
+    }
+  },
+  "replaceAction": "Replace",
+  "@replaceAction": {
+    "description": "Confirms replacing the current image."
+  },
+  "cancelAction": "Cancel",
+  "@cancelAction": {
+    "description": "Closes a dialog and changes nothing."
+  },
+  "closeAction": "Close",
+  "@closeAction": {
+    "description": "Closes a dialog, or the App on the reinstall screen."
+  },
+  "reinstallTitle": "MintMancer needs to be reinstalled",
+  "@reinstallTitle": {
+    "description": "Title of the full-window screen shown when the App and the Engine speak different protocol versions."
+  },
+  "reinstallBody": "Some of MintMancer’s parts don’t match each other. Reinstall MintMancer to fix this. Your images are not affected.",
+  "@reinstallBody": {
+    "description": "Body of the reinstall screen."
+  },
+  "languageSection": "Language",
+  "@languageSection": {
+    "description": "Settings section and label of the language dropdown."
+  },
+  "systemDefault": "System default",
+  "@systemDefault": {
+    "description": "Settings choice that follows Windows (language or color scheme)."
+  },
+  "languageEnglish": "English",
+  "@languageEnglish": {
+    "description": "The English language, written in English in every language."
+  },
+  "languageVietnamese": "Tiếng Việt",
+  "@languageVietnamese": {
+    "description": "The Vietnamese language, written in Vietnamese in every language."
+  },
+  "appearanceSection": "Appearance",
+  "@appearanceSection": {
+    "description": "Settings section for how the App looks."
+  },
+  "colorSchemeLabel": "Color scheme",
+  "@colorSchemeLabel": {
+    "description": "Label of the Light / Dark control."
+  },
+  "colorSchemeLight": "Light",
+  "@colorSchemeLight": {
+    "description": "The Light color scheme."
+  },
+  "colorSchemeDark": "Dark",
+  "@colorSchemeDark": {
+    "description": "The Dark color scheme."
+  },
+  "aboutVersion": "Version {version}",
+  "@aboutVersion": {
+    "description": "The App version on the About page.",
+    "placeholders": {
+      "version": {
+        "type": "String",
+        "example": "1.0.0"
+      }
+    }
+  },
+  "aboutTagline": "AI image upscaling that runs entirely on your computer.",
+  "@aboutTagline": {
+    "description": "Tagline under the App name on the About page."
+  },
+  "aboutCopyright": "© 2026 The MintMancer contributors",
+  "@aboutCopyright": {
+    "description": "Copyright line on the About page."
+  },
+  "aboutWarranty": "MintMancer comes with ABSOLUTELY NO WARRANTY. This is free software, and you are welcome to redistribute it under the terms of the GNU General Public License, version 3 or (at your option) any later version.",
+  "@aboutWarranty": {
+    "description": "The no-warranty notice required by the GPL."
+  },
+  "aboutCudaPermission": "Additional permission: you may combine MintMancer with the NVIDIA CUDA libraries and distribute the result.",
+  "@aboutCudaPermission": {
+    "description": "One-sentence summary of the license's additional permission for the NVIDIA CUDA libraries."
+  },
+  "viewLicense": "View license",
+  "@viewLicense": {
+    "description": "Opens the full license text."
+  },
+  "thirdPartyLicenses": "Third-party licenses",
+  "@thirdPartyLicenses": {
+    "description": "Opens the licenses of the software MintMancer includes."
+  },
+  "licenseDialogTitle": "GNU General Public License v3.0",
+  "@licenseDialogTitle": {
+    "description": "Title of the dialog with the full license text, which is always in English."
   }
 }

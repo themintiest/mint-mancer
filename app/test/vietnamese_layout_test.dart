@@ -8,14 +8,52 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'support/app.dart';
 import 'support/fake_engine.dart';
 
-/// The smallest the App's window can be.
-const minimumWindowSize = Size(900, 600);
+const picture = r'C:\Users\Test\Pictures\ảnh_bãi_biển_hoàng_hôn_rất_dài.jpg';
+
+Future<void> openRailEntry(WidgetTester tester, String label) async {
+  await tester.tap(
+    find.descendant(
+      of: find.byKey(const ValueKey('navigation-rail')),
+      matching: find.text(label),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+/// Screens reached by acting on the App once it has started with a usable
+/// GPU, each checked after the action.
+final actions = <String, Future<void> Function(WidgetTester)>{
+  'Image chosen': (tester) => dropFiles(tester, [picture]),
+  'Several files dropped': (tester) => dropFiles(tester, [picture, picture]),
+  'Replace the current image?': (tester) async {
+    await dropFiles(tester, [picture]);
+    await dropFiles(tester, [picture]);
+  },
+  'Files dragged over the window': (tester) async {
+    await dragFilesOver(tester);
+    await tester.pumpAndSettle();
+  },
+  'Settings': (tester) => openRailEntry(tester, 'Cài đặt'),
+  'About': (tester) => openRailEntry(tester, 'Giới thiệu'),
+  'View license': (tester) async {
+    await openRailEntry(tester, 'Giới thiệu');
+    await tester.tap(find.text('Xem giấy phép'));
+    await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+    await tester.pumpAndSettle();
+  },
+};
+
+void setVietnamese(WidgetTester tester) {
+  tester.platformDispatcher.localesTestValue = [const Locale('vi', 'VN')];
+  addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+}
 
 void main() {
   final screens = <String, EngineStarter Function()>{
     'Engine starting': () => silentEngine,
     // The rest settle; the spinner above never does.
-    'Devices: usable GPU': () => FakeEngine(hello: helloResult()).start,
+    'Image Workspace, empty, usable GPU': () =>
+        FakeEngine(hello: helloResult()).start,
     'Devices: NVIDIA driver too old': () => FakeEngine(
       hello: helloResult(
         devices: [
@@ -55,16 +93,38 @@ void main() {
     testWidgets('$screen fits in Vietnamese at the minimum size', (
       tester,
     ) async {
-      tester.view.physicalSize = minimumWindowSize;
-      tester.view.devicePixelRatio = 1;
-      tester.platformDispatcher.localesTestValue = [const Locale('vi', 'VN')];
-      addTearDown(tester.view.reset);
-      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      setVietnamese(tester);
 
-      await pumpApp(tester, engine(), settle: screen != 'Engine starting');
+      await pumpApp(
+        tester,
+        engine(),
+        settle: screen != 'Engine starting',
+        windowSize: minimumWindowSize,
+      );
 
       expect(
-        Localizations.localeOf(tester.element(find.byType(Scaffold))),
+        Localizations.localeOf(tester.element(find.byType(Scaffold).first)),
+        const Locale('vi'),
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final MapEntry(key: screen, value: act) in actions.entries) {
+    testWidgets('$screen fits in Vietnamese at the minimum size', (
+      tester,
+    ) async {
+      setVietnamese(tester);
+      await pumpApp(
+        tester,
+        FakeEngine(hello: helloResult()).start,
+        windowSize: minimumWindowSize,
+      );
+
+      await act(tester);
+
+      expect(
+        Localizations.localeOf(tester.element(find.byType(Scaffold).first)),
         const Locale('vi'),
       );
       expect(tester.takeException(), isNull);

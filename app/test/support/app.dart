@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
@@ -21,8 +22,15 @@ File tempSettingsFile() {
 /// An Engine that starts but never answers, so the App stays in "starting".
 Future<EngineProcess> silentEngine() => Completer<EngineProcess>().future;
 
-/// Pumps the whole App, loading its settings from [settingsFile] (a new
-/// temporary one by default), and returns its [SettingsCubit].
+/// The App window's default size.
+const defaultWindowSize = Size(1280, 800);
+
+/// The smallest the App's window can be.
+const minimumWindowSize = Size(900, 600);
+
+/// Pumps the whole App in a window of [windowSize], loading its settings from
+/// [settingsFile] (a new temporary one by default), and returns its
+/// [SettingsCubit].
 ///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
@@ -31,7 +39,11 @@ Future<SettingsCubit> pumpApp(
   EngineStarter start, {
   File? settingsFile,
   bool settle = true,
+  Size windowSize = defaultWindowSize,
 }) async {
+  tester.view.physicalSize = windowSize;
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
   final service = SettingsService(settingsFile ?? tempSettingsFile());
   final settings = (await tester.runAsync(() => SettingsCubit.load(service)))!;
   await tester.pumpWidget(
@@ -74,4 +86,47 @@ Future<void> setColorScheme(
 Future<void> closeApp(WidgetTester tester) async {
   await tester.pumpWidget(const SizedBox());
   await tester.pumpAndSettle();
+}
+
+/// Drags [paths] over the window and drops them, as Windows does.
+Future<void> dropFiles(WidgetTester tester, List<String> paths) async {
+  await dragFilesOver(tester);
+  await _sendDropEvent(tester, 'performOperation', paths);
+  await tester.pumpAndSettle();
+}
+
+/// Drags files over the window without dropping them.
+Future<void> dragFilesOver(WidgetTester tester) async {
+  await _sendDropEvent(tester, 'entered', <double>[400, 300]);
+  await tester.pump();
+}
+
+/// Drags files out of the window again.
+Future<void> dragFilesAway(WidgetTester tester) async {
+  await _sendDropEvent(tester, 'exited', null);
+  await tester.pump();
+}
+
+Future<void> _sendDropEvent(
+  WidgetTester tester,
+  String method,
+  Object? arguments,
+) => tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+  'desktop_drop',
+  const StandardMethodCodec().encodeMethodCall(MethodCall(method, arguments)),
+  (_) {},
+);
+
+/// Makes the Windows "Open" dialog return [path], or be cancelled when [path]
+/// is null. Returns the calls the App makes to open it.
+List<MethodCall> answerOpenDialog(WidgetTester tester, String? path) {
+  const channel = MethodChannel('plugins.flutter.io/file_selector');
+  final calls = <MethodCall>[];
+  final messenger = tester.binding.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(channel, (call) async {
+    calls.add(call);
+    return path == null ? null : [path];
+  });
+  addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+  return calls;
 }
