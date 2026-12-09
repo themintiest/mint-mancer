@@ -2,7 +2,8 @@
 
 ## The App ↔ Engine boundary
 
-- The App and the Engine talk only through JSON-RPC 2.0 over the Engine's stdin/stdout, in the shape defined by the protocol JSON Schema. Both sides validate against that one schema in their tests.
+- The App and the Engine talk only through JSON-RPC 2.0 over the Engine's stdin/stdout, in the shape defined by the protocol JSON Schema, `protocol/protocol.schema.json`. Both sides validate against that one schema in their tests.
+- Each message is one line of UTF-8 JSON. `x-protocol-version` in the schema is the protocol version; the App and the Engine each hold it as a constant, tested to match. Change the version only for a change that breaks the other side; new codes don't need one.
 - What crosses the boundary: JSON-RPC messages, and file paths that a Job names. Image bytes and shared source code stay on their own side.
 - The Engine's stdout carries JSON-RPC messages only. Logging goes to the log file and stderr. (`ruff` rule T201 bans `print`.)
 - All user-facing text comes from the App. The Engine sends codes and parameters, and the schema lists every code. The App maps each code to a localized message.

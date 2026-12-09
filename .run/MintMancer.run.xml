@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="MintMancer" type="FlutterRunConfigurationType" factoryName="Flutter">
+    <option name="envs">
+      <map>
+        <entry key="MINTMANCER_ENGINE_PYTHON" value="$PROJECT_DIR$/engine/.venv/Scripts/python.exe" />
+      </map>
+    </option>
+    <option name="filePath" value="$PROJECT_DIR$/app/lib/main.dart" />
+    <method v="2" />
+  </configuration>
+</component>
