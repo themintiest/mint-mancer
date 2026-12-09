@@ -1,0 +1,36 @@
+# Single attributes file for the whole monorepo. Do not add nested .gitattributes files.
+#
+# Line endings are set here for every contributor, independent of each machine's
+# core.autocrlf setting. Text files are stored and checked out with LF, which is
+# what `dart format`, `ruff format` and the Flutter tool write, so regenerated
+# files (for example app/windows/flutter/generated_plugin_registrant.*) don't
+# show up as modified. The Windows runner sources (*.rc, *.manifest, C++, CMake)
+# stay LF too: rc.exe, MSVC and CMake accept LF.
+
+* text=auto eol=lf
+
+# Windows-only scripts need CRLF to run correctly under cmd.exe.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binary files: no line-ending conversion and no text diffs.
+*.ico binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.bmp binary
+*.tif binary
+*.tiff binary
+*.ttf binary
+*.otf binary
+*.exe binary
+*.dll binary
+*.pyd binary
+*.zip binary
+# Model weights
+*.pth binary
+*.pt binary
+*.safetensors binary
+*.onnx binary
