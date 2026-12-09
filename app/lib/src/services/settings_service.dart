@@ -1,0 +1,106 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+/// The language the user chose for the App.
+enum LanguagePreference {
+  /// The Windows display language, or English when the App doesn't offer it.
+  system,
+  english,
+  vietnamese,
+}
+
+/// The user's preferences, as saved in the settings file.
+///
+/// To add a preference: add a field with its default, read it in [fromJson]
+/// (falling back to the default on its own, so one bad value doesn't reset the
+/// others), write it in [toJson], and add it to [copyWith].
+class Settings {
+  const Settings({this.language = LanguagePreference.system});
+
+  /// Reads settings from the file's JSON. A missing or invalid value falls
+  /// back to its default.
+  factory Settings.fromJson(Map<String, Object?> json) => Settings(
+    language: _enumByName(
+      json['language'],
+      LanguagePreference.values,
+      const Settings().language,
+    ),
+  );
+
+  final LanguagePreference language;
+
+  Map<String, Object?> toJson() => {'language': language.name};
+
+  Settings copyWith({LanguagePreference? language}) =>
+      Settings(language: language ?? this.language);
+
+  @override
+  bool operator ==(Object other) =>
+      other is Settings && other.language == language;
+
+  @override
+  int get hashCode => language.hashCode;
+}
+
+T _enumByName<T extends Enum>(Object? value, List<T> values, T fallback) {
+  for (final candidate in values) {
+    if (candidate.name == value) return candidate;
+  }
+  return fallback;
+}
+
+/// Loads and saves [Settings] as JSON in one file.
+class SettingsService {
+  SettingsService(this.file);
+
+  /// The settings file: `%LOCALAPPDATA%\MintMancer\settings.json`.
+  static File defaultFile() {
+    final base =
+        Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
+    return File(
+      '$base${Platform.pathSeparator}MintMancer'
+      '${Platform.pathSeparator}settings.json',
+    );
+  }
+
+  final File file;
+  Future<void> _saving = Future.value();
+
+  /// Reads the settings. A missing, unreadable or corrupt file gives the
+  /// defaults.
+  Future<Settings> load() async {
+    try {
+      final json = jsonDecode(await file.readAsString());
+      return json is Map<String, Object?>
+          ? Settings.fromJson(json)
+          : const Settings();
+    } on FileSystemException {
+      return const Settings();
+    } on FormatException {
+      return const Settings();
+    }
+  }
+
+  /// Writes [settings], replacing the file in one step so that a crash
+  /// mid-write leaves the previous file intact. Saves run in the order they
+  /// were called.
+  ///
+  /// A failed write is ignored: the change still applies until the App exits.
+  Future<void> save(Settings settings) =>
+      _saving = _saving.then((_) => _write(settings));
+
+  Future<void> _write(Settings settings) async {
+    final temp = File('${file.path}.tmp');
+    try {
+      await file.parent.create(recursive: true);
+      await temp.writeAsString(
+        const JsonEncoder.withIndent('  ').convert(settings.toJson()),
+        flush: true,
+      );
+      await temp.rename(file.path);
+    } on FileSystemException {
+      // Nothing to report to: preferences are not worth interrupting the user.
+    }
+  }
+}

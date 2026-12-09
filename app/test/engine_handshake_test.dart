@@ -1,20 +1,10 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
-import 'package:mintmancer/src/state/engine_cubit.dart';
-import 'package:mintmancer/src/ui/shell/mintmancer_app.dart';
 
+import 'support/app.dart';
 import 'support/fake_engine.dart';
-
-Future<void> pumpApp(WidgetTester tester, EngineStarter start) async {
-  await tester.pumpWidget(
-    MintMancerApp(engineCubit: EngineCubit(EngineService(start))),
-  );
-  await tester.pumpAndSettle();
-}
 
 void main() {
   test('the App speaks the protocol version in the schema', () {
@@ -153,8 +143,7 @@ void main() {
     await pumpApp(tester, engine.start);
     expect(engine.killed, isFalse);
 
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpAndSettle();
+    await closeApp(tester);
 
     expect(engine.killed, isTrue);
   });

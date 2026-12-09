@@ -4,6 +4,7 @@ include: package:flutter_lints/flutter.yaml
 analyzer:
   exclude:
     - build/**
+    - lib/src/l10n/generated/**
     - android/**
     - ios/**
     - web/**

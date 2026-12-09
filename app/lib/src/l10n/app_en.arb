@@ -1,0 +1,89 @@
+{
+  "@@locale": "en",
+  "engineStarting": "Starting MintMancer…",
+  "@engineStarting": {
+    "description": "Shown while the Engine starts and runs its handshake."
+  },
+  "engineIncompatible": "MintMancer is not installed correctly. Please reinstall MintMancer.",
+  "@engineIncompatible": {
+    "description": "The App and the Engine speak different protocol versions."
+  },
+  "engineFailed": "MintMancer could not start its processing engine. Please reinstall MintMancer.",
+  "@engineFailed": {
+    "description": "The Engine could not be started, or stopped during the handshake."
+  },
+  "devicesHeading": "Devices",
+  "@devicesHeading": {
+    "description": "Heading above the list of Devices the Engine detected."
+  },
+  "deviceCpu": "CPU: {name}",
+  "@deviceCpu": {
+    "description": "Title of the processor (CPU) Device.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "AMD Ryzen 5 7500F 6-Core Processor"
+      }
+    }
+  },
+  "deviceCpuUnnamed": "Processor",
+  "@deviceCpuUnnamed": {
+    "description": "Name of the processor (CPU) when the Engine didn't report one."
+  },
+  "deviceGpuUnnamed": "NVIDIA GPU",
+  "@deviceGpuUnnamed": {
+    "description": "Title of an NVIDIA graphics card whose name the Engine didn't report."
+  },
+  "deviceUnnamed": "Device",
+  "@deviceUnnamed": {
+    "description": "Title of any other Device whose name the Engine didn't report."
+  },
+  "deviceReady": "Ready",
+  "@deviceReady": {
+    "description": "Status of a Device that can be used."
+  },
+  "deviceMemory": "{gigabytes} GB",
+  "@deviceMemory": {
+    "description": "A graphics card's memory in gigabytes.",
+    "placeholders": {
+      "gigabytes": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {
+          "decimalDigits": 1
+        },
+        "example": "12.0"
+      }
+    }
+  },
+  "deviceSlow": "slow",
+  "@deviceSlow": {
+    "description": "Note on the processor (CPU): upscaling on it is slow."
+  },
+  "deviceNoNvidiaGpu": "No NVIDIA graphics card found",
+  "@deviceNoNvidiaGpu": {
+    "description": "Why the GPU can't be used: there is no NVIDIA graphics card."
+  },
+  "deviceDriverTooOld": "NVIDIA driver {found} is too old; version {required} or newer is needed",
+  "@deviceDriverTooOld": {
+    "description": "Why the GPU can't be used: the NVIDIA driver is older than the required version.",
+    "placeholders": {
+      "found": {
+        "type": "String",
+        "example": "531.18"
+      },
+      "required": {
+        "type": "String",
+        "example": "570.65"
+      }
+    }
+  },
+  "deviceDetectionFailed": "The NVIDIA graphics card could not be checked",
+  "@deviceDetectionFailed": {
+    "description": "Why the GPU can't be used: checking it failed."
+  },
+  "deviceUnusable": "This Device can’t be used",
+  "@deviceUnusable": {
+    "description": "Why a Device can't be used, for a reason this App doesn't recognize."
+  }
+}
