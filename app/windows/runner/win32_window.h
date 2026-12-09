@@ -28,13 +28,16 @@ class Win32Window {
   Win32Window();
   virtual ~Win32Window();
 
-  // Creates a win32 window with |title| that is positioned and sized using
-  // |origin| and |size|. New windows are created on the default monitor. Window
-  // sizes are specified to the OS in physical pixels, hence to ensure a
-  // consistent size this function will scale the inputted width and height as
-  // as appropriate for the default monitor. The window is invisible until
-  // |Show| is called. Returns true if the window was created successfully.
-  bool Create(const std::wstring& title, const Point& origin, const Size& size);
+  // Creates a win32 window with |title| whose content area is |size| logical
+  // pixels, reduced to fit the work area of the monitor nearest |origin| and
+  // centered in it. The content can't be resized below |minimum_size|. Sizes
+  // are scaled to physical pixels for that monitor's DPI. The window is
+  // invisible until |Show| is called. Returns true if the window was created
+  // successfully.
+  bool Create(const std::wstring& title,
+              const Point& origin,
+              const Size& size,
+              const Size& minimum_size);
 
   // Show the current window. Returns true if the window was successfully shown.
   bool Show();
@@ -91,6 +94,9 @@ class Win32Window {
   static void UpdateTheme(HWND const window);
 
   bool quit_on_close_ = false;
+
+  // The smallest content size, in logical pixels.
+  Size minimum_size_ = Size(0, 0);
 
   // window handle for top level window.
   HWND window_handle_ = nullptr;
