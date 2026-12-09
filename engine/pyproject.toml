@@ -6,7 +6,10 @@ readme = "README.md"
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE", "LICENSE-ADDITIONAL-PERMISSION.md"]
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = [
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+]
 
 [dependency-groups]
 dev = [

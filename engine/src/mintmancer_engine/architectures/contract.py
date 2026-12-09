@@ -1,0 +1,63 @@
+"""The upscaling contract: how the Image Upscaling Task runs a Model, whatever its Runtime."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Protocol
+
+import numpy as np
+from numpy.typing import NDArray
+
+# An image in memory: float32, height x width x channels, values from 0 to 1.
+type Image = NDArray[np.float32]
+
+
+@dataclass(frozen=True)
+class Model:
+    """What the Engine knows about one Model: enough to find and run its implementation."""
+
+    id: str
+    architecture: str
+    runtime: str
+    native_scale: int
+
+
+@dataclass(frozen=True)
+class DeviceFacts:
+    """The Device a Model runs on, as plain data. `id` is opaque to everything but its Runtime.
+
+    `free_memory_bytes` is a snapshot taken before the Job (None when unknown, as for the
+    CPU). It is a hint for sizing work, not a guarantee.
+    """
+
+    id: str
+    kind: str
+    free_memory_bytes: int | None = None
+
+
+class Context(Protocol):
+    """What an implementation may ask of the Job that runs it."""
+
+    def report(self, done: int, total: int) -> None:
+        """Report progress in units of the implementation's choosing."""
+        ...
+
+    def raise_if_cancelled(self) -> None:
+        """Raise if the Job was cancelled. Call it at every point where stopping is cheap."""
+        ...
+
+
+class OutOfMemory(Exception):
+    """The Device ran out of memory, after any back-off the implementation does itself."""
+
+
+class ImageUpscaler(Protocol):
+    """One Model on one Device, upscaling whole images at the Model's Native scale."""
+
+    def load(self, model: Model, device: DeviceFacts) -> None: ...
+
+    def upscale(self, image: Image, ctx: Context) -> Image:
+        """Return `image` enlarged by the Native scale. May raise OutOfMemory."""
+        ...
+
+
+type UpscalerFactory = Callable[[], ImageUpscaler]

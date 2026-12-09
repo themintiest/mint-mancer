@@ -156,6 +156,187 @@
       "additionalProperties": false
     },
 
+    "JobId": {
+      "description": "A Job id, chosen by the App. It names the Job in `job.progress` and `job.cancel`.",
+      "type": "string",
+      "minLength": 1
+    },
+
+    "JobRunRequest": {
+      "description": "Runs one Job. The Engine runs one Job at a time and answers when the Job has finished: with a JobRunResponse, or an ErrorResponse with code -32000 and the reason in `data`. A Job that fails, is cancelled, or is interrupted because stdin closes leaves no output file.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/Id" },
+        "method": { "const": "job.run" },
+        "params": { "$ref": "#/$defs/JobRunParams" }
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false
+    },
+
+    "JobRunParams": {
+      "type": "object",
+      "properties": {
+        "job_id": { "$ref": "#/$defs/JobId" },
+        "task": {
+          "description": "The Task id, one of those in `engine.hello`.",
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "input_path": { "description": "Absolute path of the input file.", "type": "string", "minLength": 1 },
+        "output_path": {
+          "description": "Absolute path to write the output to. The Engine writes no other file next to it.",
+          "type": "string",
+          "minLength": 1
+        },
+        "model": { "description": "A Model id from `engine.hello`.", "type": "string", "minLength": 1 },
+        "device": { "description": "A usable Device id from `engine.hello`.", "type": "string", "minLength": 1 },
+        "params": { "description": "The Task's own parameters.", "type": "object" }
+      },
+      "required": ["job_id", "task", "input_path", "output_path", "model", "device", "params"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": { "properties": { "task": { "const": "image_upscaling" } } },
+          "then": { "properties": { "params": { "$ref": "#/$defs/ImageUpscalingParams" } } }
+        }
+      ]
+    },
+
+    "ImageUpscalingParams": {
+      "description": "Parameters of the `image_upscaling` Task.",
+      "type": "object",
+      "properties": {
+        "target_scale": {
+          "description": "The Target scale. The Model runs at its Native scale and the result is resampled to this scale.",
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": ["target_scale"],
+      "additionalProperties": false
+    },
+
+    "JobRunResponse": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/Id" },
+        "result": {
+          "type": "object",
+          "properties": {
+            "output_path": { "type": "string", "minLength": 1 },
+            "preview_path": {
+              "description": "An image of the output for the App to display. It may be the output itself.",
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": ["output_path", "preview_path"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false
+    },
+
+    "JobProgressNotification": {
+      "description": "Sent by the Engine while a Job runs. `done` and `total` have no unit; the App shows `done / total` as a percentage. `total` can change during a Job, and `done` never decreases.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "method": { "const": "job.progress" },
+        "params": {
+          "type": "object",
+          "properties": {
+            "job_id": { "$ref": "#/$defs/JobId" },
+            "done": { "type": "integer", "minimum": 0 },
+            "total": { "type": "integer", "minimum": 1 }
+          },
+          "required": ["job_id", "done", "total"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["jsonrpc", "method", "params"],
+      "additionalProperties": false
+    },
+
+    "JobCancelRequest": {
+      "description": "Asks the Engine to stop a Job. The Engine answers at once; the Job's own `job.run` then fails with `cancelled` soon after, unless it finished first. Cancelling a Job that is not running is not an error.",
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/Id" },
+        "method": { "const": "job.cancel" },
+        "params": {
+          "type": "object",
+          "properties": { "job_id": { "$ref": "#/$defs/JobId" } },
+          "required": ["job_id"],
+          "additionalProperties": false
+        }
+      },
+      "required": ["jsonrpc", "id", "method", "params"],
+      "additionalProperties": false
+    },
+
+    "JobCancelResponse": {
+      "type": "object",
+      "properties": {
+        "jsonrpc": { "const": "2.0" },
+        "id": { "$ref": "#/$defs/Id" },
+        "result": { "type": "object", "additionalProperties": false }
+      },
+      "required": ["jsonrpc", "id", "result"],
+      "additionalProperties": false
+    },
+
+    "JobError": {
+      "description": "Why a Job failed.",
+      "oneOf": [
+        {
+          "description": "Out of memory, even after the implementation's own back-off.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "out_of_memory" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "The input could not be read as the Task's Media type.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "unsupported_input" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "The Job was cancelled with `job.cancel`.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "cancelled" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Anything else. Technical detail goes to the Engine's log only.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "internal" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        }
+      ]
+    },
+
     "ErrorResponse": {
       "description": "A JSON-RPC error. `message` is technical text for logs, never shown to the user.",
       "type": "object",
@@ -166,13 +347,17 @@
           "type": "object",
           "properties": {
             "code": {
-              "description": "-32700 parse error, -32600 invalid request, -32601 method not found, -32602 invalid params, -32603 internal error.",
-              "enum": [-32700, -32600, -32601, -32602, -32603]
+              "description": "-32700 parse error, -32600 invalid request, -32601 method not found, -32602 invalid params, -32603 internal error, -32000 the Job failed (the reason is in `data`).",
+              "enum": [-32700, -32600, -32601, -32602, -32603, -32000]
             },
-            "message": { "type": "string" }
+            "message": { "type": "string" },
+            "data": { "$ref": "#/$defs/JobError" }
           },
           "required": ["code", "message"],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "if": { "properties": { "code": { "const": -32000 } } },
+          "then": { "required": ["data"] },
+          "else": { "not": { "required": ["data"] } }
         }
       },
       "required": ["jsonrpc", "id", "error"],

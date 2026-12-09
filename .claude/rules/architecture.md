@@ -26,14 +26,14 @@ Imports point downward only. Each side has a static check that reads the source 
 | Module | May import |
 |---|---|
 | `rpc` (stdio framing, dispatch, schema validation) | `jobs`, `devices` |
-| `jobs` (`job.run` / `job.cancel`, mapping errors to protocol codes) | `pipeline`, `imaging`, `devices` |
-| `pipeline` (tiling, OOM back-off, progress, cancel checks, resampling) | `architectures`, `imaging` |
-| `architectures` (the contract plus each Architecture) | `devices` |
-| `imaging` (reading and writing images, EXIF, ICC, alpha) | nothing |
+| `jobs` (`job.run` / `job.cancel`, the Task mapping, the Models, mapping errors to protocol codes) | `pipeline`, `architectures`, `imaging`, `devices` |
+| `pipeline` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation) | `architectures`, `imaging` |
+| `architectures` (the upscaling contract, the `tiled()` adapter, the registry and every implementation) | `devices` |
+| `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
 | `devices` (Device detection) | nothing |
 
 - `torch` is imported only in `architectures` and `devices`.
-- An Architecture implements only "load a Model onto a Device" and "upscale one tile". Tiling, progress, cancellation and resampling live in `pipeline`.
+- An implementation of the upscaling contract, `ImageUpscaler`, provides `load(model, device)` and `upscale(image, ctx)`. A tile-based one provides only `load(model, device)` and `upscale_tile(tile)` and is registered wrapped in `tiled()`, which owns tiling, overlap, the tile size and the out-of-memory back-off. The registry maps (Architecture, Runtime) to an implementation. `jobs` and `pipeline` use only `ImageUpscaler` and the registry: they never refer to tiles or to a specific implementation, and the Device reaches implementations as plain data.
 
 ### Tasks
 
