@@ -14,7 +14,7 @@ Future<void> main() async {
   final settingsCubit = await SettingsCubit.load(
     SettingsService(SettingsService.defaultFile()),
   );
-  final engineCubit = EngineCubit(EngineService(startEngineProcess));
+  final engineCubit = EngineCubit(EngineService(engineProcessStarter()));
   final diagnostics = DiagnosticsService(
     logFolder: DiagnosticsService.defaultLogFolder(),
     homeFolder: DiagnosticsService.defaultHomeFolder(),

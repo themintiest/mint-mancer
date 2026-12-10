@@ -2,13 +2,15 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
+import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 
 /// The App's version: the `version` in pubspec.yaml, without the build number.
 const appVersion = '1.0.0';
 
 /// Builds the diagnostics a user pastes into a problem report: the App
-/// version, the Engine's state, the Devices and the end of the Engine's log.
+/// version, the Engine's state, the Devices, why the Engine failed to start
+/// and the end of the Engine's log.
 ///
 /// Diagnostics are in English, whatever the App's language, and never contain
 /// the user's home folder: it is replaced with `~`.
@@ -36,11 +38,13 @@ class DiagnosticsService {
   final Directory logFolder;
   final RegExp? _home;
 
-  /// The diagnostics text. [engine] describes the Engine's state, and
-  /// [devices] are the Devices it reported, if any.
+  /// The diagnostics text. [engine] describes the Engine's state,
+  /// [devices] are the Devices it reported, if any, and [startFailure] is why
+  /// it failed to start, if it did.
   Future<String> report({
     required String engine,
     required List<Device> devices,
+    EngineStartFailure? startFailure,
   }) async {
     final log = await _logTail();
     final text = [
@@ -48,6 +52,7 @@ class DiagnosticsService {
       'App version: $appVersion',
       'Windows: ${Platform.operatingSystemVersion}',
       'Engine: $engine',
+      if (startFailure != null) ..._startFailure(startFailure),
       '',
       'Devices:',
       if (devices.isEmpty) '  (none reported)',
@@ -63,6 +68,24 @@ class DiagnosticsService {
 
   String _withoutHome(String text) =>
       _home == null ? text : text.replaceAll(_home, '~');
+
+  static List<String> _startFailure(EngineStartFailure failure) {
+    final stderr = const LineSplitter().convert(failure.stderr);
+    return [
+      '  Python: ${failure.launch.python}',
+      '  Python from: ${switch (failure.launch.source) {
+        EnginePythonSource.variable => enginePythonVariable,
+        EnginePythonSource.installedVariableIgnored => 'the installed layout ($enginePythonVariable is ignored in a '
+            'release build)',
+        EnginePythonSource.installed => 'the installed layout ($enginePythonVariable is not set)',
+      }}',
+      if (failure.error case final error?) '  Error: $error',
+      if (failure.exitCode case final code?) '  Exit code: $code',
+      '  Stderr before the handshake:',
+      if (stderr.isEmpty) '    (none)',
+      for (final line in stderr) '    $line',
+    ];
+  }
 
   static String _device(Device device) {
     final memory = device.memoryBytes;

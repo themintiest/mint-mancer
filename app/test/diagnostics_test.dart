@@ -196,6 +196,166 @@ void main() {
     },
   );
 
+  group('why the Engine failed to start', () {
+    const failureMessage =
+        'MintMancer could not start its processing engine. Please reinstall '
+        'MintMancer.';
+    const missingPython =
+        r'C:\Users\Test\mintmancer\engine\.venv\Scripts\missing-python.exe';
+
+    /// Starts the App with the real Engine starter, in a debug build unless
+    /// [release], and copies the diagnostics once the Engine has failed.
+    Future<String> copyAfterRealStart(
+      WidgetTester tester, {
+      required Map<String, String> environment,
+      required bool release,
+    }) async {
+      final clipboard = mockClipboard(tester);
+      await pumpApp(
+        tester,
+        engineProcessStarter(environment: environment, release: release),
+        settle: false,
+      );
+      // Starting a process is real I/O, outside the test's fake clock.
+      for (
+        var i = 0;
+        i < 200 && find.text(failureMessage).evaluate().isEmpty;
+        i++
+      ) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump(const Duration(milliseconds: 10));
+      }
+      expect(find.text(failureMessage), findsOneWidget);
+      return copyDiagnostics(tester, clipboard);
+    }
+
+    void expectNoHomeFolder(String copied) {
+      expect(copied.toLowerCase(), isNot(contains(r'c:\users\test')));
+    }
+
+    testWidgets('a debug build names the Python from the variable and the '
+        'error', (tester) async {
+      final copied = await copyAfterRealStart(
+        tester,
+        environment: {enginePythonVariable: missingPython},
+        release: false,
+      );
+
+      expect(copied, contains('Engine: failed to start\n'));
+      expect(
+        copied,
+        contains(
+          r'  Python: ~\mintmancer\engine\.venv\Scripts\missing-python.exe',
+        ),
+      );
+      expect(copied, contains('  Python from: MINTMANCER_ENGINE_PYTHON\n'));
+      expect(copied, contains(RegExp(r'  Error: \S.*\(OS error \d+\)\n')));
+      expect(copied, contains('  Stderr before the handshake:\n    (none)\n'));
+      expectNoHomeFolder(copied);
+    });
+
+    testWidgets('a release build ignores the variable', (tester) async {
+      final copied = await copyAfterRealStart(
+        tester,
+        environment: {enginePythonVariable: missingPython},
+        release: true,
+      );
+
+      expect(copied, isNot(contains('missing-python.exe')));
+      expect(
+        copied,
+        contains(RegExp(r'  Python: .*\\engine\\python\\python\.exe\n')),
+      );
+      expect(
+        copied,
+        contains(
+          '  Python from: the installed layout (MINTMANCER_ENGINE_PYTHON is '
+          'ignored in a release build)\n',
+        ),
+      );
+      expect(copied, contains(RegExp(r'  Error: \S')));
+      expectNoHomeFolder(copied);
+    });
+
+    testWidgets('says when the variable is not set', (tester) async {
+      final copied = await copyAfterRealStart(
+        tester,
+        environment: const {},
+        release: false,
+      );
+
+      expect(
+        copied,
+        contains(RegExp(r'  Python: .*\\engine\\python\\python\.exe\n')),
+      );
+      expect(
+        copied,
+        contains(
+          '  Python from: the installed layout (MINTMANCER_ENGINE_PYTHON is '
+          'not set)\n',
+        ),
+      );
+    });
+
+    testWidgets('copies the exit code and stderr of an Engine that stops '
+        'before the handshake, never showing them', (tester) async {
+      const traceback =
+          'Traceback (most recent call last):\n'
+          '  File "C:\\Users\\Test\\mintmancer\\engine\\run.py", line 1\n'
+          "ModuleNotFoundError: No module named 'torch'\n";
+      final clipboard = mockClipboard(tester);
+      await pumpApp(
+        tester,
+        FakeEngine(stderrText: traceback, exitCodeWithoutHello: 3).start,
+      );
+      expect(find.text(failureMessage), findsOneWidget);
+
+      final copied = await copyDiagnostics(tester, clipboard);
+
+      expect(
+        copied,
+        contains(
+          'Engine: failed to start\n'
+          r'  Python: ~\mintmancer\engine\.venv\Scripts\python.exe'
+          '\n'
+          '  Python from: MINTMANCER_ENGINE_PYTHON\n'
+          '  Exit code: 3\n'
+          '  Stderr before the handshake:\n'
+          '    Traceback (most recent call last):\n'
+          '      File "~\\mintmancer\\engine\\run.py", line 1\n'
+          "    ModuleNotFoundError: No module named 'torch'\n",
+        ),
+      );
+      expect(copied, isNot(contains('  Error:')));
+      expectNoHomeFolder(copied);
+      expect(find.textContaining('ModuleNotFoundError'), findsNothing);
+    });
+
+    testWidgets('keeps only the start of a long stderr', (tester) async {
+      final clipboard = mockClipboard(tester);
+      await pumpApp(
+        tester,
+        FakeEngine(
+          stderrText: [for (var i = 1; i <= 1000; i++) 'stderr line $i']
+              .join('\n'),
+        ).start,
+      );
+
+      final copied = await copyDiagnostics(tester, clipboard);
+
+      expect(copied, contains('    stderr line 1\n'));
+      expect(copied, isNot(contains('stderr line 1000')));
+      final stderr = copied
+          .split('Stderr before the handshake:\n')
+          .last
+          .split('\n\nDevices:')
+          .first;
+      expect(stderr.length, lessThan(6 * 1024));
+    });
+  });
+
   testWidgets('the reinstall screen copies diagnostics too', (tester) async {
     final clipboard = mockClipboard(tester);
     await pumpApp(
