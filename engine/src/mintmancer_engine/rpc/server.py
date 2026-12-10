@@ -8,9 +8,10 @@ import logging
 import threading
 from collections.abc import Callable
 from functools import partial
+from pathlib import Path
 from typing import BinaryIO
 
-from mintmancer_engine.jobs import JobRunner
+from mintmancer_engine.jobs import JobRunner, check_availability
 from mintmancer_engine.rpc.messages import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
@@ -30,12 +31,13 @@ type Handler = Callable[[Json, int | str | None], Json | None]
 
 
 class _Server:
-    def __init__(self, stdout: BinaryIO, engine_version: str) -> None:
+    def __init__(self, stdout: BinaryIO, engine_version: str, packages_dir: Path | None) -> None:
         self._stdout = stdout
         self._write_lock = threading.Lock()
-        self._jobs = JobRunner()
+        availability = check_availability(packages_dir, engine_version)
+        self._jobs = JobRunner(availability)
         self._methods: dict[str, Handler] = {
-            "engine.hello": partial(hello, engine_version),
+            "engine.hello": partial(hello, engine_version, availability),
             "job.run": partial(run_job, self._jobs, self._write),
             "job.cancel": partial(cancel_job, self._jobs),
         }
@@ -53,7 +55,9 @@ class _Server:
             self._jobs.shutdown()
 
     def _write(self, message: Json) -> None:
-        line = json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n"
+        # ASCII, with every other character escaped: whatever text a message holds, even
+        # half of a UTF-16 surrogate pair from a file name, the line is valid UTF-8.
+        line = json.dumps(message).encode("ascii") + b"\n"
         with self._write_lock:
             self._stdout.write(line)
             self._stdout.flush()
@@ -105,6 +109,9 @@ class _Server:
         return {"jsonrpc": "2.0", "id": request_id, "result": result}
 
 
-def serve(stdin: BinaryIO, stdout: BinaryIO, engine_version: str) -> None:
-    """Answer requests until stdin closes."""
-    _Server(stdout, engine_version).serve(stdin)
+def serve(
+    stdin: BinaryIO, stdout: BinaryIO, engine_version: str, packages_dir: Path | None
+) -> None:
+    """Check what is installed and usable under `packages_dir`, then answer requests until
+    stdin closes."""
+    _Server(stdout, engine_version, packages_dir).serve(stdin)

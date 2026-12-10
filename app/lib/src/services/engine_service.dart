@@ -79,15 +79,53 @@ class EngineService {
           if (device is Map<String, Object?>) _device(device),
       ],
       models: [
-        for (final model in result['models'] as List<Object?>? ?? const [])
-          if (model is Map<String, Object?>)
-            Model(
-              id: model['id'] as String? ?? '',
-              architecture: model['architecture'] as String? ?? '',
-              runtime: model['runtime'] as String? ?? '',
-            ),
+        for (final model in _objects(result['models']))
+          Model(
+            id: model['id'] as String? ?? '',
+            architecture: model['architecture'] as String? ?? '',
+            runtime: model['runtime'] as String? ?? '',
+            package: model['package'] as String? ?? '',
+            reason: _unavailability(model, ok: 'usable'),
+          ),
+      ],
+      runtimes: [
+        for (final runtime in _objects(result['runtimes']))
+          Runtime(
+            id: runtime['id'] as String? ?? '',
+            reason: _unavailability(runtime, ok: 'available'),
+          ),
+      ],
+      packages: [
+        for (final package in _objects(result['packages']))
+          InstalledPackage(
+            id: package['id'] as String? ?? '',
+            version: package['version'] as String? ?? '',
+            kind: package['kind'] as String?,
+            reason: _unavailability(package, ok: 'ok'),
+          ),
       ],
     );
+  }
+
+  /// The objects in a list from the handshake; anything else is skipped.
+  static Iterable<Map<String, Object?>> _objects(Object? list) =>
+      (list is List<Object?> ? list : const <Object?>[])
+          .whereType<Map<String, Object?>>();
+
+  /// Null when [json]'s `status` is [ok]; otherwise its `reason`. A status
+  /// this App doesn't know counts as unusable, with an empty code.
+  static Unavailability? _unavailability(
+    Map<String, Object?> json, {
+    required String ok,
+  }) {
+    if (json['status'] == ok) return null;
+    final reason = json['reason'];
+    if (reason is! Map<String, Object?>) return const Unavailability('');
+    return Unavailability(reason['code'] as String? ?? '', {
+      for (final MapEntry(:key, :value)
+          in (reason['params'] as Map<String, Object?>? ?? const {}).entries)
+        key: '$value',
+    });
   }
 
   /// Runs one Job with `job.run`, reporting the Engine's `job.progress` to

@@ -43,23 +43,63 @@ const cpu = <String, Object?>{
   'status': 'usable',
 };
 
-/// The default Model, as the Engine reports it.
+/// The license of the default Packages, as the Engine reports it.
+const defaultLicense = <String, Object?>{
+  'id': 'BSD-3-Clause',
+  'files': [
+    r'C:\Users\Test\AppData\Local\MintMancer\packages\realesrgan-x4plus\1.0.0\LICENSE.txt',
+  ],
+};
+
+/// The default Model, usable, as the Engine reports it.
 const defaultModel = <String, Object?>{
   'id': 'RealESRGAN_x4plus',
   'architecture': 'realesrgan',
   'runtime': 'torch',
+  'native_scale': 4,
+  'content_type': 'photo',
+  'package': 'realesrgan-x4plus',
+  'license': defaultLicense,
+  'status': 'usable',
+};
+
+/// [model] made unusable for the reason [code], with [params].
+Map<String, Object?> unusable(
+  Map<String, Object?> model,
+  String code, [
+  Map<String, Object?> params = const {},
+]) => {
+  ...model,
+  'status': 'unusable',
+  'reason': {'code': code, 'params': params},
+};
+
+/// The PyTorch Runtime, available.
+const torchRuntime = <String, Object?>{'id': 'torch', 'status': 'available'};
+
+/// The default Model package, sound.
+const defaultModelPackage = <String, Object?>{
+  'id': 'realesrgan-x4plus',
+  'version': '1.0.0',
+  'kind': 'model',
+  'license': defaultLicense,
+  'status': 'ok',
 };
 
 /// The result of a successful `engine.hello`.
 Map<String, Object?> helloResult({
   List<Map<String, Object?>> devices = const [usableGpu, cpu],
   List<Map<String, Object?>> models = const [defaultModel],
+  List<Map<String, Object?>> runtimes = const [torchRuntime],
+  List<Map<String, Object?>> packages = const [defaultModelPackage],
   int? protocolVersion,
 }) => {
   'protocol_version':
       protocolVersion ?? protocolSchema['x-protocol-version']! as int,
   'engine_version': '0.1.0',
   'devices': devices,
+  'packages': packages,
+  'runtimes': runtimes,
   'models': models,
   'tasks': [
     {'id': 'image_upscaling', 'media_type': 'image'},

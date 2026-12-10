@@ -318,6 +318,10 @@
   "@upscaleHintStarting": {
     "description": "Hint under the disabled Upscale button while the Engine starts."
   },
+  "noModelNotice": "Upscaling isn’t available: MintMancer has no usable upscaling Model. Copy diagnostics and include them when you report the problem.",
+  "@noModelNotice": {
+    "description": "Card above the disabled Upscale button when the Engine reports no usable Model, for any reason."
+  },
   "upscaling": "Upscaling…",
   "@upscaling": {
     "description": "Heading of the progress shown while a Job runs."
@@ -453,6 +457,10 @@
   "errorGeneric": "Something went wrong and upscaling stopped. MintMancer has recovered, so you can try again.",
   "@errorGeneric": {
     "description": "The Job failed for any other reason, including one this version doesn't know."
+  },
+  "errorModelUnavailable": "The upscaling Model can’t be used right now. Restart MintMancer and try again. If this keeps happening, reinstall MintMancer.",
+  "@errorModelUnavailable": {
+    "description": "The Job failed because the Engine can't use the Model the App chose (model_unavailable)."
   },
   "imageFormatPng": "PNG",
   "@imageFormatPng": {

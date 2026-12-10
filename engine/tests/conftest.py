@@ -10,6 +10,7 @@ from typing import Any
 
 import pytest
 from jsonschema import Draft202012Validator
+from package_folders import FAKE_MODEL_PACKAGE, model_manifest, write_package
 
 SCHEMA_PATH = Path(__file__).resolve().parents[2] / "protocol" / "protocol.schema.json"
 SCHEMA: dict[str, Any] = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
@@ -26,21 +27,32 @@ def assert_valid(message: object, definition: str) -> None:
 class EngineProcess:
     """The real Engine, spoken to over stdio, one line per message.
 
-    Its %LOCALAPPDATA% is `local_app_data`, so its log is written there.
+    Its %LOCALAPPDATA% is `local_app_data`, so its log is written there. It is started with
+    `--packages-dir packages_dir` when that is given, in the folder `cwd`.
     """
 
-    def __init__(self, local_app_data: Path, env: dict[str, str] | None = None) -> None:
+    def __init__(
+        self,
+        local_app_data: Path,
+        env: dict[str, str] | None = None,
+        packages_dir: Path | None = None,
+        cwd: Path | None = None,
+    ) -> None:
         env = dict(os.environ if env is None else env)
         env["LOCALAPPDATA"] = str(local_app_data)
         self.log_folder = local_app_data / "MintMancer" / "logs"
+        args = [sys.executable, "-m", "mintmancer_engine"]
+        if packages_dir is not None:
+            args += ["--packages-dir", str(packages_dir)]
         self.process = subprocess.Popen(
-            [sys.executable, "-m", "mintmancer_engine"],
+            args,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             # The log file has everything stderr gets. Nothing reads stderr here, so a
             # pipe could fill up and block the Engine.
             stderr=subprocess.DEVNULL,
             env=env,
+            cwd=cwd,
         )
 
     def send_line(self, line: bytes) -> None:
@@ -83,6 +95,12 @@ def local_app_data(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 
 @pytest.fixture
+def packages_dir(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """An empty packages folder, apart from `tmp_path`."""
+    return tmp_path_factory.mktemp("packages")
+
+
+@pytest.fixture
 def engine(local_app_data: Path) -> Iterator[EngineProcess]:
     process = EngineProcess(local_app_data)
     yield process
@@ -90,15 +108,28 @@ def engine(local_app_data: Path) -> Iterator[EngineProcess]:
 
 
 @pytest.fixture
-def start_engine_with_fake(local_app_data: Path) -> Iterator[Callable[..., EngineProcess]]:
+def start_engine_with_fake(
+    local_app_data: Path, packages_dir: Path
+) -> Iterator[Callable[..., EngineProcess]]:
     """Start the real Engine with the fake upscaler (tests/fakes) injected.
 
-    Keyword arguments configure the fake, for example `oom_above=64` sets
+    By default its packages folder is `packages_dir` with the fake Model package
+    (`fake_x2`, `fake_x4`) installed; pass `packages=` another folder to start it with that
+    one instead. Keyword arguments configure the fake, for example `oom_above=64` sets
     MINTMANCER_FAKE_OOM_ABOVE. `env` sets other environment variables.
     """
     started: list[EngineProcess] = []
 
-    def start(*, env: dict[str, str] | None = None, **fake_settings: object) -> EngineProcess:
+    def start(
+        *,
+        env: dict[str, str] | None = None,
+        packages: Path | None = None,
+        **fake_settings: object,
+    ) -> EngineProcess:
+        if packages is None:
+            packages = packages_dir
+            if not (packages / FAKE_MODEL_PACKAGE).exists():
+                write_package(packages, *model_manifest(FAKE_MODEL_PACKAGE))
         full_env = {k: v for k, v in os.environ.items() if not k.startswith("MINTMANCER_FAKE_")}
         full_env["PYTHONPATH"] = os.pathsep.join(
             filter(None, [str(FAKES), full_env.get("PYTHONPATH")])
@@ -106,7 +137,7 @@ def start_engine_with_fake(local_app_data: Path) -> Iterator[Callable[..., Engin
         for name, value in fake_settings.items():
             full_env[f"MINTMANCER_FAKE_{name.upper()}"] = str(value)
         full_env.update(env or {})
-        process = EngineProcess(local_app_data, full_env)
+        process = EngineProcess(local_app_data, full_env, packages)
         started.append(process)
         return process
 

@@ -9,8 +9,8 @@ import 'package:mintmancer/src/services/protocol_types.dart';
 const appVersion = '1.0.0';
 
 /// Builds the diagnostics a user pastes into a problem report: the App
-/// version, the Engine's state, the Devices, why the Engine failed to start
-/// and the end of the Engine's log.
+/// version, the Engine's state, the Devices, Runtimes, Models and installed
+/// Packages, why the Engine failed to start and the end of the Engine's log.
 ///
 /// Diagnostics are in English, whatever the App's language, and never contain
 /// the user's home folder: it is replaced with `~`.
@@ -39,11 +39,14 @@ class DiagnosticsService {
   final RegExp? _home;
 
   /// The diagnostics text. [engine] describes the Engine's state,
-  /// [devices] are the Devices it reported, if any, and [startFailure] is why
-  /// it failed to start, if it did.
+  /// [devices], [runtimes], [models] and [packages] are what it reported, if
+  /// anything, and [startFailure] is why it failed to start, if it did.
   Future<String> report({
     required String engine,
     required List<Device> devices,
+    List<Runtime> runtimes = const [],
+    List<Model> models = const [],
+    List<InstalledPackage> packages = const [],
     EngineStartFailure? startFailure,
   }) async {
     final log = await _logTail();
@@ -57,6 +60,24 @@ class DiagnosticsService {
       'Devices:',
       if (devices.isEmpty) '  (none reported)',
       for (final device in devices) '  ${_device(device)}',
+      '',
+      'Runtimes:',
+      if (runtimes.isEmpty) '  (none reported)',
+      for (final runtime in runtimes)
+        '  ${runtime.id}: ${_status(runtime.reason, ok: 'available', notOk: 'unavailable')}',
+      '',
+      'Models:',
+      if (models.isEmpty) '  (none reported)',
+      for (final model in models)
+        '  ${model.id}: ${model.architecture} on ${model.runtime}, '
+            'from ${model.package}; '
+            '${_status(model.reason, ok: 'usable', notOk: 'unusable')}',
+      '',
+      'Packages:',
+      if (packages.isEmpty) '  (none reported)',
+      for (final package in packages)
+        '  ${package.id} ${package.version}: '
+            '${[?package.kind, _status(package.reason, ok: 'ok', notOk: 'broken')].join('; ')}',
       '',
       'Engine log (last $logLines lines):',
       if (log.isEmpty) '  (no log found)',
@@ -86,6 +107,20 @@ class DiagnosticsService {
       for (final line in stderr) '    $line',
     ];
   }
+
+  /// [ok] when there is no [reason]; otherwise [notOk], the code and its
+  /// parameters.
+  static String _status(
+    Unavailability? reason, {
+    required String ok,
+    required String notOk,
+  }) => reason == null
+      ? ok
+      : [
+          '$notOk: ${reason.code}',
+          for (final MapEntry(:key, :value) in reason.params.entries)
+            '$key=$value',
+        ].join(' ');
 
   static String _device(Device device) {
     final memory = device.memoryBytes;

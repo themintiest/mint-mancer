@@ -4,16 +4,17 @@
 
 - The App and the Engine talk only through JSON-RPC 2.0 over the Engine's stdin/stdout, in the shape defined by the protocol JSON Schema, `protocol/protocol.schema.json`. Both sides validate against that one schema in their tests.
 - Each message is one line of UTF-8 JSON. `x-protocol-version` in the schema is the protocol version; the App and the Engine each hold it as a constant, tested to match. Change the version only for a change that breaks the other side; new codes don't need one.
-- What crosses the boundary: JSON-RPC messages, and file paths that a Job names. Image bytes and shared source code stay on their own side.
-- The Engine's stdout carries JSON-RPC messages only. Logging goes to the log file and stderr. (`ruff` rule T201 bans `print`.)
+- What crosses the boundary: JSON-RPC messages, the file paths that a Job names, and the paths of installed Packages' license files in `engine.hello`. Image bytes and shared source code stay on their own side.
+- The Package manifest, `package.json`, has its own schema, `protocol/package.schema.json`. Tests validate every manifest they install against it.
+- The Engine's stdout carries JSON-RPC messages only. Logging goes to the log file and stderr. (`ruff` rule T201 bans `print`.) At startup `logs` points the process's stdout into the log and hands `rpc` a private copy of the original, so a library or native code that prints can't break the protocol.
 - All user-facing text comes from the App. The Engine sends codes and parameters, and the schema lists every code. The App maps each code to a localized message.
 
 ## Ownership
 
 | Owner | Owns |
 |---|---|
-| App | the Job queue (and Batches), settings, the working folder, Export, Engine start/restart/kill, all wording |
-| Engine | running one Job at a time, Device detection, the Model cache |
+| App | the Job queue (and Batches), settings, the working folder, Export, Engine start/restart/kill, installing, verifying and removing Packages and the packages folder, all wording |
+| Engine | running one Job at a time, Device detection, discovering installed Packages (read-only) and which Runtimes and Models are usable, the Model cache |
 
 The Engine keeps no state between Jobs other than its Model cache.
 
@@ -26,14 +27,18 @@ Imports point downward only. Each side has a static check that reads the source 
 | Module | May import |
 |---|---|
 | `rpc` (stdio framing, dispatch, schema validation) | `jobs`, `devices` |
-| `jobs` (`job.run` / `job.cancel`, the Task mapping, the Models, mapping errors to protocol codes) | `pipeline`, `architectures`, `imaging`, `devices` |
+| `jobs` (`job.run` / `job.cancel`, the Task mapping, which Runtimes and Models are usable, mapping errors to protocol codes) | `pipeline`, `architectures`, `imaging`, `devices`, `packages` |
 | `pipeline` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation) | `architectures`, `imaging` |
-| `architectures` (the upscaling contract, the `tiled()` adapter, the registry and every implementation) | `devices` |
+| `architectures` (the upscaling contract, the `tiled()` adapter, the registry, every implementation, and one usability check per Runtime) | `devices` |
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
 | `devices` (Device detection) | nothing |
-| `logs` (the rotating log file, stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
+| `packages` (finding installed Packages under `--packages-dir` and reading their manifests, read-only) | nothing |
+| `logs` (the rotating log file, stdout and stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
 
 - `torch` is imported only in `architectures` and `devices`.
+- No module imports a Runtime (`torch`, `onnxruntime`, `ncnn`, …) at the top level, only inside a function: the Engine starts and runs with no Runtime installed. `test_import_boundaries.py` enforces it.
+- A Package carries files (Model weights, a Runtime's installed Python files or executables) and a manifest, never MintMancer code. Every implementation ships in the Engine; installing a Package makes an existing registry entry usable.
+- A Runtime is available only when it works (for PyTorch: `torch` imports), never because a Package or a flag says so. A Model is usable only when its Model package is sound, its Runtime is available and the registry has its (Architecture, Runtime) entry. A broken Package is reported in `engine.hello`, never a crash.
 - An implementation of the upscaling contract, `ImageUpscaler`, provides `load(model, device)` and `upscale(image, ctx)`. A tile-based one provides only `load(model, device)` and `upscale_tile(tile)` and is registered wrapped in `tiled()`, which owns tiling, overlap, the tile size and the out-of-memory back-off. The registry maps (Architecture, Runtime) to an implementation. `jobs` and `pipeline` use only `ImageUpscaler` and the registry: they never refer to tiles or to a specific implementation, and the Device reaches implementations as plain data.
 
 ### Tasks

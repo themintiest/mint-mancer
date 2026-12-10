@@ -13,24 +13,25 @@ class CopyDiagnosticsButton extends StatelessWidget {
     final copying =
         context.watch<DiagnosticsCubit>().state == DiagnosticsStatus.copying;
     return FilledButton.tonalIcon(
-      onPressed: copying ? null : () => _copy(context),
+      onPressed: copying ? null : () => copyDiagnostics(context),
       icon: const Icon(Icons.content_copy, size: 18),
       label: Text(AppLocalizations.of(context).copyDiagnostics),
     );
   }
+}
 
-  static Future<void> _copy(BuildContext context) async {
-    final messenger = ScaffoldMessenger.of(context);
-    final copied = AppLocalizations.of(context).diagnosticsCopied;
-    await context.read<DiagnosticsCubit>().copy();
-    messenger
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(copied),
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 4),
-        ),
-      );
-  }
+/// Copies the diagnostics to the clipboard, then says so in a toast.
+Future<void> copyDiagnostics(BuildContext context) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final copied = AppLocalizations.of(context).diagnosticsCopied;
+  await context.read<DiagnosticsCubit>().copy();
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        content: Text(copied),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+      ),
+    );
 }

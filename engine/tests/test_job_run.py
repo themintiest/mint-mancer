@@ -83,13 +83,15 @@ def assert_job_failed(response: Any, code: str) -> None:
     assert response["error"]["data"] == {"code": code, "params": {}}
 
 
-def test_hello_lists_the_injected_fake_models(start_engine_with_fake: StartEngine):
+def test_hello_lists_the_fake_models_as_usable(start_engine_with_fake: StartEngine):
     response = start_engine_with_fake().request(HELLO)
 
     assert_valid(response, "EngineHelloResponse")
-    assert {"id": "fake_x2", "architecture": "fake_nearest", "runtime": "fake"} in response[
-        "result"
-    ]["models"]
+    models = {m["id"]: m for m in response["result"]["models"]}
+    assert models.keys() == {"fake_x2", "fake_x4"}
+    assert models["fake_x2"]["architecture"] == "fake_nearest"
+    assert models["fake_x2"]["runtime"] == "fake"
+    assert models["fake_x2"]["status"] == "usable"
 
 
 def test_a_job_writes_the_upscaled_image_without_seams(
@@ -275,7 +277,6 @@ def test_jobs_run_one_after_another_in_one_engine(
     "overrides",
     [
         {"task": "frame_interpolation"},
-        {"model": "no_such_model"},
         {"device": "no_such_device"},
         {"input_path": "relative/input.png"},
         {"output_path": "relative/output.png"},
@@ -297,3 +298,16 @@ def test_a_malformed_job_is_invalid_params(
     assert_valid(response, "ErrorResponse")
     assert response["error"]["code"] == -32602
     assert_no_output(tmp_path)
+
+
+def test_a_job_with_an_unknown_model_fails_with_model_unavailable(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    write_image(tmp_path / "input.png", 20, 20)
+    engine = start_engine_with_fake()
+
+    _, response = run_job(engine, job_run(tmp_path, model="no_such_model"))
+
+    assert_job_failed(response, "model_unavailable")
+    assert_no_output(tmp_path)
+    assert_valid(engine.request(HELLO), "EngineHelloResponse")

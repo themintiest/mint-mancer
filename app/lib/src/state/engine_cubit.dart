@@ -3,14 +3,21 @@ import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 
 export 'package:mintmancer/src/services/protocol_types.dart'
-    show Device, DeviceKind, DeviceReason, Model;
+    show
+        Device,
+        DeviceKind,
+        DeviceReason,
+        InstalledPackage,
+        Model,
+        Runtime,
+        Unavailability;
 
 /// The Engine's state as the App sees it.
 sealed class EngineState {
   const EngineState();
 
-  /// Whether the Engine can take a Job: it is ready, with a Model installed
-  /// and a usable Device.
+  /// Whether the Engine can take a Job: it is ready, with a usable Model and
+  /// a usable Device.
   bool get canRunJobs => false;
 }
 
@@ -21,15 +28,25 @@ class EngineStarting extends EngineState {
 
 /// The handshake succeeded.
 class EngineReady extends EngineState {
-  const EngineReady(this.devices, {this.models = const []});
+  const EngineReady(
+    this.devices, {
+    this.models = const [],
+    this.runtimes = const [],
+    this.packages = const [],
+  });
 
   final List<Device> devices;
 
-  /// The installed Models.
+  /// Every Model of the installed Model packages, usable or not.
   final List<Model> models;
+  final List<Runtime> runtimes;
+  final List<InstalledPackage> packages;
+
+  /// The Model a Job runs with: the first usable one. Null when none is.
+  Model? get jobModel => models.where((model) => model.usable).firstOrNull;
 
   @override
-  bool get canRunJobs => models.isNotEmpty && preferredDevice(devices) != null;
+  bool get canRunJobs => jobModel != null && preferredDevice(devices) != null;
 }
 
 /// The Engine speaks another protocol version: the installation is broken.
@@ -59,7 +76,16 @@ class EngineCubit extends Cubit<EngineState> {
   Future<void> start() async {
     try {
       final info = await _service.connect();
-      if (!isClosed) emit(EngineReady(info.devices, models: info.models));
+      if (!isClosed) {
+        emit(
+          EngineReady(
+            info.devices,
+            models: info.models,
+            runtimes: info.runtimes,
+            packages: info.packages,
+          ),
+        );
+      }
     } on ProtocolMismatchException catch (e) {
       if (!isClosed) {
         emit(EngineIncompatible(found: e.found, expected: e.expected));

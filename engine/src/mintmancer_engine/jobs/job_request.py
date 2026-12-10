@@ -7,7 +7,7 @@ from pathlib import Path
 
 from mintmancer_engine.architectures import DeviceFacts, Model
 from mintmancer_engine.devices import detect_devices
-from mintmancer_engine.jobs.models import MODELS
+from mintmancer_engine.jobs.availability import Availability
 from mintmancer_engine.jobs.tasks import TASKS, TaskRun
 
 _JOB_RUN_PARAMS = {"job_id", "task", "input_path", "output_path", "model", "device", "params"}
@@ -15,6 +15,10 @@ _JOB_RUN_PARAMS = {"job_id", "task", "input_path", "output_path", "model", "devi
 
 class InvalidJob(Exception):
     """The `job.run` parameters don't name a Job the Engine can run."""
+
+
+class ModelUnavailable(Exception):
+    """The `job.run` names a Model that isn't installed, or isn't usable."""
 
 
 @dataclass(frozen=True)
@@ -28,8 +32,12 @@ class PreparedJob:
     cancel: threading.Event
 
 
-def prepare_job(params: Mapping[str, object]) -> PreparedJob:
-    """Check the `job.run` parameters. Raises InvalidJob when they are invalid."""
+def prepare_job(params: Mapping[str, object], availability: Availability) -> PreparedJob:
+    """Check the `job.run` parameters.
+
+    Raises InvalidJob when they are invalid, and then ModelUnavailable when the Model named
+    can't be used.
+    """
     unknown = params.keys() - _JOB_RUN_PARAMS
     if unknown:
         raise InvalidJob(f"unknown parameters: {sorted(unknown)}")
@@ -37,9 +45,7 @@ def prepare_job(params: Mapping[str, object]) -> PreparedJob:
     task = TASKS.get(_string(params, "task"))
     if task is None:
         raise InvalidJob("unknown task")
-    model = MODELS.get(_string(params, "model"))
-    if model is None:
-        raise InvalidJob("unknown model")
+    model_id = _string(params, "model")
     input_path = _absolute_path(params, "input_path")
     output_path = _absolute_path(params, "output_path")
     task_params = params.get("params")
@@ -49,13 +55,17 @@ def prepare_job(params: Mapping[str, object]) -> PreparedJob:
         run = task.prepare(task_params)  # pyright: ignore[reportUnknownArgumentType]  # checked to be a dict above
     except ValueError as error:
         raise InvalidJob(str(error)) from error
+    device = _usable_device(_string(params, "device"))
+    model = availability.usable_model(model_id)
+    if model is None:
+        raise ModelUnavailable(model_id)
     return PreparedJob(
         id=job_id,
         run=run,
         input_path=input_path,
         output_path=output_path,
         model=model,
-        device=_usable_device(_string(params, "device")),
+        device=device,
         cancel=threading.Event(),
     )
 

@@ -69,7 +69,12 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
     await tester.tap(find.text('Hủy'));
     await tester.pumpAndSettle();
   },
-  for (final code in ['out_of_memory', 'unsupported_input', 'internal'])
+  for (final code in [
+    'out_of_memory',
+    'unsupported_input',
+    'model_unavailable',
+    'internal',
+  ])
     'Error: $code': (tester, engine) async {
       await startJob(tester);
       engine.fail(code);
@@ -145,6 +150,9 @@ void main() {
       validateResponses: false,
     ).start,
     'Engine failed': () => FakeEngine().start,
+    'No usable Model': () => FakeEngine(
+      hello: helloResult(models: [], packages: []),
+    ).start,
   };
 
   for (final MapEntry(key: screen, value: engine) in screens.entries) {
@@ -185,4 +193,19 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('No usable Model, image chosen fits in Vietnamese at the minimum '
+      'size', (tester) async {
+    setVietnamese(tester);
+    final engine = FakeEngine(
+      hello: helloResult(models: [], packages: []),
+    );
+    await pumpApp(tester, engine.start, windowSize: minimumWindowSize);
+
+    await dropFiles(tester, [longNamedImage(5000, 3000)]);
+
+    expect(find.byKey(const ValueKey('no-model-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('size-card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

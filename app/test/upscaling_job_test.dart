@@ -252,6 +252,28 @@ void main() {
   });
 
   group('running a Job', () {
+    testWidgets('uses the first usable Model', (tester) async {
+      await pumpEnglishApp(
+        tester,
+        withEngine: () => FakeEngine(
+          hello: helloResult(
+            models: [
+              unusable({
+                ...defaultModel,
+                'id': 'SwinIR_x4',
+                'architecture': 'swinir',
+              }, 'unsupported'),
+              defaultModel,
+            ],
+          ),
+        ),
+      );
+
+      await startJob(tester);
+
+      expect(engine.jobRuns.single['model'], 'RealESRGAN_x4plus');
+    });
+
     testWidgets('sends the Task, its settings, a Model and a Device', (
       tester,
     ) async {
@@ -541,6 +563,25 @@ void main() {
   });
 
   group('a failed Job', () {
+    testWidgets('model unavailable: says the Model can’t be used', (
+      tester,
+    ) async {
+      await pumpEnglishApp(tester);
+      await startJob(tester);
+
+      engine.fail('model_unavailable');
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text(
+          'The upscaling Model can’t be used right now. Restart MintMancer '
+          'and try again. If this keeps happening, reinstall MintMancer.',
+        ),
+        findsOneWidget,
+      );
+      expect(find.text('Try again'), findsOneWidget);
+    });
+
     testWidgets('out of memory: explains it, and Try again runs it again', (
       tester,
     ) async {
@@ -644,6 +685,87 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byKey(const ValueKey('error-card')), findsNothing);
+    });
+  });
+
+  group('no usable Model', () {
+    const notice =
+        'Upscaling isn’t available: MintMancer has no usable upscaling '
+        'Model. Copy diagnostics and include them when you report the '
+        'problem.';
+
+    for (final MapEntry(key: name, value: hello) in {
+      'none installed': () => helloResult(models: [], packages: []),
+      'its Runtime is unavailable': () => helloResult(
+        models: [
+          unusable(defaultModel, 'runtime_unavailable', {'runtime': 'torch'}),
+        ],
+        runtimes: [
+          {
+            'id': 'torch',
+            'status': 'unavailable',
+            'reason': {'code': 'import_failed', 'params': <String, Object?>{}},
+          },
+        ],
+      ),
+      'its Package is broken': () => helloResult(
+        models: [unusable(defaultModel, 'missing_files')],
+        packages: [
+          {
+            'id': 'realesrgan-x4plus',
+            'version': '1.0.0',
+            'status': 'broken',
+            'reason': {'code': 'missing_files', 'params': <String, Object?>{}},
+          },
+        ],
+      ),
+    }.entries) {
+      testWidgets('$name: an image can be chosen, Upscale is disabled and '
+          'a card says why', (tester) async {
+        await pumpEnglishApp(
+          tester,
+          withEngine: () => FakeEngine(hello: hello()),
+        );
+
+        expect(find.byKey(const ValueKey('drop-target')), findsOneWidget);
+        expect(find.text(notice), findsOneWidget);
+
+        await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+
+        expect(find.byKey(const ValueKey('chosen-image')), findsOneWidget);
+        expect(find.text('beach.png'), findsOneWidget);
+        expect(find.text(notice), findsOneWidget);
+        expect(upscaleEnabled(tester), isFalse);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+        expect(engine.jobRuns, isEmpty);
+      });
+    }
+
+    testWidgets('the card sits above the size card', (tester) async {
+      await pumpEnglishApp(
+        tester,
+        withEngine: () => FakeEngine(
+          hello: helloResult(models: [], packages: []),
+        ),
+      );
+
+      await dropFiles(tester, [images.png('wide.png', 5000, 3000)]);
+
+      final card = tester.getTopLeft(
+        find.byKey(const ValueKey('no-model-card')),
+      );
+      final sizeCard = tester.getTopLeft(
+        find.byKey(const ValueKey('size-card')),
+      );
+      expect(card.dy, lessThan(sizeCard.dy));
+    });
+
+    testWidgets('a usable Model shows no such card', (tester) async {
+      await pumpEnglishApp(tester);
+
+      expect(find.text(notice), findsNothing);
+      expect(find.byKey(const ValueKey('no-model-card')), findsNothing);
     });
   });
 }

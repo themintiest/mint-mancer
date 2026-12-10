@@ -4,14 +4,19 @@ from collections.abc import Callable
 
 from mintmancer_engine.devices import Device, detect_devices
 from mintmancer_engine.jobs import (
-    MODELS,
     TASKS,
+    Availability,
     Busy,
     InvalidJob,
     JobFailed,
     JobOutcome,
     JobRunner,
     JobSucceeded,
+    LicenseFiles,
+    ModelStatus,
+    PackageStatus,
+    Reason,
+    RuntimeStatus,
 )
 from mintmancer_engine.rpc.messages import (
     INVALID_PARAMS,
@@ -23,17 +28,18 @@ from mintmancer_engine.rpc.messages import (
 )
 
 
-def hello(engine_version: str, params: Json, request_id: int | str | None) -> Json:
+def hello(
+    engine_version: str, availability: Availability, params: Json, request_id: int | str | None
+) -> Json:
     if params:
         raise RpcError(INVALID_PARAMS, "engine.hello takes no parameters")
     return {
         "protocol_version": PROTOCOL_VERSION,
         "engine_version": engine_version,
         "devices": [_device_json(device) for device in detect_devices()],
-        "models": [
-            {"id": model.id, "architecture": model.architecture, "runtime": model.runtime}
-            for model in MODELS.values()
-        ],
+        "packages": [_package_json(package) for package in availability.packages],
+        "runtimes": [_runtime_json(runtime) for runtime in availability.runtimes],
+        "models": [_model_json(model) for model in availability.models],
         "tasks": [
             {"id": task_id, "media_type": task.media_type} for task_id, task in TASKS.items()
         ],
@@ -83,6 +89,44 @@ def _device_json(device: Device) -> Json:
         message["status"] = "unusable"
         message["reason"] = {"code": device.reason.code, "params": dict(device.reason.params)}
     return message
+
+
+def _with_reason(message: Json, reason: Reason | None, ok: str, not_ok: str) -> Json:
+    message["status"] = ok if reason is None else not_ok
+    if reason is not None:
+        message["reason"] = {"code": reason.code, "params": dict(reason.params)}
+    return message
+
+
+def _license_json(license: LicenseFiles) -> Json:
+    return {"id": license.id, "files": [str(path) for path in license.files]}
+
+
+def _package_json(package: PackageStatus) -> Json:
+    message: Json = {"id": package.id, "version": package.version}
+    if package.kind is not None:
+        message["kind"] = package.kind
+    if package.license is not None:
+        message["license"] = _license_json(package.license)
+    return _with_reason(message, package.reason, "ok", "broken")
+
+
+def _runtime_json(runtime: RuntimeStatus) -> Json:
+    return _with_reason({"id": runtime.id}, runtime.reason, "available", "unavailable")
+
+
+def _model_json(status: ModelStatus) -> Json:
+    model = status.model
+    message: Json = {
+        "id": model.id,
+        "architecture": model.architecture,
+        "runtime": model.runtime,
+        "native_scale": model.native_scale,
+        "content_type": status.content_type,
+        "package": status.package,
+        "license": _license_json(status.license),
+    }
+    return _with_reason(message, status.reason, "usable", "unusable")
 
 
 def _job_outcome_response(request_id: int | str, outcome: JobOutcome) -> Json:

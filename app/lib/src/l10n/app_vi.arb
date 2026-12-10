@@ -63,6 +63,7 @@
   "upscaleAction": "Phóng to ảnh",
   "upscaleHintNoImage": "Hãy chọn một ảnh để bắt đầu.",
   "upscaleHintStarting": "Đang khởi động, vui lòng chờ…",
+  "noModelNotice": "Chưa thể phóng to ảnh: MintMancer chưa có mô hình phóng to nào dùng được. Hãy sao chép thông tin chẩn đoán và gửi kèm khi báo lỗi.",
   "upscaling": "Đang phóng to…",
   "progressPercent": "{percent}%",
   "timeLeftEstimating": "Đang ước tính thời gian còn lại…",
@@ -81,6 +82,7 @@
   "errorOutOfMemory": "Không đủ bộ nhớ để phóng to ảnh này. Hãy thử tỷ lệ nhỏ hơn, hoặc đóng bớt các chương trình khác rồi thử lại.",
   "errorUnsupportedInput": "MintMancer không mở được tệp này. Tệp có thể bị hỏng, hoặc không phải ảnh PNG, JPEG hay WebP.",
   "errorGeneric": "Đã xảy ra lỗi và quá trình phóng to bị dừng. MintMancer đã tự khôi phục, bạn có thể thử lại.",
+  "errorModelUnavailable": "Hiện không dùng được mô hình phóng to ảnh. Hãy khởi động lại MintMancer rồi thử lại. Nếu lỗi vẫn tiếp diễn, hãy cài đặt lại MintMancer.",
   "imageFormatPng": "PNG",
   "imageFormatJpeg": "JPEG",
   "imageFormatWebp": "WebP"
