@@ -1,7 +1,8 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
+import 'package:mintmancer/src/services/protocol_types.dart';
 
-export 'package:mintmancer/src/services/engine_service.dart'
+export 'package:mintmancer/src/services/protocol_types.dart'
     show Device, DeviceKind, DeviceReason, Model;
 
 /// The Engine's state as the App sees it.

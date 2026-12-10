@@ -2,80 +2,11 @@ import 'dart:async';
 
 import 'package:mintmancer/src/engine_client/engine_connection.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
+import 'package:mintmancer/src/services/protocol_types.dart';
 
 /// The protocol version this App speaks. Must equal `x-protocol-version` in
 /// protocol/protocol.schema.json.
 const protocolVersion = 1;
-
-/// The kind of a [Device].
-enum DeviceKind { cuda, cpu, other }
-
-/// Why a [Device] can't be used: a code from the protocol schema, and its
-/// parameters. Codes this App doesn't know are kept as they are.
-class DeviceReason {
-  const DeviceReason(this.code, [this.params = const {}]);
-
-  final String code;
-  final Map<String, String> params;
-}
-
-/// A Device the Engine detected.
-///
-/// [id] is opaque: pass it back to the Engine unchanged.
-class Device {
-  const Device({
-    required this.id,
-    required this.kind,
-    this.name,
-    this.memoryBytes,
-    this.driverVersion,
-    this.reason,
-  });
-
-  final String id;
-  final DeviceKind kind;
-  final String? name;
-  final int? memoryBytes;
-  final String? driverVersion;
-
-  /// Why the Device can't be used, or null when it can.
-  final DeviceReason? reason;
-
-  bool get usable => reason == null;
-}
-
-/// The Device a Job runs on when the user hasn't chosen one: the first usable
-/// CUDA GPU, otherwise the first usable Device (the CPU). Null when no Device
-/// is usable.
-Device? preferredDevice(List<Device> devices) =>
-    devices.where((d) => d.usable && d.kind == DeviceKind.cuda).firstOrNull ??
-    devices.where((d) => d.usable).firstOrNull;
-
-/// An installed Model, as the Engine reports it.
-class Model {
-  const Model({
-    required this.id,
-    required this.architecture,
-    required this.runtime,
-  });
-
-  final String id;
-  final String architecture;
-  final String runtime;
-}
-
-/// What the Engine reported in its handshake.
-class EngineInfo {
-  const EngineInfo({
-    required this.engineVersion,
-    required this.devices,
-    this.models = const [],
-  });
-
-  final String engineVersion;
-  final List<Device> devices;
-  final List<Model> models;
-}
 
 /// The error code for a Job that stopped because the Engine stopped. The
 /// Engine never sends it: the App reports it in the same way as the Engine's
@@ -84,45 +15,6 @@ const engineCrashedCode = 'engine_crashed';
 
 /// The error code for a Job stopped by `job.cancel`.
 const cancelledCode = 'cancelled';
-
-/// What one Job asks of the Engine, in the shape of `job.run`.
-class JobRequest {
-  const JobRequest({
-    required this.jobId,
-    required this.task,
-    required this.inputPath,
-    required this.outputPath,
-    required this.model,
-    required this.device,
-    required this.params,
-  });
-
-  final String jobId;
-
-  /// The Task id, such as `image_upscaling`.
-  final String task;
-  final String inputPath;
-  final String outputPath;
-
-  /// A Model id from the handshake.
-  final String model;
-
-  /// A usable Device id from the handshake, passed back unchanged.
-  final String device;
-
-  /// The Task's own parameters.
-  final Map<String, Object?> params;
-}
-
-/// The files a finished Job left.
-class JobOutput {
-  const JobOutput({required this.outputPath, required this.previewPath});
-
-  final String outputPath;
-
-  /// An image of the output for display; it may be the output itself.
-  final String previewPath;
-}
 
 /// A Job failed. [code] is an error code from the protocol schema,
 /// [engineCrashedCode], or a code from a newer Engine that this App doesn't

@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/image/upscale_cubit.dart';
+import 'package:mintmancer/src/state/image/upscale_state.dart';
 import 'package:mintmancer/src/state/incoming_files_cubit.dart';
 import 'package:mintmancer/src/state/job_queue_cubit.dart';
 import 'package:mintmancer/src/state/navigation_cubit.dart';

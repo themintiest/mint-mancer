@@ -4,123 +4,10 @@ import 'dart:io';
 import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
+import 'package:mintmancer/src/services/protocol_types.dart';
 import 'package:mintmancer/src/services/working_folder.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
-
-export 'package:mintmancer/src/services/engine_service.dart'
-    show JobOutput, cancelledCode, engineCrashedCode;
-
-/// What a Workspace asks the queue to run: one Task applied to one input.
-class JobSpec {
-  const JobSpec({
-    required this.task,
-    required this.inputPath,
-    required this.outputExtension,
-    required this.params,
-  });
-
-  /// The Task id, such as `image_upscaling`.
-  final String task;
-
-  /// The absolute path of the input file.
-  final String inputPath;
-
-  /// The extension of the output file, which names its format.
-  final String outputExtension;
-
-  /// The Task's own parameters, in the shape of the protocol schema.
-  final Map<String, Object?> params;
-}
-
-/// Where a Job is in its life.
-sealed class JobStatus {
-  const JobStatus();
-}
-
-/// Waiting for the Engine, or for the Job before it.
-final class JobQueued extends JobStatus {
-  const JobQueued();
-}
-
-/// Running on the Engine. [total] is 0 until the Engine reports progress.
-final class JobRunning extends JobStatus {
-  const JobRunning({this.done = 0, this.total = 0, this.cancelling = false});
-
-  final int done;
-  final int total;
-
-  /// Whether the user asked to cancel the Job and it hasn't stopped yet.
-  final bool cancelling;
-
-  /// The share of the Job that is done, from 0 to 1.
-  double get fraction => total <= 0 ? 0 : (done / total).clamp(0, 1);
-}
-
-/// Finished, with its output.
-final class JobSucceeded extends JobStatus {
-  const JobSucceeded(this.output);
-
-  final JobOutput output;
-}
-
-/// Failed with an error [code]: one from the protocol schema,
-/// [engineCrashedCode], or a code this App doesn't know.
-final class JobFailed extends JobStatus {
-  const JobFailed(this.code);
-
-  final String code;
-}
-
-/// Stopped at the user's request.
-final class JobCancelled extends JobStatus {
-  const JobCancelled();
-}
-
-/// One Job in the queue.
-class Job {
-  const Job({
-    required this.id,
-    required this.spec,
-    this.status = const JobQueued(),
-    this.startedAt,
-    this.finishedAt,
-  });
-
-  final String id;
-  final JobSpec spec;
-  final JobStatus status;
-
-  /// When the Engine started the Job.
-  final DateTime? startedAt;
-
-  /// When the Job stopped, for whatever reason.
-  final DateTime? finishedAt;
-
-  /// Whether the Job is queued or running.
-  bool get active => status is JobQueued || status is JobRunning;
-
-  Job _with(JobStatus status, {DateTime? startedAt, DateTime? finishedAt}) =>
-      Job(
-        id: id,
-        spec: spec,
-        status: status,
-        startedAt: startedAt ?? this.startedAt,
-        finishedAt: finishedAt ?? this.finishedAt,
-      );
-}
-
-/// Every Job submitted since the App started, oldest first.
-class JobQueueState {
-  const JobQueueState([this.jobs = const []]);
-
-  final List<Job> jobs;
-
-  /// The Job with [id], or null.
-  Job? job(String id) => jobs.where((job) => job.id == id).firstOrNull;
-
-  /// The Job the Engine is running, or null.
-  Job? get running => jobs.where((job) => job.status is JobRunning).firstOrNull;
-}
+import 'package:mintmancer/src/state/job_queue_state.dart';
 
 /// The App's Job queue. Workspaces submit Jobs; the queue hands them to the
 /// Engine one at a time, in order, as soon as the Engine is ready.
@@ -155,12 +42,13 @@ class JobQueueCubit extends Cubit<JobQueueState> {
     final job = state.job(id);
     switch (job?.status) {
       case JobQueued():
-        _update(id, (job) => job._with(const JobCancelled()));
+        _update(id, (job) => job.withStatus(const JobCancelled()));
       case JobRunning(:final done, :final total, cancelling: false):
         _update(
           id,
-          (job) =>
-              job._with(JobRunning(done: done, total: total, cancelling: true)),
+          (job) => job.withStatus(
+            JobRunning(done: done, total: total, cancelling: true),
+          ),
         );
         await _engine.cancelJob(id);
       default:
@@ -179,7 +67,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
   Future<void> _run(Job job, EngineReady engine) async {
     _update(
       job.id,
-      (job) => job._with(const JobRunning(), startedAt: clock.now()),
+      (job) => job.withStatus(const JobRunning(), startedAt: clock.now()),
     );
     JobStatus outcome;
     try {
@@ -204,7 +92,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
         onProgress: (done, total) => _update(job.id, (job) {
           final status = job.status;
           return status is JobRunning
-              ? job._with(
+              ? job.withStatus(
                   JobRunning(
                     done: done,
                     total: total,
@@ -223,7 +111,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
       outcome = const JobFailed('internal');
     }
     if (isClosed) return;
-    _update(job.id, (job) => job._with(outcome, finishedAt: clock.now()));
+    _update(job.id, (job) => job.withStatus(outcome, finishedAt: clock.now()));
     _runNext();
   }
 

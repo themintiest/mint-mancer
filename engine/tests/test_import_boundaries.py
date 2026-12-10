@@ -1,6 +1,7 @@
-"""Static check of the Engine's import boundaries (see .claude/rules/architecture.md).
+"""Static checks of the Engine's source: import boundaries (.claude/rules/architecture.md),
+file names and `__init__.py` files (.claude/rules/code-organization.md).
 
-This test reads source files as text; it does not import or exercise Engine code.
+These tests read source files as text; they do not import or exercise Engine code.
 """
 
 import ast
@@ -37,6 +38,9 @@ TORCH_ALLOWED = {"architectures", "devices"}
 
 # Package entry points may import any Engine module.
 ENTRY_POINTS = {"__init__", "__main__"}
+
+# Generic words that say nothing about what a file holds: none may be a word of a file name.
+BANNED_NAME_WORDS = {"util", "utils", "helper", "helpers", "common", "misc", "manager"}
 
 
 def imported_modules(path: Path) -> list[str]:
@@ -129,3 +133,51 @@ def test_the_fake_upscaler_uses_only_the_contract_and_the_model_table():
         + ":\n"
         + ("\n".join(violations))
     )
+
+
+def banned_file_names(paths: list[Path]) -> list[str]:
+    """The files whose names contain a generic word, such as `utils.py` or `job_manager.py`."""
+    return [str(path) for path in paths if BANNED_NAME_WORDS & set(path.stem.lower().split("_"))]
+
+
+def definitions_in_init(path: Path) -> list[str]:
+    """The functions and classes defined in an `__init__.py`, which only lists public names."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    return [
+        f"{path}:{node.lineno}: {node.name}"
+        for node in ast.walk(tree)
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    ]
+
+
+def python_files(root: Path) -> list[Path]:
+    return [path for path in sorted(root.rglob("*.py")) if "__pycache__" not in path.parts]
+
+
+def test_no_file_has_a_generic_name():
+    violations = banned_file_names(python_files(SOURCE) + python_files(TESTS))
+    assert not violations, "Name files for what they contain:\n" + "\n".join(violations)
+
+
+def test_init_files_define_no_functions_or_classes():
+    violations = [
+        line
+        for path in python_files(SOURCE)
+        if path.name == "__init__.py"
+        for line in definitions_in_init(path)
+    ]
+    assert not violations, "An __init__.py only lists public names:\n" + "\n".join(violations)
+
+
+def test_the_name_check_fails_generic_names():
+    planted = [Path(name) for name in ("utils.py", "job_helpers.py", "Manager.py", "common.py")]
+    fine = [Path(name) for name in ("image_files.py", "__init__.py", "tiled.py", "commonwealth.py")]
+    assert banned_file_names(planted + fine) == [str(path) for path in planted]
+
+
+def test_the_init_check_fails_a_definition(tmp_path: Path):
+    init = tmp_path / "__init__.py"
+    init.write_text("from os import path\n\n__all__ = ['path']\n", encoding="utf-8")
+    assert definitions_in_init(init) == []
+    init.write_text("def helper() -> None: ...\n\nclass Thing: ...\n", encoding="utf-8")
+    assert len(definitions_in_init(init)) == 2

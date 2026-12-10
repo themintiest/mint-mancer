@@ -23,4 +23,4 @@ A bug fix starts with a test at one of the seams that fails on the bug, then pas
 
 ## Static checks
 
-The import-boundary tests read source files without running them. They are the one kind of test that looks at code structure, and they stay limited to the rules in `architecture.md` and `security.md`.
+The import-boundary tests read source files without running them. They are the one kind of test that looks at code structure, and they stay limited to the rules in `architecture.md`, `security.md` and `code-organization.md`.
