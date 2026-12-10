@@ -241,5 +241,229 @@
   "aboutHelp": "Reporting a problem? Copy diagnostics and paste them into your report.",
   "@aboutHelp": {
     "description": "Help card on the About page, above the Copy diagnostics button."
+  },
+  "imageSize": "{width} × {height} px",
+  "@imageSize": {
+    "description": "An image's width and height in pixels.",
+    "placeholders": {
+      "width": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "20000"
+      },
+      "height": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "14000"
+      }
+    }
+  },
+  "resultSizeLabel": "Result size",
+  "@resultSizeLabel": {
+    "description": "Side panel label above the size of the upscaled image."
+  },
+  "targetScaleLabel": "Target scale",
+  "@targetScaleLabel": {
+    "description": "Label of the 2× / 3× / 4× control: how many times larger the image becomes."
+  },
+  "targetScaleOption": "{scale}×",
+  "@targetScaleOption": {
+    "description": "One choice of the Target scale control, such as 4×.",
+    "placeholders": {
+      "scale": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "outputFormatLabel": "Output format",
+  "@outputFormatLabel": {
+    "description": "Label of the output format choices."
+  },
+  "outputFormatPng": "PNG",
+  "@outputFormatPng": {
+    "description": "Output format choice: always PNG."
+  },
+  "outputFormatPngHint": "Best quality. Keeps transparency.",
+  "@outputFormatPngHint": {
+    "description": "Hint under the PNG output format choice."
+  },
+  "outputFormatSame": "Same as original",
+  "@outputFormatSame": {
+    "description": "Output format choice: the format of the chosen image."
+  },
+  "outputFormatSameHint": "Saved as {format}, like the original.",
+  "@outputFormatSameHint": {
+    "description": "Hint under the Same as original choice, naming the chosen image's format.",
+    "placeholders": {
+      "format": {
+        "type": "String",
+        "example": "JPEG"
+      }
+    }
+  },
+  "outputFormatSameHintNoImage": "Saved in the original’s format.",
+  "@outputFormatSameHintNoImage": {
+    "description": "Hint under the Same as original choice before a readable image is chosen."
+  },
+  "upscaleAction": "Upscale",
+  "@upscaleAction": {
+    "description": "The main action: starts upscaling the chosen image."
+  },
+  "upscaleHintNoImage": "Choose an image to start.",
+  "@upscaleHintNoImage": {
+    "description": "Hint under the disabled Upscale button before an image is chosen."
+  },
+  "upscaleHintStarting": "Getting ready, one moment…",
+  "@upscaleHintStarting": {
+    "description": "Hint under the disabled Upscale button while the Engine starts."
+  },
+  "upscaling": "Upscaling…",
+  "@upscaling": {
+    "description": "Heading of the progress shown while a Job runs."
+  },
+  "progressPercent": "{percent}%",
+  "@progressPercent": {
+    "description": "How much of the running Job is done, as a percentage; also the badge on the navigation rail.",
+    "placeholders": {
+      "percent": {
+        "type": "int",
+        "example": "42"
+      }
+    }
+  },
+  "timeLeftEstimating": "Estimating time left…",
+  "@timeLeftEstimating": {
+    "description": "Shown under the progress bar until the time left can be estimated."
+  },
+  "timeLeftSeconds": "About {seconds} s left",
+  "@timeLeftSeconds": {
+    "description": "Estimated time left for the running Job, in seconds.",
+    "placeholders": {
+      "seconds": {
+        "type": "int",
+        "example": "20"
+      }
+    }
+  },
+  "timeLeftMinutes": "About {minutes} min left",
+  "@timeLeftMinutes": {
+    "description": "Estimated time left for the running Job, in minutes.",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "upscalingCancelled": "Upscaling cancelled.",
+  "@upscalingCancelled": {
+    "description": "Toast after the user cancels a running Job."
+  },
+  "busyDrop": "Cancel the current upscaling before choosing a new image.",
+  "@busyDrop": {
+    "description": "Toast when an image is dropped or chosen while a Job runs; the image is refused."
+  },
+  "doneInSeconds": "Done in {seconds} s",
+  "@doneInSeconds": {
+    "description": "How long the finished Job took, in seconds.",
+    "placeholders": {
+      "seconds": {
+        "type": "int",
+        "example": "13"
+      }
+    }
+  },
+  "doneInMinutes": "Done in {minutes} min",
+  "@doneInMinutes": {
+    "description": "How long the finished Job took, in minutes.",
+    "placeholders": {
+      "minutes": {
+        "type": "int",
+        "example": "3"
+      }
+    }
+  },
+  "changeSettings": "Change settings",
+  "@changeSettings": {
+    "description": "Leaves the finished result to change the settings and upscale again."
+  },
+  "sizeTooLargeForScale": "At {scale}× the result would be {width} × {height} px, larger than the 16,384 px limit.",
+  "@sizeTooLargeForScale": {
+    "description": "Warning when the result at the chosen Target scale would exceed 16,384 px on a side.",
+    "placeholders": {
+      "scale": {
+        "type": "int",
+        "example": "4"
+      },
+      "width": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "20000"
+      },
+      "height": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "14000"
+      }
+    }
+  },
+  "useScale": "Use {scale}×",
+  "@useScale": {
+    "description": "Chooses the largest Target scale whose result fits.",
+    "placeholders": {
+      "scale": {
+        "type": "int",
+        "example": "4"
+      }
+    }
+  },
+  "imageTooLarge": "This image is too large to upscale ({width} × {height} px). Only images up to 8,192 px on each side can be upscaled.",
+  "@imageTooLarge": {
+    "description": "Refusal when even 2× would exceed the size limit; the size is the chosen image's.",
+    "placeholders": {
+      "width": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "20000"
+      },
+      "height": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "14000"
+      }
+    }
+  },
+  "chooseAnotherImage": "Choose another image…",
+  "@chooseAnotherImage": {
+    "description": "Opens the Windows Open dialog to choose a different image."
+  },
+  "tryAgain": "Try again",
+  "@tryAgain": {
+    "description": "Runs the failed Job again with the current settings."
+  },
+  "errorOutOfMemory": "Not enough memory to upscale this image. Try a smaller Target scale, or close other programs and try again.",
+  "@errorOutOfMemory": {
+    "description": "The Job ran out of memory."
+  },
+  "errorUnsupportedInput": "MintMancer can’t open this file. It may be damaged, or it isn’t a PNG, JPEG or WebP image.",
+  "@errorUnsupportedInput": {
+    "description": "The chosen file can't be read as an image."
+  },
+  "errorGeneric": "Something went wrong and upscaling stopped. MintMancer has recovered, so you can try again.",
+  "@errorGeneric": {
+    "description": "The Job failed for any other reason, including one this version doesn't know."
+  },
+  "imageFormatPng": "PNG",
+  "@imageFormatPng": {
+    "description": "The PNG image format's name."
+  },
+  "imageFormatJpeg": "JPEG",
+  "@imageFormatJpeg": {
+    "description": "The JPEG image format's name."
+  },
+  "imageFormatWebp": "WebP",
+  "@imageFormatWebp": {
+    "description": "The WebP image format's name."
   }
 }

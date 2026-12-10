@@ -4,7 +4,9 @@ import 'package:mintmancer/src/services/diagnostics_service.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 import 'package:mintmancer/src/state/diagnostics_cubit.dart';
+import 'package:mintmancer/src/services/working_folder.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
+import 'package:mintmancer/src/state/job_queue_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/ui/shell/mintmancer_app.dart';
 
@@ -20,6 +22,10 @@ Future<void> main() async {
   runApp(
     MintMancerApp(
       engineCubit: engineCubit,
+      jobQueueCubit: JobQueueCubit(
+        engineCubit,
+        WorkingFolder(WorkingFolder.defaultDirectory()),
+      ),
       settingsCubit: settingsCubit,
       diagnosticsCubit: DiagnosticsCubit(diagnostics, engineCubit),
     ),
