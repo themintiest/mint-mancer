@@ -45,6 +45,7 @@ Code lives in `src/mintmancer_engine/<module>/`, with modules and import directi
 
 ## Conventions
 
+- The Engine's version (`project.version` in `pyproject.toml` and `__version__`) is dot-separated digits only, such as `0.2.0`: Packages name the core Engine versions they work with and are compared to it part by part. No `rc1`, `.dev0` or `+local` suffixes; a test checks it.
 - Every function in `src/` has type hints.
 - A Pyright suppression names the rule and carries a comment explaining why, for example `# pyright: ignore[reportUnknownMemberType]  # torch stub gap`. Suppressions cover one line, never a whole file.
 - The same applies to ruff: `# noqa: <code>` with a reason.

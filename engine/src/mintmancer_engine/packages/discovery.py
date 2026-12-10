@@ -69,7 +69,7 @@ def discover_packages(packages_dir: Path | None, engine_version: str) -> list[In
         except OSError:
             logger.warning("Can't read the Package folder %s", id_folder.name)
             continue
-        packages.extend(_package(folder, engine) for folder in version_folders)
+        packages.extend(_package(folder, packages_dir, engine) for folder in version_folders)
     for package in packages:
         logger.info(
             "Package %s %s: %s",
@@ -93,9 +93,10 @@ def _newest_first(folders: list[Path]) -> list[Path]:
     return [folder for _, folder in versions] + sorted(others)
 
 
-def _package(folder: Path, engine: VersionKey) -> InstalledPackage:
+def _package(folder: Path, packages_dir: Path, engine: VersionKey) -> InstalledPackage:
     package_id, version = folder.parent.name, folder.name
     try:
+        _check_folder_inside(folder, packages_dir)
         manifest = _read_manifest(folder)
         _check_inside(manifest, folder)
     except InvalidManifest as error:
@@ -130,6 +131,20 @@ def _problem(manifest: Manifest, folder: Path, engine: VersionKey) -> PackagePro
         logger.warning("Package %s: missing %s", manifest.id, ", ".join(sorted(missing)))
         return PackageProblem.MISSING_FILES
     return None
+
+
+def _check_folder_inside(folder: Path, packages_dir: Path) -> None:
+    """Raise InvalidManifest if the Package's folder, or its manifest, is a link or junction
+    that leads out of the packages folder."""
+    try:
+        root = packages_dir.resolve()
+        inside = all(
+            path.resolve().is_relative_to(root) for path in (folder, folder / MANIFEST_NAME)
+        )
+    except OSError:
+        return  # Can't be read: reading the manifest reports it.
+    if not inside:
+        raise InvalidManifest("the Package's folder leads out of the packages folder")
 
 
 def _check_inside(manifest: Manifest, folder: Path) -> None:

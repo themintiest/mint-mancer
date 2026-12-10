@@ -605,3 +605,36 @@ def test_what_a_runtime_writes_to_stdout_is_logged_not_sent_to_the_app(
     log = engine.log()
     assert "print: CUDA banner" in log
     assert "fd 1: CUDA banner" in log
+
+
+def test_a_runtime_check_that_raises_makes_its_runtime_unavailable(
+    start_engine_with_fake: StartEngine,
+):
+    engine = start_engine_with_fake(runtime_raises=1)
+
+    result = hello(engine)
+
+    assert by_id(result["runtimes"])[FAKE_RUNTIME]["reason"] == {
+        "code": "import_failed",
+        "params": {},
+    }
+    assert by_id(result["models"])["fake_x2"]["status"] == "unusable"
+
+
+def test_a_version_folder_that_leads_out_of_the_packages_folder_is_invalid(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    models = [fake_model("fake_up", 4)]
+    elsewhere = write_package(tmp_path / "elsewhere", *model_manifest("up-models", models=models))
+    (packages_dir / "up-models").mkdir()
+    _winapi.CreateJunction(str(elsewhere), str(packages_dir / "up-models" / "1.0.0"))
+
+    result = hello(start_engine_with_fake())
+
+    assert by_id(result["packages"])["up-models"] == {
+        "id": "up-models",
+        "version": "1.0.0",
+        "status": "broken",
+        "reason": {"code": "invalid_manifest", "params": {}},
+    }
+    assert "fake_up" not in by_id(result["models"])

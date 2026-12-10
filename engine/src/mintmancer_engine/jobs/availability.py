@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from mintmancer_engine.architectures import REGISTRY, RUNTIME_CHECKS, Model
+from mintmancer_engine.architectures import REGISTRY, RUNTIME_CHECKS, Model, RuntimeCheck
 from mintmancer_engine.packages import (
     InstalledPackage,
     License,
@@ -87,7 +87,7 @@ def check_availability(packages_dir: Path | None, engine_version: str) -> Availa
     """Discover the installed Packages and check what is usable."""
     installed = discover_packages(packages_dir, engine_version)
     runtimes = tuple(
-        RuntimeStatus(runtime_id, None if check() else Reason("import_failed"))
+        RuntimeStatus(runtime_id, None if _works(runtime_id, check) else Reason("import_failed"))
         for runtime_id, check in RUNTIME_CHECKS.items()
     )
     available = {runtime.id for runtime in runtimes if runtime.reason is None}
@@ -108,6 +108,15 @@ def check_availability(packages_dir: Path | None, engine_version: str) -> Availa
         runtimes=runtimes,
         models=models,
     )
+
+
+def _works(runtime_id: str, check: RuntimeCheck) -> bool:
+    """Run a Runtime's check. A check that raises means the Runtime doesn't work."""
+    try:
+        return check()
+    except Exception:
+        logger.exception("The check of Runtime %s failed", runtime_id)
+        return False
 
 
 def _providers(installed: list[InstalledPackage]) -> list[InstalledPackage]:
