@@ -186,7 +186,7 @@
         },
         "input_path": { "description": "Absolute path of the input file.", "type": "string", "minLength": 1 },
         "output_path": {
-          "description": "Absolute path to write the output to. The Engine writes no other file next to it.",
+          "description": "Absolute path to write the output to. The Engine also writes the output's Preview next to it, returned as `preview_path`, and no other file.",
           "type": "string",
           "minLength": 1
         },
@@ -212,6 +212,11 @@
           "description": "The Target scale. The Model runs at its Native scale and the result is resampled to this scale.",
           "type": "integer",
           "minimum": 1
+        },
+        "output_format": {
+          "description": "The output file format: `png`, or `same_as_input` (the input's format).",
+          "enum": ["png", "same_as_input"],
+          "default": "png"
         }
       },
       "required": ["target_scale"],

@@ -71,6 +71,12 @@ def run_job(engine: EngineProcess, request: dict[str, Any]) -> tuple[list[Any], 
         notifications.append(message)
 
 
+def assert_no_output(tmp_path: Path) -> None:
+    """Neither an output nor a Preview was left behind."""
+    assert not (tmp_path / "output.png").exists()
+    assert not (tmp_path / "output.preview.png").exists()
+
+
 def assert_job_failed(response: Any, code: str) -> None:
     assert_valid(response, "ErrorResponse")
     assert response["error"]["code"] == -32000
@@ -98,9 +104,15 @@ def test_a_job_writes_the_upscaled_image_without_seams(
     assert_valid(response, "JobRunResponse")
     output = tmp_path / "output.png"
     assert response["result"]["output_path"] == str(output)
-    assert Path(response["result"]["preview_path"]).is_file()
+    assert response["result"]["preview_path"] == str(tmp_path / "output.preview.png")
     assert np.array_equal(read_image(output), nearest(pixels, 2))
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["input.png", "output.png"]
+    # The Preview of an output that fits in 4096 px is the output at full size.
+    assert np.array_equal(read_image(tmp_path / "output.preview.png"), nearest(pixels, 2))
+    assert sorted(p.name for p in tmp_path.iterdir()) == [
+        "input.png",
+        "output.png",
+        "output.preview.png",
+    ]
 
 
 def test_a_job_reports_progress_up_to_its_total(
@@ -161,7 +173,7 @@ def test_out_of_memory_at_the_smallest_tile_fails_the_job_and_leaves_no_output(
     _, response = run_job(start_engine_with_fake(oom_above=8), job_run(tmp_path))
 
     assert_job_failed(response, "out_of_memory")
-    assert not (tmp_path / "output.png").exists()
+    assert_no_output(tmp_path)
 
 
 def test_cancel_stops_the_job_promptly_and_leaves_no_output(
@@ -187,7 +199,7 @@ def test_cancel_stops_the_job_promptly_and_leaves_no_output(
     assert_valid(responses[2], "JobCancelResponse")
     assert_job_failed(responses[1], "cancelled")
     assert elapsed < 2
-    assert not (tmp_path / "output.png").exists()
+    assert_no_output(tmp_path)
     assert_valid(engine.request(HELLO), "EngineHelloResponse")
 
 
@@ -212,7 +224,7 @@ def test_the_engine_exits_mid_job_when_stdin_closes_and_leaves_no_output(
     exit_code, _ = engine.close()
 
     assert exit_code == 0
-    assert not (tmp_path / "output.png").exists()
+    assert_no_output(tmp_path)
 
 
 @pytest.mark.parametrize("content", [b"", b"not an image at all"])
@@ -224,7 +236,7 @@ def test_an_unreadable_input_is_unsupported(
     _, response = run_job(start_engine_with_fake(), job_run(tmp_path))
 
     assert_job_failed(response, "unsupported_input")
-    assert not (tmp_path / "output.png").exists()
+    assert_no_output(tmp_path)
 
 
 def test_a_missing_input_is_unsupported(start_engine_with_fake: StartEngine, tmp_path: Path):
@@ -242,7 +254,7 @@ def test_an_unexpected_failure_is_internal_and_the_engine_keeps_running(
     _, response = run_job(engine, job_run(tmp_path))
 
     assert_job_failed(response, "internal")
-    assert not (tmp_path / "output.png").exists()
+    assert_no_output(tmp_path)
     assert_valid(engine.request(HELLO), "EngineHelloResponse")
 
 
@@ -269,6 +281,9 @@ def test_jobs_run_one_after_another_in_one_engine(
         {"output_path": "relative/output.png"},
         {"params": {"target_scale": 0}},
         {"params": {}},
+        {"params": {"target_scale": 2, "output_format": "tiff"}},
+        {"params": {"target_scale": 2, "output_format": ["png"]}},
+        {"params": {"target_scale": 2, "colour": "red"}},
     ],
 )
 def test_a_malformed_job_is_invalid_params(
@@ -281,4 +296,4 @@ def test_a_malformed_job_is_invalid_params(
 
     assert_valid(response, "ErrorResponse")
     assert response["error"]["code"] == -32602
-    assert not (tmp_path / "output.png").exists()
+    assert_no_output(tmp_path)
