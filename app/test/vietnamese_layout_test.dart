@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 
 import 'support/app.dart';
+import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
 
 const picture = r'C:\Users\Test\Pictures\ảnh_bãi_biển_hoàng_hôn_rất_dài.jpg';
@@ -35,6 +36,14 @@ final actions = <String, Future<void> Function(WidgetTester)>{
   },
   'Settings': (tester) => openRailEntry(tester, 'Cài đặt'),
   'About': (tester) => openRailEntry(tester, 'Giới thiệu'),
+  'Diagnostics copied': (tester) async {
+    await openRailEntry(tester, 'Giới thiệu');
+    await copyDiagnostics(
+      tester,
+      mockClipboard(tester),
+      label: 'Sao chép thông tin chẩn đoán',
+    );
+  },
   'View license': (tester) async {
     await openRailEntry(tester, 'Giới thiệu');
     await tester.tap(find.text('Xem giấy phép'));

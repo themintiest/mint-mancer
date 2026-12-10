@@ -1,13 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
+import 'package:mintmancer/src/state/diagnostics_cubit.dart';
+import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
 import 'package:mintmancer/src/ui/shell/dialogs.dart';
 import 'package:mintmancer/src/ui/shell/page_layout.dart';
 
-/// The App's version: the `version` in pubspec.yaml, without the build number.
-const appVersion = '1.0.0';
-
-/// The About page: the App, its version and its legal notices.
+/// The About page: the App, its version, its legal notices and help with
+/// reporting a problem.
 class AboutPage extends StatelessWidget {
   const AboutPage({super.key});
 
@@ -72,6 +72,9 @@ class AboutPage extends StatelessWidget {
               ],
             ),
           ],
+        ),
+        SectionCard(
+          children: [Text(l10n.aboutHelp), const CopyDiagnosticsButton()],
         ),
       ],
     );

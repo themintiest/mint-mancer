@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
+import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
 
 /// The Engine's handshake outcome and the detected Devices, at the top of a
 /// Workspace's side panel.
@@ -29,19 +30,29 @@ class EngineStatusView extends StatelessWidget {
       EngineReady(:final devices) => _DeviceList(devices),
       // The App shows the reinstall screen instead of any Workspace.
       EngineIncompatible() => _Message(l10n.reinstallTitle),
-      EngineFailed() => _Message(l10n.engineFailed),
+      EngineFailed() => _Message(
+        l10n.engineFailed,
+        action: const CopyDiagnosticsButton(),
+      ),
     };
   }
 }
 
 class _Message extends StatelessWidget {
-  const _Message(this.text);
+  const _Message(this.text, {this.action});
 
   final String text;
+  final Widget? action;
 
   @override
-  Widget build(BuildContext context) =>
-      Padding(padding: const EdgeInsets.all(16), child: Text(text));
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 12,
+      children: [Text(text), ?action],
+    ),
+  );
 }
 
 class _DeviceList extends StatelessWidget {

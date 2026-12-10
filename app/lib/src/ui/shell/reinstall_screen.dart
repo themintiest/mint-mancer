@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
+import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
 
 /// Takes over the whole window when the App and the Engine don't match, so
 /// nothing can be done but reinstalling.
@@ -37,13 +38,21 @@ class ReinstallScreen extends StatelessWidget {
                 ),
                 Text(l10n.reinstallBody, textAlign: TextAlign.center),
                 const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: () => unawaited(
-                    ServicesBinding.instance.exitApplication(
-                      AppExitType.required,
+                Wrap(
+                  alignment: WrapAlignment.center,
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    const CopyDiagnosticsButton(),
+                    FilledButton(
+                      onPressed: () => unawaited(
+                        ServicesBinding.instance.exitApplication(
+                          AppExitType.required,
+                        ),
+                      ),
+                      child: Text(l10n.closeAction),
                     ),
-                  ),
-                  child: Text(l10n.closeAction),
+                  ],
                 ),
               ],
             ),
