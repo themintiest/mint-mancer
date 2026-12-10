@@ -212,15 +212,15 @@ def test_a_model_whose_runtime_is_unavailable_is_unusable(
 def test_a_model_with_no_implementation_in_this_engine_is_unsupported(
     start_engine_with_fake: StartEngine, tmp_path: Path, packages_dir: Path
 ):
-    models = [fake_model("RealESRGAN_x4plus", 4, architecture="realesrgan", runtime="torch")]
-    write_package(packages_dir, *model_manifest("realesrgan", models=models))
+    models = [fake_model("SwinIR_x4", 4, architecture="swinir", runtime="torch")]
+    write_package(packages_dir, *model_manifest("swinir", models=models))
     engine = start_engine_with_fake()
 
-    model = by_id(hello(engine)["models"])["RealESRGAN_x4plus"]
+    model = by_id(hello(engine)["models"])["SwinIR_x4"]
 
     assert model["status"] == "unusable"
     assert model["reason"] == {"code": "unsupported", "params": {}}
-    assert_model_unavailable(engine, tmp_path, "RealESRGAN_x4plus")
+    assert_model_unavailable(engine, tmp_path, "SwinIR_x4")
 
 
 def test_a_missing_weights_file_is_reported_and_its_models_are_unusable(
