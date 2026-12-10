@@ -19,6 +19,7 @@ from mintmancer_engine.packages.manifest import (
     InvalidManifest,
     Manifest,
     VersionKey,
+    is_text,
     parse_manifest,
     parse_version,
 )
@@ -57,7 +58,7 @@ def discover_packages(packages_dir: Path | None, engine_version: str) -> list[In
     # Absolute, so that the paths reported for license files are too.
     packages_dir = packages_dir.absolute()
     try:
-        id_folders = sorted(path for path in packages_dir.iterdir() if path.is_dir())
+        id_folders = sorted(_named_folders(packages_dir))
     except OSError:
         logger.info("No packages folder at %s", packages_dir.name)
         return []
@@ -65,7 +66,7 @@ def discover_packages(packages_dir: Path | None, engine_version: str) -> list[In
     packages: list[InstalledPackage] = []
     for id_folder in id_folders:
         try:
-            version_folders = _newest_first([p for p in id_folder.iterdir() if p.is_dir()])
+            version_folders = _newest_first(_named_folders(id_folder))
         except OSError:
             logger.warning("Can't read the Package folder %s", id_folder.name)
             continue
@@ -78,6 +79,18 @@ def discover_packages(packages_dir: Path | None, engine_version: str) -> list[In
             "ok" if package.problem is None else package.problem.name.lower(),
         )
     return packages
+
+
+def _named_folders(parent: Path) -> list[Path]:
+    """The folders in `parent`, without those whose names aren't Unicode text: no Package
+    id or version can be such a name, and it couldn't be reported. Raises OSError."""
+    folders: list[Path] = []
+    for path in parent.iterdir():
+        if not is_text(path.name):
+            logger.warning("Skipping a folder whose name isn't Unicode text: %a", path.name)
+        elif path.is_dir():
+            folders.append(path)
+    return folders
 
 
 def _newest_first(folders: list[Path]) -> list[Path]:

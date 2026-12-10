@@ -112,8 +112,19 @@ def parse_version(text: str) -> VersionKey:
     return tuple((len(part), part) for part in parts)
 
 
+def is_text(value: str) -> bool:
+    """Whether `value` is Unicode text that can be written as UTF-8. JSON escapes, and
+    Windows file names, can hold half of a UTF-16 surrogate pair, which can't."""
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
 def parse_manifest(data: object) -> Manifest:
     """Read a decoded `package.json`. Raises InvalidManifest."""
+    _check_text(data)
     manifest = _object(data, "manifest", required=_MANIFEST_KEYS - {"runtime", "models"})
     if manifest.keys() - _MANIFEST_KEYS:
         raise InvalidManifest(f"unknown keys {sorted(manifest.keys() - _MANIFEST_KEYS)}")
@@ -145,6 +156,20 @@ def parse_manifest(data: object) -> Manifest:
         runtime=runtime,
         models=models,
     )
+
+
+def _check_text(data: object) -> None:
+    """Raise InvalidManifest if any key or string in `data` isn't Unicode text."""
+    pending = [data]
+    while pending:
+        value = pending.pop()
+        if isinstance(value, str) and not is_text(value):
+            raise InvalidManifest("a string isn't Unicode text")
+        if isinstance(value, dict):
+            pending.extend(value.keys())
+            pending.extend(value.values())
+        elif isinstance(value, list):
+            pending.extend(value)
 
 
 def _object(value: object, what: str, *, required: set[str]) -> dict[str, object]:

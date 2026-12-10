@@ -18,10 +18,12 @@ from conftest import EngineProcess, assert_valid
 from package_folders import (
     FAKE_MODEL_PACKAGE,
     FAKE_RUNTIME,
+    LICENSE_TEXT,
     fake_model,
     manifest_errors,
     model_manifest,
     runtime_manifest,
+    sha256,
     snapshot,
     write_package,
 )
@@ -638,3 +640,53 @@ def test_a_version_folder_that_leads_out_of_the_packages_folder_is_invalid(
         "reason": {"code": "invalid_manifest", "params": {}},
     }
     assert "fake_up" not in by_id(result["models"])
+
+
+# --- Text that can't be sent as UTF-8 -----------------------------------------------------
+
+LONE_SURROGATE = "\ud800"
+
+
+def _with_lone_surrogate(case: str) -> dict[str, Any]:
+    manifest, files = model_manifest("bad-models")
+    if case == "license id":
+        manifest["license"]["id"] = f"MIT{LONE_SURROGATE}"
+    else:
+        name = f"LICENSE{LONE_SURROGATE}.txt"
+        manifest["files"].append({"path": name, "sha256": sha256(LICENSE_TEXT)})
+        manifest["license"]["files"] = [name]
+    return manifest
+
+
+@pytest.mark.parametrize("case", ["license id", "license file"])
+def test_a_manifest_with_text_that_isn_t_unicode_is_invalid(
+    start_engine_with_fake: StartEngine, packages_dir: Path, case: str
+):
+    write_package(packages_dir, _with_lone_surrogate(case), {}, valid=False)
+    engine = start_engine_with_fake()
+
+    result = hello(engine)
+
+    assert by_id(result["packages"])["bad-models"] == {
+        "id": "bad-models",
+        "version": "1.0.0",
+        "status": "broken",
+        "reason": {"code": "invalid_manifest", "params": {}},
+    }
+    assert_valid(engine.request(HELLO), "EngineHelloResponse")
+
+
+@pytest.mark.parametrize(
+    "folder", [f"bad{LONE_SURROGATE}-models/1.0.0", f"bad-models/1.0{LONE_SURROGATE}"]
+)
+def test_a_folder_whose_name_isn_t_unicode_is_skipped(
+    start_engine_with_fake: StartEngine, packages_dir: Path, folder: str
+):
+    (packages_dir / folder).mkdir(parents=True)
+    engine = start_engine_with_fake()
+
+    result = hello(engine)
+
+    assert [p["id"] for p in result["packages"]] == [FAKE_MODEL_PACKAGE]
+    assert by_id(result["models"])["fake_x2"]["status"] == "usable"
+    assert_valid(engine.request(HELLO), "EngineHelloResponse")

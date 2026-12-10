@@ -55,7 +55,9 @@ class _Server:
             self._jobs.shutdown()
 
     def _write(self, message: Json) -> None:
-        line = json.dumps(message, ensure_ascii=False).encode("utf-8") + b"\n"
+        # ASCII, with every other character escaped: whatever text a message holds, even
+        # half of a UTF-16 surrogate pair from a file name, the line is valid UTF-8.
+        line = json.dumps(message).encode("ascii") + b"\n"
         with self._write_lock:
             self._stdout.write(line)
             self._stdout.flush()
