@@ -7,7 +7,6 @@ into its own temporary packages folder, and is skipped when PyTorch or the packa
 missing.
 """
 
-import importlib.util
 import json
 import os
 from collections.abc import Callable, Iterator
@@ -17,6 +16,7 @@ from typing import Any
 import numpy as np
 import pytest
 from conftest import EngineProcess, assert_valid
+from gpu_memory import cuda_device, memory_used, require_torch
 from job_requests import HELLO, job_run, read_image, run_job
 from package_folders import LICENSE_TEXT, model_manifest, write_package
 from PIL import Image, ImageDraw, ImageFilter
@@ -30,11 +30,6 @@ DEV_PACKAGE = Path(__file__).resolve().parents[1] / ".dev-packages" / "realesrga
 # PyTorch's own setting: the share of the GPU's memory the Engine's PyTorch may allocate.
 # Above it PyTorch raises the same out-of-memory error as a full GPU.
 SMALL_MEMORY_SHARE = {"PYTORCH_CUDA_ALLOC_CONF": "per_process_memory_fraction:0.1"}
-
-
-def require_torch() -> None:
-    if importlib.util.find_spec("torch") is None:
-        pytest.skip("PyTorch isn't installed: uv sync --group torch-cuda")
 
 
 @pytest.fixture
@@ -65,15 +60,6 @@ def start_engine(local_app_data: Path) -> Iterator[StartEngine]:
     yield start
     for process in started:
         process.stop()
-
-
-def cuda_device(engine: EngineProcess) -> str:
-    """The id of the first usable CUDA Device, or skip."""
-    devices = engine.request(HELLO)["result"]["devices"]
-    usable = [d["id"] for d in devices if d["kind"] == "cuda" and d["status"] == "usable"]
-    if not usable:
-        pytest.skip("No usable CUDA Device")
-    return usable[0]
 
 
 def write_sample(path: Path, width: int, height: int) -> np.ndarray:
@@ -170,6 +156,22 @@ def test_out_of_memory_on_the_gpu_backs_off_to_smaller_tiles(
 
     assert "Out of memory at tile size" in engine.log()
     assert_upscaled(read_image(tmp_path / "output.png"), source, 4)
+
+
+def test_the_engine_gives_back_the_gpu_memory_its_tiles_used(
+    start_engine: StartEngine, realesrgan_packages: Path, tmp_path: Path
+):
+    engine = start_engine(realesrgan_packages)
+    cuda = cuda_device(engine)
+    # One tile of about 520 px, whose working memory is several GB.
+    write_sample(tmp_path / "input.png", 520, 520)
+    before = memory_used(cuda)
+
+    run(engine, tmp_path, 1, cuda)
+
+    # Once the Job is done the Engine holds its Model and PyTorch's CUDA context, and
+    # leaves the rest to other programs and the next Job's snapshot of free memory.
+    assert memory_used(cuda) - before < 1.5 * 2**30
 
 
 def test_an_rrdbnet_model_of_another_shape_runs_with_the_same_implementation(

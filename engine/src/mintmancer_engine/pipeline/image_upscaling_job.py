@@ -52,11 +52,19 @@ class Cancelled(Exception):
 
 
 class JobContext:
-    """The `ctx` an ImageUpscaler receives: progress reporting and cancellation checks."""
+    """The `ctx` an ImageUpscaler receives: the Job's Device, progress reporting and
+    cancellation checks."""
 
-    def __init__(self, report: ReportProgress, cancel: threading.Event) -> None:
+    def __init__(
+        self, device: DeviceFacts, report: ReportProgress, cancel: threading.Event
+    ) -> None:
+        self._device = device
         self._report = report
         self._cancel = cancel
+
+    @property
+    def device(self) -> DeviceFacts:
+        return self._device
 
     def report(self, done: int, total: int) -> None:
         self._report(done, total)
@@ -73,6 +81,10 @@ class _PassContext:
         self._ctx = ctx
         self._index = index
         self._count = count
+
+    @property
+    def device(self) -> DeviceFacts:
+        return self._ctx.device
 
     def report(self, done: int, total: int) -> None:
         self._ctx.report(self._index * total + done, self._count * total)
@@ -122,7 +134,7 @@ class ImageUpscalingJob:
         A Job that fails or is cancelled leaves neither the output nor the Preview behind.
         Raises WeightsMismatch when the Model's weights don't match their checksum.
         """
-        ctx = JobContext(report, cancel)
+        ctx = JobContext(device, report, cancel)
         ctx.raise_if_cancelled()
         source = read_image(input_path)
         height, width = source.color.shape[:2]

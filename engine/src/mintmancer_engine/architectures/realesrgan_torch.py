@@ -52,21 +52,33 @@ class RealEsrganTorch:
     def upscale_tile(self, tile: Image) -> Image:
         import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
 
+        try:
+            return self._upscale(tile)
+        except torch.cuda.OutOfMemoryError as error:
+            raise OutOfMemory from error
+        finally:
+            if self._device.type == "cuda":
+                # PyTorch keeps the memory a tile used for the next one. Give it back, so
+                # that other programs can use it once the Job is done, and the next Job's
+                # snapshot of free memory doesn't count it as used. It costs a few
+                # milliseconds per tile.
+                torch.cuda.empty_cache()
+
+    def _upscale(self, tile: Image) -> Image:
+        import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
+
         height, width = tile.shape[:2]
         scale = self._scale
         multiple = _UNSHUFFLE[scale]
-        try:
-            with torch.inference_mode():
-                x = torch.from_numpy(tile).permute(2, 0, 1).unsqueeze(0).to(self._device)
-                # Pad the bottom and right edges to a multiple of the unshuffle factor; the
-                # padding is cropped off the result.
-                pad_h, pad_w = -height % multiple, -width % multiple
-                if pad_h or pad_w:
-                    x = torch.nn.functional.pad(x, (0, pad_w, 0, pad_h), mode="replicate")
-                y = self._net(x)[:, :, : height * scale, : width * scale].clamp_(0, 1)
-                result = y.squeeze(0).permute(1, 2, 0).cpu().numpy()
-        except torch.cuda.OutOfMemoryError as error:
-            raise OutOfMemory from error
+        with torch.inference_mode():
+            x = torch.from_numpy(tile).permute(2, 0, 1).unsqueeze(0).to(self._device)
+            # Pad the bottom and right edges to a multiple of the unshuffle factor; the
+            # padding is cropped off the result.
+            pad_h, pad_w = -height % multiple, -width % multiple
+            if pad_h or pad_w:
+                x = torch.nn.functional.pad(x, (0, pad_w, 0, pad_h), mode="replicate")
+            y = self._net(x)[:, :, : height * scale, : width * scale].clamp_(0, 1)
+            result = y.squeeze(0).permute(1, 2, 0).cpu().numpy()
         return np.ascontiguousarray(result, dtype=np.float32)
 
 

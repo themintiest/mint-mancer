@@ -11,15 +11,16 @@ from pathlib import Path
 
 import pytest
 from conftest import EngineProcess, assert_valid
+from gpu_memory import cuda_device, memory_held_elsewhere, require_torch
 from job_requests import HELLO, assert_job_failed, assert_no_output, job_run, run_job, write_image
 from package_folders import model_manifest, write_package
 
 type StartEngine = Callable[..., EngineProcess]
 
 
-def loads(engine: EngineProcess, model: str) -> int:
-    """How many times the Engine's log says it loaded `model` on the CPU."""
-    return engine.log().count(f"Loading Model {model} on cpu")
+def loads(engine: EngineProcess, model: str, device: str = "cpu") -> int:
+    """How many times the Engine's log says it loaded `model` on `device`."""
+    return engine.log().count(f"Loading Model {model} on {device}")
 
 
 @pytest.fixture
@@ -122,3 +123,24 @@ def test_a_model_stays_loaded_after_a_job_that_failed_while_upscaling(
 
     assert_valid(response, "JobRunResponse")
     assert loads(engine, "fake_x2") == 1
+
+
+@pytest.mark.gpu
+def test_a_model_kept_loaded_sizes_its_tiles_for_the_memory_free_when_each_job_starts(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """Another program takes most of the GPU's memory between two Jobs with one Model."""
+    require_torch()  # to take the GPU's memory
+    engine = start_engine_with_fake()
+    cuda = cuda_device(engine)
+    write_image(tmp_path / "input.png", 520, 520)
+    first, response = run_job(engine, job_run(tmp_path, 1, device=cuda))
+    assert_valid(response, "JobRunResponse")
+
+    with memory_held_elsewhere(leave_free=1 << 30):
+        second, response = run_job(engine, job_run(tmp_path, 2, device=cuda))
+
+    assert_valid(response, "JobRunResponse")
+    assert loads(engine, "fake_x2", cuda) == 1
+    # Progress is reported once per tile: less free memory, smaller and more tiles.
+    assert len(second) > len(first)

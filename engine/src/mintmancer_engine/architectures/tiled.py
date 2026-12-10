@@ -97,12 +97,10 @@ class _Tiled:
         self._tiles = tiles
         self._bytes_per_pixel = bytes_per_pixel
         self._scale = 0
-        self._initial_tile = CPU_TILE
 
     def load(self, model: Model, device: DeviceFacts) -> None:
         self._tiles.load(model, device)
         self._scale = model.native_scale
-        self._initial_tile = initial_tile_size(device, self._bytes_per_pixel)
 
     def upscale(self, image: Image, ctx: Context) -> Image:
         height, width, channels = image.shape
@@ -110,7 +108,9 @@ class _Tiled:
         output = np.empty((height * scale, width * scale, channels), dtype=np.float32)
         total = height * width
         done = 0
-        tile = self._initial_tile
+        # Sized for each Job's own snapshot of free memory: what other programs use can
+        # change between the Jobs of one loaded Model.
+        tile = initial_tile_size(ctx.device, self._bytes_per_pixel)
         pending = deque([_Region(0, 0, width, height)])
         while pending:
             ctx.raise_if_cancelled()

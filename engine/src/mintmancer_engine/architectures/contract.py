@@ -45,6 +45,12 @@ class DeviceFacts:
 class Context(Protocol):
     """What an implementation may ask of the Job that runs it."""
 
+    @property
+    def device(self) -> DeviceFacts:
+        """The Job's Device, with its free memory when the Job started. A loaded Model can
+        serve many Jobs, so size work from this, not from the Device given to `load`."""
+        ...
+
     def report(self, done: int, total: int) -> None:
         """Report progress in units of the implementation's choosing."""
         ...
