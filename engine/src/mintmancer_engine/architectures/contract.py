@@ -16,8 +16,9 @@ type Image = NDArray[np.float32]
 class Model:
     """What the Engine knows about one Model: enough to find and run its implementation.
 
-    It comes from the Model's Model package. `weights_sha256` is from the Package's manifest;
-    an implementation checks it before loading `weights`.
+    It comes from the Model's Model package. `weights_sha256` is from the Package's manifest.
+    The pipeline checks `weights` against it before an implementation loads them, so an
+    implementation doesn't check it again.
     """
 
     id: str
@@ -43,6 +44,12 @@ class DeviceFacts:
 
 class Context(Protocol):
     """What an implementation may ask of the Job that runs it."""
+
+    @property
+    def device(self) -> DeviceFacts:
+        """The Job's Device, with its free memory when the Job started. A loaded Model can
+        serve many Jobs, so size work from this, not from the Device given to `load`."""
+        ...
 
     def report(self, done: int, total: int) -> None:
         """Report progress in units of the implementation's choosing."""

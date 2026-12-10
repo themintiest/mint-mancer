@@ -13,6 +13,7 @@ from mintmancer_engine.architectures.contract import (
     OutOfMemory,
     UpscalerFactory,
 )
+from mintmancer_engine.architectures.registry import REGISTRY
 from mintmancer_engine.architectures.runtimes import RUNTIME_CHECKS, RuntimeCheck
 from mintmancer_engine.architectures.tiled import TileUpscaler, tiled
 
@@ -30,7 +31,3 @@ __all__ = [
     "UpscalerFactory",
     "tiled",
 ]
-
-# (Architecture, Runtime) -> a factory for its ImageUpscaler. A tile-based implementation
-# is registered wrapped in tiled(); a whole-image implementation is registered as it is.
-REGISTRY: dict[tuple[str, str], UpscalerFactory] = {}

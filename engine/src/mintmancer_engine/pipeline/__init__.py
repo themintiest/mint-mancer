@@ -10,8 +10,8 @@ from mintmancer_engine.pipeline.image_upscaling_job import (
     ReportProgress,
     prepare,
     preview_path_for,
-    upscaler_for,
 )
+from mintmancer_engine.pipeline.model_cache import WeightsMismatch
 
 __all__ = [
     "OUTPUT_FORMATS",
@@ -21,7 +21,7 @@ __all__ = [
     "JobContext",
     "OutputFormat",
     "ReportProgress",
+    "WeightsMismatch",
     "preview_path_for",
     "prepare",
-    "upscaler_for",
 ]

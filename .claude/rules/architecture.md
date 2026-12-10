@@ -28,7 +28,7 @@ Imports point downward only. Each side has a static check that reads the source 
 |---|---|
 | `rpc` (stdio framing, dispatch, schema validation) | `jobs`, `devices` |
 | `jobs` (`job.run` / `job.cancel`, the Task mapping, which Runtimes and Models are usable, mapping errors to protocol codes) | `pipeline`, `architectures`, `imaging`, `devices`, `packages` |
-| `pipeline` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation) | `architectures`, `imaging` |
+| `pipeline` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation, and the Model cache, which checks a Model's weights checksum before loading it) | `architectures`, `imaging` |
 | `architectures` (the upscaling contract, the `tiled()` adapter, the registry, every implementation, and one usability check per Runtime) | `devices` |
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
 | `devices` (Device detection) | nothing |

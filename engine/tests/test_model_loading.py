@@ -1,0 +1,146 @@
+"""Loading Models: the weights checksum, checked before a Model is loaded, and the Model
+cache, which keeps the last loaded Model for the next Job.
+
+Run through the real Engine process with the fake upscaler, whose Models (`fake_x2`,
+`fake_x4`) come from a Model package each test installs. What was loaded is observed in
+the Engine's log.
+"""
+
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from conftest import EngineProcess, assert_valid
+from gpu_memory import cuda_device, memory_held_elsewhere, require_torch
+from job_requests import HELLO, assert_job_failed, assert_no_output, job_run, run_job, write_image
+from package_folders import model_manifest, write_package
+
+type StartEngine = Callable[..., EngineProcess]
+
+
+def loads(engine: EngineProcess, model: str, device: str = "cpu") -> int:
+    """How many times the Engine's log says it loaded `model` on `device`."""
+    return engine.log().count(f"Loading Model {model} on {device}")
+
+
+@pytest.fixture
+def tampered_packages(packages_dir: Path) -> Path:
+    """The fake Model package, installed with `fake_x2`'s weights file changed after its
+    manifest was written, so that it no longer matches its checksum."""
+    manifest, files = model_manifest()
+    files["weights/fake_x2.bin"] = b"weights, altered"
+    write_package(packages_dir, manifest, files)
+    return packages_dir
+
+
+def test_a_model_whose_weights_dont_match_their_checksum_is_unavailable(
+    start_engine_with_fake: StartEngine, tampered_packages: Path, tmp_path: Path
+):
+    write_image(tmp_path / "input.png", 40, 30)
+    engine = start_engine_with_fake(packages=tampered_packages)
+
+    _, response = run_job(engine, job_run(tmp_path, model="fake_x2"))
+
+    assert_job_failed(response, "model_unavailable")
+    assert_no_output(tmp_path)
+    assert loads(engine, "fake_x2") == 0
+    mismatch = [line for line in engine.log().splitlines() if "checksum" in line]
+    assert len(mismatch) == 1
+    assert "fake_x2" in mismatch[0]
+    assert "match" in mismatch[0]
+
+
+def test_the_engine_keeps_running_after_a_checksum_mismatch(
+    start_engine_with_fake: StartEngine, tampered_packages: Path, tmp_path: Path
+):
+    write_image(tmp_path / "input.png", 40, 30)
+    engine = start_engine_with_fake(packages=tampered_packages)
+    _, failed = run_job(engine, job_run(tmp_path, 1, model="fake_x2"))
+    assert_job_failed(failed, "model_unavailable")
+
+    # fake_x4's weights are intact.
+    _, response = run_job(engine, job_run(tmp_path, 2, model="fake_x4", target_scale=4))
+
+    assert_valid(response, "JobRunResponse")
+    assert_valid(engine.request(HELLO), "EngineHelloResponse")
+
+
+def test_a_model_is_checked_again_when_a_later_job_asks_for_it(
+    start_engine_with_fake: StartEngine, tampered_packages: Path, tmp_path: Path
+):
+    """A Model that failed its check isn't kept: every Job that names it fails the same way."""
+    write_image(tmp_path / "input.png", 40, 30)
+    engine = start_engine_with_fake(packages=tampered_packages)
+
+    for request_id in (1, 2):
+        _, response = run_job(engine, job_run(tmp_path, request_id, model="fake_x2"))
+        assert_job_failed(response, "model_unavailable")
+
+
+def test_a_second_job_with_the_same_model_and_device_does_not_load_it_again(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    write_image(tmp_path / "input.png", 40, 30)
+    engine = start_engine_with_fake()
+
+    for request_id in (1, 2, 3):
+        _, response = run_job(engine, job_run(tmp_path, request_id, model="fake_x2"))
+        assert_valid(response, "JobRunResponse")
+
+    assert loads(engine, "fake_x2") == 1
+    assert engine.log().count("Model fake_x2 is already loaded on cpu") == 2
+
+
+def test_a_job_with_another_model_replaces_the_loaded_one(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    write_image(tmp_path / "input.png", 40, 30)
+    engine = start_engine_with_fake()
+
+    for request_id, model in enumerate(["fake_x2", "fake_x4", "fake_x2"], start=1):
+        _, response = run_job(engine, job_run(tmp_path, request_id, model=model))
+        assert_valid(response, "JobRunResponse")
+
+    # The Engine keeps one Model: going back to fake_x2 loads it again.
+    assert loads(engine, "fake_x2") == 2
+    assert loads(engine, "fake_x4") == 1
+
+
+def test_a_model_stays_loaded_after_a_job_that_failed_while_upscaling(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    write_image(tmp_path / "small.png", 30, 30)
+    write_image(tmp_path / "large.png", 300, 280)
+    # A 30 px image fits in one tile. The large one needs tiles with overlap, and every
+    # such tile is over 40 px, so it runs out of memory even at the smallest tile size.
+    engine = start_engine_with_fake(oom_above=40)
+    _, response = run_job(engine, job_run(tmp_path, 1, input_name="small.png"))
+    assert_valid(response, "JobRunResponse")
+
+    _, failed = run_job(engine, job_run(tmp_path, 2, input_name="large.png"))
+    assert_job_failed(failed, "out_of_memory")
+    _, response = run_job(engine, job_run(tmp_path, 3, input_name="small.png"))
+
+    assert_valid(response, "JobRunResponse")
+    assert loads(engine, "fake_x2") == 1
+
+
+@pytest.mark.gpu
+def test_a_model_kept_loaded_sizes_its_tiles_for_the_memory_free_when_each_job_starts(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """Another program takes most of the GPU's memory between two Jobs with one Model."""
+    require_torch()  # to take the GPU's memory
+    engine = start_engine_with_fake()
+    cuda = cuda_device(engine)
+    write_image(tmp_path / "input.png", 520, 520)
+    first, response = run_job(engine, job_run(tmp_path, 1, device=cuda))
+    assert_valid(response, "JobRunResponse")
+
+    with memory_held_elsewhere(leave_free=1 << 30):
+        second, response = run_job(engine, job_run(tmp_path, 2, device=cuda))
+
+    assert_valid(response, "JobRunResponse")
+    assert loads(engine, "fake_x2", cuda) == 1
+    # Progress is reported once per tile: less free memory, smaller and more tiles.
+    assert len(second) > len(first)

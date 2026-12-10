@@ -3,7 +3,7 @@
 It reads the image, runs it through the Model's ImageUpscaler, resamples from the Native
 scale to the Target scale and writes the output and its Preview. It provides the Job's
 progress and cancellation context, and knows nothing about how an implementation does its
-work.
+work. The ImageUpscaler comes from the Model cache, which keeps it loaded for later Jobs.
 """
 
 import contextlib
@@ -16,7 +16,6 @@ from typing import Literal
 import numpy as np
 
 from mintmancer_engine.architectures import (
-    REGISTRY,
     Context,
     DeviceFacts,
     Image,
@@ -31,6 +30,7 @@ from mintmancer_engine.imaging import (
     write_image,
     write_preview,
 )
+from mintmancer_engine.pipeline.model_cache import ModelCache
 
 logger = logging.getLogger(__name__)
 
@@ -43,17 +43,28 @@ OUTPUT_FORMATS: dict[str, OutputFormat] = {"png": "png", "same_as_input": "same_
 PREVIEW_MAX_SIDE = 4096
 _PARAMS = {"target_scale", "output_format"}
 
+# The Engine's Model cache. Jobs run one at a time, so one cache serves them all.
+_MODELS = ModelCache()
+
 
 class Cancelled(Exception):
     """The Job was cancelled."""
 
 
 class JobContext:
-    """The `ctx` an ImageUpscaler receives: progress reporting and cancellation checks."""
+    """The `ctx` an ImageUpscaler receives: the Job's Device, progress reporting and
+    cancellation checks."""
 
-    def __init__(self, report: ReportProgress, cancel: threading.Event) -> None:
+    def __init__(
+        self, device: DeviceFacts, report: ReportProgress, cancel: threading.Event
+    ) -> None:
+        self._device = device
         self._report = report
         self._cancel = cancel
+
+    @property
+    def device(self) -> DeviceFacts:
+        return self._device
 
     def report(self, done: int, total: int) -> None:
         self._report(done, total)
@@ -71,16 +82,15 @@ class _PassContext:
         self._index = index
         self._count = count
 
+    @property
+    def device(self) -> DeviceFacts:
+        return self._ctx.device
+
     def report(self, done: int, total: int) -> None:
         self._ctx.report(self._index * total + done, self._count * total)
 
     def raise_if_cancelled(self) -> None:
         self._ctx.raise_if_cancelled()
-
-
-def upscaler_for(model: Model) -> ImageUpscaler | None:
-    factory = REGISTRY.get((model.architecture, model.runtime))
-    return None if factory is None else factory()
 
 
 def preview_path_for(output_path: Path) -> Path:
@@ -122,16 +132,15 @@ class ImageUpscalingJob:
 
         Colour and alpha each go through the Model; together they make the Job's progress.
         A Job that fails or is cancelled leaves neither the output nor the Preview behind.
+        Raises WeightsMismatch when the Model's weights don't match their checksum.
         """
-        ctx = JobContext(report, cancel)
+        ctx = JobContext(device, report, cancel)
         ctx.raise_if_cancelled()
         source = read_image(input_path)
         height, width = source.color.shape[:2]
 
-        upscaler = upscaler_for(model)
-        if upscaler is None:
-            raise LookupError(f"no implementation for {model.architecture}/{model.runtime}")
-        upscaler.load(model, device)
+        upscaler = _MODELS.upscaler(model, device)
+        ctx.raise_if_cancelled()
         passes = 1 if source.alpha is None else 2
         color = upscaler.upscale(source.color, _PassContext(ctx, 0, passes))
         alpha = None
