@@ -74,6 +74,8 @@ htmlcov/
 *.egg-info/
 /engine/build/
 /engine/dist/
+# Development Model packages, built by engine/scripts/build_dev_model_package.py
+/engine/.dev-packages/
 
 # ---------------------------------------------------------------------------
 # Installer

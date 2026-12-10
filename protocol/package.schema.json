@@ -1,0 +1,137 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mintmancer.invalid/package.schema.json",
+  "title": "MintMancer Package manifest (package.json)",
+  "description": "The manifest at the root of an installed Package: `<packages folder>/<id>/<version>/package.json`. A Package carries files and this description of them, never MintMancer code. Every path in the manifest is relative to the Package's folder, uses forward slashes, and names a file listed in `files` (a Runtime package's `import_paths` name folders). The Engine reads manifests read-only and checks that the files are present; it does not compute checksums at startup. A Model's weights checksum is checked when the Model loads.",
+  "type": "object",
+  "properties": {
+    "format": {
+      "description": "The manifest format. Only 1 exists.",
+      "const": 1
+    },
+    "id": {
+      "description": "The Package id. It equals the name of the Package's parent folder.",
+      "$ref": "#/$defs/PackageId"
+    },
+    "kind": { "enum": ["runtime", "model"] },
+    "version": {
+      "description": "The Package's version. It equals the name of the Package's folder.",
+      "$ref": "#/$defs/Version"
+    },
+    "compatible_engine": {
+      "description": "The core Engine versions this Package works with: from `min` (inclusive) up to `below` (exclusive). Without `below`, every version from `min` on.",
+      "type": "object",
+      "properties": {
+        "min": { "$ref": "#/$defs/Version" },
+        "below": { "$ref": "#/$defs/Version" }
+      },
+      "required": ["min"],
+      "additionalProperties": false
+    },
+    "license": {
+      "description": "The license of the Package as a whole.",
+      "$ref": "#/$defs/License"
+    },
+    "files": {
+      "description": "Every file of the Package, except package.json itself, with its SHA-256 checksum.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "path": { "$ref": "#/$defs/RelativePath" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        },
+        "required": ["path", "sha256"],
+        "additionalProperties": false
+      }
+    },
+    "runtime": {
+      "description": "A Runtime package's Runtime. Either `import_paths`, folders of installed Python files (not .whl archives) that the App puts on the Engine's import path, or `executable`, a file of the Package.",
+      "type": "object",
+      "properties": {
+        "id": { "description": "The Runtime id, for example `torch`.", "$ref": "#/$defs/Name" },
+        "import_paths": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/RelativePath" }
+        },
+        "executable": { "$ref": "#/$defs/RelativePath" }
+      },
+      "required": ["id"],
+      "additionalProperties": false,
+      "oneOf": [{ "required": ["import_paths"] }, { "required": ["executable"] }]
+    },
+    "models": {
+      "description": "A Model package's Models.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/Model" }
+    }
+  },
+  "required": ["format", "id", "kind", "version", "compatible_engine", "license", "files"],
+  "additionalProperties": false,
+  "allOf": [
+    {
+      "if": { "properties": { "kind": { "const": "runtime" } } },
+      "then": { "required": ["runtime"], "not": { "required": ["models"] } }
+    },
+    {
+      "if": { "properties": { "kind": { "const": "model" } } },
+      "then": { "required": ["models"], "not": { "required": ["runtime"] } }
+    }
+  ],
+  "$defs": {
+    "PackageId": { "type": "string", "pattern": "^[a-z0-9][a-z0-9._-]*$", "maxLength": 100 },
+    "Name": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
+    "Version": {
+      "description": "Dot-separated numbers, compared number by number, for example `0.1.0`.",
+      "type": "string",
+      "pattern": "^[0-9]+(\\.[0-9]+)*$"
+    },
+    "RelativePath": {
+      "description": "A path inside the Package's folder, with forward slashes: not absolute, no drive, no backslash, no `.` or `..` part.",
+      "type": "string",
+      "pattern": "^(?!.*(^|/)\\.{1,2}(/|$))[^/\\\\:*?\"<>|]+(/[^/\\\\:*?\"<>|]+)*$"
+    },
+    "License": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The license identifier: the SPDX identifier where one exists, for example `BSD-3-Clause`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "files": {
+          "description": "The license text file(s).",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/RelativePath" }
+        }
+      },
+      "required": ["id", "files"],
+      "additionalProperties": false
+    },
+    "Model": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "description": "The Model id, for example `RealESRGAN_x4plus`.",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+        },
+        "architecture": { "description": "For example `realesrgan`.", "$ref": "#/$defs/Name" },
+        "runtime": { "description": "For example `torch`.", "$ref": "#/$defs/Name" },
+        "native_scale": { "type": "integer", "minimum": 1 },
+        "content_type": {
+          "description": "What the Model is trained for, for example `photo` or `anime`.",
+          "$ref": "#/$defs/Name"
+        },
+        "license": { "$ref": "#/$defs/License" },
+        "weights": { "description": "The weights file.", "$ref": "#/$defs/RelativePath" }
+      },
+      "required": ["id", "architecture", "runtime", "native_scale", "content_type", "license", "weights"],
+      "additionalProperties": false
+    }
+  }
+}

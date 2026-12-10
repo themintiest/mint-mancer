@@ -18,6 +18,20 @@ dev = [
     "pytest>=8",
     "ruff>=0.17.6",
 ]
+# PyTorch with CUDA 12.8 for development on a GPU (Blackwell GPUs need cu128 or newer).
+# Optional: the core Engine needs none of it, and CI never installs it.
+# Install with `uv sync --group torch-cuda`.
+torch-cuda = [
+    "torch>=2.7",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu128", group = "torch-cuda" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
 
 [build-system]
 requires = ["hatchling"]
@@ -58,6 +72,9 @@ select = [
 [tool.ruff.lint.per-file-ignores]
 # Tests use assert and start the Engine process with a fixed argument list.
 "tests/**" = ["S101", "S603", "ANN"]
+# The development Model package builder downloads Model weights. It is a developer tool
+# outside the Engine package; the Engine's own network ban is unchanged.
+"scripts/build_dev_model_package.py" = ["TID251", "S310"]
 
 [tool.pyright]
 include = ["src"]

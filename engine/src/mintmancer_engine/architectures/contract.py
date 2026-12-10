@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol
 
 import numpy as np
@@ -13,12 +14,18 @@ type Image = NDArray[np.float32]
 
 @dataclass(frozen=True)
 class Model:
-    """What the Engine knows about one Model: enough to find and run its implementation."""
+    """What the Engine knows about one Model: enough to find and run its implementation.
+
+    It comes from the Model's Model package. `weights_sha256` is from the Package's manifest;
+    an implementation checks it before loading `weights`.
+    """
 
     id: str
     architecture: str
     runtime: str
     native_scale: int
+    weights: Path
+    weights_sha256: str
 
 
 @dataclass(frozen=True)

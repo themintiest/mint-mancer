@@ -16,6 +16,29 @@ uv run pytest                  # skips @pytest.mark.gpu; `uv run pytest -m gpu` 
 
 Add dependencies with `uv add <pkg>` (or `uv add --dev <pkg>`) so that `uv.lock` stays in sync.
 
+## Runtimes and Models in development
+
+The core Engine runs with no Runtime and no Model installed. It finds Models in installed Packages under `--packages-dir` (see `protocol/package.schema.json`), and a Runtime is available only when it actually works. To run real Models on a development machine:
+
+1. **PyTorch**: the optional `torch-cuda` dependency group installs PyTorch built for CUDA 12.8 from PyTorch's own package index (Blackwell GPUs need cu128 or newer). The core needs nothing from it, and CI never installs it.
+
+   ```sh
+   uv sync --group torch-cuda
+   uv run --group torch-cuda python -m mintmancer_engine --packages-dir .dev-packages
+   ```
+
+   A plain `uv sync` removes it again; so does `uv sync --locked` in the checks above.
+
+2. **Model packages**: `scripts/build_dev_model_package.py` builds the `RealESRGAN_x4plus` Model package, in the production format, into `engine/.dev-packages/` (gitignored). It downloads the weights and the license, and checks each against its pinned SHA-256:
+
+   ```sh
+   uv run python scripts/build_dev_model_package.py
+   ```
+
+   The script is a developer tool outside the Engine package and is never imported by it. Its network use has a narrow `ruff` exemption in `pyproject.toml`; the Engine's network ban is unchanged.
+
+The Engine has no development mode: discovery, Runtime checks and the registry work the same with these as with installed Packages.
+
 ## Layout
 
 Code lives in `src/mintmancer_engine/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. Use absolute imports (`from mintmancer_engine.pipeline import ...`); the import-boundary test rejects relative ones. Code goes in files named for what they contain, and each `__init__.py` only lists the module's public names; see `.claude/rules/code-organization.md`.
@@ -31,4 +54,5 @@ Code lives in `src/mintmancer_engine/<module>/`, with modules and import directi
 ## Tests
 
 - Black-box tests through the process and stdio. See `.claude/rules/testing.md`.
-- `tests/test_import_boundaries.py` enforces the layering, where `torch` may be imported, what tests may import, generic file names, and that no `__init__.py` defines a function or class. Update its map when adding a module.
+- `tests/test_import_boundaries.py` enforces the layering, where `torch` may be imported, that no Runtime is imported at the top level, what tests may import, generic file names, and that no `__init__.py` defines a function or class. Update its map when adding a module.
+- Tests install Packages into a temporary packages folder with `tests/package_folders.py`, which checks each manifest against `protocol/package.schema.json`.

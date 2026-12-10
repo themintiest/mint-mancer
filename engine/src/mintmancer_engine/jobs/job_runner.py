@@ -12,7 +12,8 @@ from pathlib import Path
 
 from mintmancer_engine.architectures import OutOfMemory
 from mintmancer_engine.imaging import UnreadableImage
-from mintmancer_engine.jobs.job_request import PreparedJob, prepare_job
+from mintmancer_engine.jobs.availability import Availability
+from mintmancer_engine.jobs.job_request import ModelUnavailable, PreparedJob, prepare_job
 from mintmancer_engine.pipeline import Cancelled
 
 logger = logging.getLogger(__name__)
@@ -22,6 +23,7 @@ type ReportProgress = Callable[[str, int, int], None]
 # Exceptions from below -> the protocol's error code. Anything else is `internal`.
 ERROR_CODES: dict[type[Exception], str] = {
     Cancelled: "cancelled",
+    ModelUnavailable: "model_unavailable",
     OutOfMemory: "out_of_memory",
     UnreadableImage: "unsupported_input",
 }
@@ -48,7 +50,8 @@ type JobOutcome = JobSucceeded | JobFailed
 class JobRunner:
     """Runs one Job at a time on a worker thread and cancels it on request."""
 
-    def __init__(self) -> None:
+    def __init__(self, availability: Availability) -> None:
+        self._availability = availability
         self._lock = threading.Lock()
         self._current: PreparedJob | None = None
         self._thread: threading.Thread | None = None
@@ -59,16 +62,25 @@ class JobRunner:
         report: ReportProgress,
         finished: Callable[[JobOutcome], None],
     ) -> None:
-        """Start a Job. Raises InvalidJob or Busy; otherwise `finished` is called exactly once."""
+        """Start a Job. Raises InvalidJob or Busy; otherwise `finished` is called exactly once.
+
+        A Job whose Model can't be used fails at once with `model_unavailable`.
+        """
         with self._lock:
             if self._current is not None:
                 raise Busy
-            job = prepare_job(params)
-            self._current = job
-            self._thread = threading.Thread(
-                target=self._run, args=(job, report, finished), name=f"job-{job.id}"
-            )
-            self._thread.start()
+            try:
+                job = prepare_job(params, self._availability)
+            except ModelUnavailable as error:
+                logger.info("Model %s is unavailable", error)
+            else:
+                self._current = job
+                self._thread = threading.Thread(
+                    target=self._run, args=(job, report, finished), name=f"job-{job.id}"
+                )
+                self._thread.start()
+                return
+        finished(JobFailed(ERROR_CODES[ModelUnavailable]))
 
     def cancel(self, job_id: str) -> None:
         """Ask the running Job to stop, if it is the one named. Returns at once."""

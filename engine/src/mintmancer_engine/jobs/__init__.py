@@ -1,5 +1,14 @@
-"""Jobs: `job.run` and `job.cancel`, the Tasks keyed by Task id, and failure codes."""
+"""Jobs: `job.run` and `job.cancel`, the Tasks keyed by Task id, what is usable, failure codes."""
 
+from mintmancer_engine.jobs.availability import (
+    Availability,
+    LicenseFiles,
+    ModelStatus,
+    PackageStatus,
+    Reason,
+    RuntimeStatus,
+    check_availability,
+)
 from mintmancer_engine.jobs.job_request import InvalidJob
 from mintmancer_engine.jobs.job_runner import (
     ERROR_CODES,
@@ -10,20 +19,25 @@ from mintmancer_engine.jobs.job_runner import (
     JobSucceeded,
     ReportProgress,
 )
-from mintmancer_engine.jobs.models import MODELS
 from mintmancer_engine.jobs.tasks import TASKS, TaskInfo, TaskRun
 
 __all__ = [
     "ERROR_CODES",
-    "MODELS",
     "TASKS",
+    "Availability",
     "Busy",
     "InvalidJob",
     "JobFailed",
     "JobOutcome",
     "JobRunner",
     "JobSucceeded",
+    "LicenseFiles",
+    "ModelStatus",
+    "PackageStatus",
+    "Reason",
     "ReportProgress",
+    "RuntimeStatus",
     "TaskInfo",
     "TaskRun",
+    "check_availability",
 ]

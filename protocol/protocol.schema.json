@@ -48,8 +48,18 @@
           "type": "array",
           "items": { "$ref": "#/$defs/Device" }
         },
+        "packages": {
+          "description": "Every installed Package, sound or broken, as the Engine found it in its packages folder.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Package" }
+        },
+        "runtimes": {
+          "description": "Every Runtime this Engine has implementations for, and whether it works here. A Runtime is available only when it actually works (for PyTorch: `torch` imports), whether or not a Runtime package provides it.",
+          "type": "array",
+          "items": { "$ref": "#/$defs/Runtime" }
+        },
         "models": {
-          "description": "The installed Models.",
+          "description": "Every Model of every Model package whose manifest could be read, usable or not.",
           "type": "array",
           "items": { "$ref": "#/$defs/Model" }
         },
@@ -59,7 +69,7 @@
           "items": { "$ref": "#/$defs/Task" }
         }
       },
-      "required": ["protocol_version", "engine_version", "devices", "models", "tasks"],
+      "required": ["protocol_version", "engine_version", "devices", "packages", "runtimes", "models", "tasks"],
       "additionalProperties": false
     },
 
@@ -130,16 +140,175 @@
       ]
     },
 
+    "License": {
+      "description": "A license identifier (SPDX where one exists) and the absolute paths of its text files, for the About screen.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "files": { "type": "array", "items": { "type": "string", "minLength": 1 } }
+      },
+      "required": ["id", "files"],
+      "additionalProperties": false
+    },
+
+    "Package": {
+      "description": "An installed Package. `id` and `version` are its folders' names. `kind` and `license` are missing when its manifest can't be read.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "kind": { "enum": ["runtime", "model"] },
+        "license": { "$ref": "#/$defs/License" },
+        "status": { "enum": ["ok", "broken"] },
+        "reason": { "$ref": "#/$defs/PackageReason" }
+      },
+      "required": ["id", "version", "status"],
+      "additionalProperties": false,
+      "if": { "properties": { "status": { "const": "broken" } } },
+      "then": { "required": ["reason"] },
+      "else": { "required": ["kind", "license"], "not": { "required": ["reason"] } }
+    },
+
+    "PackageReason": {
+      "description": "Why an installed Package is broken.",
+      "oneOf": [
+        {
+          "description": "The Package's package.json is missing, can't be read, doesn't have the published shape (protocol/package.schema.json), or names another id or version than the Package's folders.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "invalid_manifest" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "The Package was built for other core Engine versions.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "incompatible_version" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Files the manifest lists are missing from the Package's folder.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "missing_files" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        }
+      ]
+    },
+
+    "Runtime": {
+      "type": "object",
+      "properties": {
+        "id": { "description": "The Runtime id, for example `torch`.", "type": "string", "minLength": 1 },
+        "status": { "enum": ["available", "unavailable"] },
+        "reason": { "$ref": "#/$defs/RuntimeReason" }
+      },
+      "required": ["id", "status"],
+      "additionalProperties": false,
+      "if": { "properties": { "status": { "const": "unavailable" } } },
+      "then": { "required": ["reason"] },
+      "else": { "not": { "required": ["reason"] } }
+    },
+
+    "RuntimeReason": {
+      "description": "Why a Runtime is unavailable.",
+      "oneOf": [
+        {
+          "description": "The Runtime doesn't work here: for PyTorch, `torch` doesn't import. Technical detail goes to the Engine's log only.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "import_failed" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        }
+      ]
+    },
+
     "Model": {
-      "description": "An installed Model.",
+      "description": "A Model from an installed Model package. Only a usable Model can run a Job.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "architecture": { "type": "string", "minLength": 1 },
-        "runtime": { "type": "string", "minLength": 1 }
+        "runtime": { "type": "string", "minLength": 1 },
+        "native_scale": { "type": "integer", "minimum": 1 },
+        "content_type": {
+          "description": "What the Model is trained for, for example `photo` or `anime`.",
+          "type": "string",
+          "minLength": 1
+        },
+        "package": { "description": "The id of its Model package.", "type": "string", "minLength": 1 },
+        "license": { "$ref": "#/$defs/License" },
+        "status": { "enum": ["usable", "unusable"] },
+        "reason": { "$ref": "#/$defs/ModelReason" }
       },
-      "required": ["id", "architecture", "runtime"],
-      "additionalProperties": false
+      "required": ["id", "architecture", "runtime", "native_scale", "content_type", "package", "license", "status"],
+      "additionalProperties": false,
+      "if": { "properties": { "status": { "const": "unusable" } } },
+      "then": { "required": ["reason"] },
+      "else": { "not": { "required": ["reason"] } }
+    },
+
+    "ModelReason": {
+      "description": "Why a Model is unusable. A broken Model package gives its own reason to its Models.",
+      "oneOf": [
+        {
+          "description": "The Package was built for other core Engine versions.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "incompatible_version" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Files the manifest lists are missing from the Package's folder.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "missing_files" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "The Model's Runtime isn't available; its entry in `runtimes` says why.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "runtime_unavailable" },
+            "params": {
+              "type": "object",
+              "properties": { "runtime": { "type": "string", "minLength": 1 } },
+              "required": ["runtime"],
+              "additionalProperties": false
+            }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "This Engine has no implementation for the Model's Architecture on its Runtime.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "unsupported" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        }
+      ]
     },
 
     "Task": {
@@ -190,7 +359,7 @@
           "type": "string",
           "minLength": 1
         },
-        "model": { "description": "A Model id from `engine.hello`.", "type": "string", "minLength": 1 },
+        "model": { "description": "A usable Model id from `engine.hello`.", "type": "string", "minLength": 1 },
         "device": { "description": "A usable Device id from `engine.hello`.", "type": "string", "minLength": 1 },
         "params": { "description": "The Task's own parameters.", "type": "object" }
       },
@@ -304,6 +473,16 @@
           "type": "object",
           "properties": {
             "code": { "const": "out_of_memory" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "The Model named isn't installed, or isn't usable (see `models` in `engine.hello`). The Job didn't start.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "model_unavailable" },
             "params": { "type": "object", "additionalProperties": false }
           },
           "required": ["code", "params"],

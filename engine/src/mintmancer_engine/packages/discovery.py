@@ -1,0 +1,116 @@
+"""Finding the installed Packages: `<packages folder>/<package id>/<version>/package.json`.
+
+Discovery only reads. It checks each manifest's shape, that the Package was built for this
+core Engine version and that its files are present. It never computes checksums: reading
+several GB at every start would slow the Engine down, and the App verifies them on install.
+A broken Package is reported with its problem; it never stops discovery.
+"""
+
+import json
+import logging
+from dataclasses import dataclass
+from enum import Enum, auto
+from pathlib import Path
+
+from mintmancer_engine.packages.manifest import (
+    MANIFEST_NAME,
+    EngineVersions,
+    InvalidManifest,
+    Manifest,
+    parse_manifest,
+    parse_version,
+)
+
+logger = logging.getLogger(__name__)
+
+
+class PackageProblem(Enum):
+    """Why an installed Package can't be used."""
+
+    INVALID_MANIFEST = auto()
+    INCOMPATIBLE_VERSION = auto()
+    MISSING_FILES = auto()
+
+
+@dataclass(frozen=True)
+class InstalledPackage:
+    """One installed Package. `manifest` is None when it couldn't be read."""
+
+    id: str
+    version: str
+    folder: Path
+    manifest: Manifest | None
+    problem: PackageProblem | None
+
+
+def discover_packages(packages_dir: Path | None, engine_version: str) -> list[InstalledPackage]:
+    """Every installed Package under `packages_dir`, in folder order.
+
+    A missing or empty folder, or None, means no Packages.
+    """
+    if packages_dir is None:
+        logger.info("No packages folder given")
+        return []
+    # Absolute, so that the paths reported for license files are too.
+    packages_dir = packages_dir.absolute()
+    try:
+        id_folders = sorted(path for path in packages_dir.iterdir() if path.is_dir())
+    except OSError:
+        logger.info("No packages folder at %s", packages_dir.name)
+        return []
+    engine = parse_version(engine_version)
+    packages: list[InstalledPackage] = []
+    for id_folder in id_folders:
+        try:
+            version_folders = sorted(path for path in id_folder.iterdir() if path.is_dir())
+        except OSError:
+            logger.warning("Can't read the Package folder %s", id_folder.name)
+            continue
+        packages.extend(_package(folder, engine) for folder in version_folders)
+    for package in packages:
+        logger.info(
+            "Package %s %s: %s",
+            package.id,
+            package.version,
+            "ok" if package.problem is None else package.problem.name.lower(),
+        )
+    return packages
+
+
+def _package(folder: Path, engine: tuple[int, ...]) -> InstalledPackage:
+    package_id, version = folder.parent.name, folder.name
+    try:
+        manifest = _read_manifest(folder)
+    except InvalidManifest as error:
+        logger.warning("Package %s %s: invalid manifest: %s", package_id, version, error)
+        return InstalledPackage(package_id, version, folder, None, PackageProblem.INVALID_MANIFEST)
+    return InstalledPackage(
+        package_id, version, folder, manifest, _problem(manifest, folder, engine)
+    )
+
+
+def _read_manifest(folder: Path) -> Manifest:
+    try:
+        data = json.loads((folder / MANIFEST_NAME).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise InvalidManifest(f"{MANIFEST_NAME} can't be read: {type(error).__name__}") from error
+    manifest = parse_manifest(data)
+    if (manifest.id, manifest.version) != (folder.parent.name, folder.name):
+        raise InvalidManifest("the id and version don't match the Package's folders")
+    return manifest
+
+
+def _problem(manifest: Manifest, folder: Path, engine: tuple[int, ...]) -> PackageProblem | None:
+    if not _compatible(manifest.compatible_engine, engine):
+        return PackageProblem.INCOMPATIBLE_VERSION
+    missing = [path for path in manifest.files if not (folder / path).is_file()]
+    if manifest.runtime is not None:
+        missing += [p for p in manifest.runtime.import_paths if not (folder / p).is_dir()]
+    if missing:
+        logger.warning("Package %s: missing %s", manifest.id, ", ".join(sorted(missing)))
+        return PackageProblem.MISSING_FILES
+    return None
+
+
+def _compatible(versions: EngineVersions, engine: tuple[int, ...]) -> bool:
+    return versions.min <= engine and (versions.below is None or engine < versions.below)

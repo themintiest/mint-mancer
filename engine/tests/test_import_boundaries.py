@@ -12,29 +12,37 @@ PACKAGE = "mintmancer_engine"
 SOURCE = ENGINE / "src" / PACKAGE
 TESTS = ENGINE / "tests"
 # The fake upscaler, injected into the Engine process. It implements the upscaling
-# contract, so it may import what an Architecture's implementation sees.
+# contract and registers a Runtime check, so it may import what an Architecture's
+# implementation sees.
 FAKES = TESTS / "fakes"
-FAKES_MAY_IMPORT = {"architectures", "jobs"}
+FAKES_MAY_IMPORT = {"architectures"}
 
 # Each Engine module (a top-level subpackage or module of mintmancer_engine) and the
 # Engine modules it may import. Imports point downward only:
-#   rpc -> jobs -> pipeline -> architectures, with imaging and devices beside them.
+#   rpc -> jobs -> pipeline -> architectures, with imaging, devices and packages beside them.
+# packages reads Package manifests and imports no other Engine module and no Runtime.
 # logs (the log file and stderr capture) is used only by the entry point.
 # pipeline and architectures belong to the Image Upscaling Task.
 # A module missing from this map fails the check: add it here and to
 # .claude/rules/architecture.md in the same change.
 ALLOWED_IMPORTS: dict[str, set[str]] = {
     "rpc": {"jobs", "devices"},
-    "jobs": {"pipeline", "architectures", "imaging", "devices"},
+    "jobs": {"pipeline", "architectures", "imaging", "devices", "packages"},
     "pipeline": {"architectures", "imaging"},
     "architectures": {"devices"},
     "imaging": set(),
     "devices": set(),
+    "packages": set(),
     "logs": set(),
 }
 
 # Only these Engine modules may import torch.
 TORCH_ALLOWED = {"architectures", "devices"}
+
+# Runtimes and their companion libraries. The Engine must import and run with none of
+# them installed, so none is imported at the top level of any module: only inside a
+# function, once the Runtime's check has found it works.
+RUNTIME_MODULES = {"torch", "torchvision", "onnxruntime", "ncnn", "spandrel"}
 
 # Package entry points may import any Engine module.
 ENTRY_POINTS = {"__init__", "__main__"}
@@ -106,6 +114,59 @@ def test_only_architectures_and_devices_import_torch():
     assert not violations, "torch imported outside architectures/devices:\n" + "\n".join(violations)
 
 
+def top_level_imports(path: Path) -> list[str]:
+    """The modules imported when `path` is imported: at module level, in classes, and in
+    blocks such as `if` and `try`, but not inside functions."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    names: list[str] = []
+    pending: list[ast.AST] = list(tree.body)
+    while pending:
+        node = pending.pop()
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda):
+            continue
+        if isinstance(node, ast.Import):
+            names.extend(alias.name for alias in node.names)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            names.append(node.module)
+        pending.extend(ast.iter_child_nodes(node))
+    return names
+
+
+def runtime_imports_at_top_level(paths: list[Path]) -> list[str]:
+    return [
+        f"{path}: {name}"
+        for path in paths
+        for name in top_level_imports(path)
+        if name.split(".")[0] in RUNTIME_MODULES
+    ]
+
+
+def test_no_module_imports_a_runtime_at_the_top_level():
+    violations = runtime_imports_at_top_level(python_files(SOURCE))
+    assert not violations, (
+        "Import a Runtime inside a function, so the Engine starts without it:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_the_runtime_import_check_fails_a_top_level_import(tmp_path: Path):
+    fine = tmp_path / "fine.py"
+    fine.write_text("def load() -> None:\n    import torch\n", encoding="utf-8")
+    planted = [tmp_path / f"planted_{i}.py" for i in range(4)]
+    for path, source in zip(
+        planted,
+        [
+            "import torch\n",
+            "from torch import nn\n",
+            "try:\n    import onnxruntime.capi\nexcept ImportError:\n    pass\n",
+            "class Upscaler:\n    import torch\n",
+        ],
+        strict=True,
+    ):
+        path.write_text(source, encoding="utf-8")
+    assert len(runtime_imports_at_top_level([fine, *planted])) == len(planted)
+
+
 def test_tests_use_only_the_public_package_surface():
     violations = [
         f"{path.relative_to(ENGINE)}: {name}"
@@ -120,7 +181,7 @@ def test_tests_use_only_the_public_package_surface():
     )
 
 
-def test_the_fake_upscaler_uses_only_the_contract_and_the_model_table():
+def test_the_fake_upscaler_uses_only_architectures():
     violations = [
         f"{path.relative_to(ENGINE)}: {name}"
         for path in sorted(FAKES.rglob("*.py"))
