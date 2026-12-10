@@ -6,6 +6,7 @@ for its (Architecture, Runtime), and that Runtime is available. Reasons are prot
 """
 
 import logging
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -90,9 +91,9 @@ def check_availability(packages_dir: Path | None, engine_version: str) -> Availa
         for runtime_id, check in RUNTIME_CHECKS.items()
     )
     available = {runtime.id for runtime in runtimes if runtime.reason is None}
-    models = tuple(
+    models = _one_per_id(
         _model_status(package, manifest, entry, available)
-        for package in installed
+        for package in _providers(installed)
         if (manifest := package.manifest) is not None
         for entry in manifest.models
     )
@@ -107,6 +108,29 @@ def check_availability(packages_dir: Path | None, engine_version: str) -> Availa
         runtimes=runtimes,
         models=models,
     )
+
+
+def _providers(installed: list[InstalledPackage]) -> list[InstalledPackage]:
+    """The one installed version of each Package that provides its Models: the newest sound
+    one, or else the newest, so that its Models say why they can't be used."""
+    by_id: dict[str, list[InstalledPackage]] = {}
+    for package in installed:  # Each id's versions come newest first.
+        by_id.setdefault(package.id, []).append(package)
+    return [
+        next((p for p in versions if p.problem is None), versions[0]) for versions in by_id.values()
+    ]
+
+
+def _one_per_id(statuses: Iterable[ModelStatus]) -> tuple[ModelStatus, ...]:
+    """Each Model id once: the first usable one, or else the first."""
+    chosen: dict[str, ModelStatus] = {}
+    for status in statuses:
+        current = chosen.get(status.model.id)
+        if current is not None:
+            logger.warning("Model %s is in several Packages", status.model.id)
+        if current is None or (current.reason is not None and status.reason is None):
+            chosen[status.model.id] = status
+    return tuple(chosen.values())
 
 
 def _reason(problem: PackageProblem | None) -> Reason | None:

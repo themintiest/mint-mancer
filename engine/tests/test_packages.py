@@ -218,8 +218,9 @@ def test_a_model_with_no_implementation_in_this_engine_is_unsupported(
 def test_a_missing_weights_file_is_reported_and_its_models_are_unusable(
     start_engine_with_fake: StartEngine, tmp_path: Path, packages_dir: Path
 ):
-    folder = write_package(packages_dir, *model_manifest("broken-models"))
-    (folder / "weights" / "fake_x4.bin").unlink()
+    models = [fake_model("fake_x3", 3), fake_model("fake_x5", 5)]
+    folder = write_package(packages_dir, *model_manifest("broken-models", models=models))
+    (folder / "weights" / "fake_x5.bin").unlink()
     engine = start_engine_with_fake()
 
     result = hello(engine)
@@ -227,8 +228,9 @@ def test_a_missing_weights_file_is_reported_and_its_models_are_unusable(
     missing = {"code": "missing_files", "params": {}}
     assert by_id(result["packages"])["broken-models"]["reason"] == missing
     broken = [m for m in result["models"] if m["package"] == "broken-models"]
-    assert [m["reason"] for m in broken] == [missing, missing]
-    # The same Model from the sound package still runs.
+    assert [(m["id"], m["reason"]) for m in broken] == [("fake_x3", missing), ("fake_x5", missing)]
+    assert_model_unavailable(engine, tmp_path, "fake_x3")
+    # Models of sound Packages still run.
     assert_valid(response_to(engine, job_run(tmp_path, "fake_x4")), "JobRunResponse")
 
 
@@ -389,3 +391,84 @@ def test_every_manifest_the_tests_install_matches_the_schema():
     for manifest, _ in (model_manifest(), runtime_manifest()):
         assert manifest_errors(manifest) == []
         json.dumps(manifest)
+
+
+# --- Manifests that must not crash discovery ---------------------------------------------
+
+
+def test_a_huge_version_number_is_compared_not_a_crash(
+    start_engine_with_fake: StartEngine, packages_dir: Path
+):
+    huge = "9" * 5000
+    write_package(packages_dir, *model_manifest("huge-models", compatible_engine={"min": huge}))
+
+    result = hello(start_engine_with_fake())
+
+    package = by_id(result["packages"])["huge-models"]
+    assert package["reason"] == {"code": "incompatible_version", "params": {}}
+
+
+@pytest.mark.parametrize("case", ["huge integer", "deep nesting"])
+def test_json_python_can_t_decode_is_an_invalid_manifest(
+    start_engine_with_fake: StartEngine, packages_dir: Path, case: str
+):
+    folder = packages_dir / "bad-models" / "1.0.0"
+    folder.mkdir(parents=True)
+    text = '{"format": ' + "1" * 5000 + "}" if case == "huge integer" else "[" * 100_000
+    (folder / "package.json").write_text(text, encoding="utf-8")
+    engine = start_engine_with_fake()
+
+    result = hello(engine)
+
+    package = by_id(result["packages"])["bad-models"]
+    assert package["reason"] == {"code": "invalid_manifest", "params": {}}
+    assert by_id(result["models"])["fake_x2"]["status"] == "usable"
+
+
+# --- Several versions, and the same Model in several Packages -----------------------------
+
+
+def _scaled_package(packages_dir: Path, package_id: str, version: str, scale: int) -> Path:
+    """A Model package with one Model, `fake_up`, whose Native scale tells it apart."""
+    models = [fake_model("fake_up", scale)]
+    return write_package(packages_dir, *model_manifest(package_id, version, models=models))
+
+
+def test_the_newest_version_of_a_package_provides_its_models(
+    start_engine_with_fake: StartEngine, packages_dir: Path
+):
+    _scaled_package(packages_dir, "up-models", "1.9.0", 2)
+    _scaled_package(packages_dir, "up-models", "1.10.0", 4)
+
+    result = hello(start_engine_with_fake())
+
+    versions = {p["version"] for p in result["packages"] if p["id"] == "up-models"}
+    assert versions == {"1.9.0", "1.10.0"}
+    models = [m for m in result["models"] if m["id"] == "fake_up"]
+    assert [(m["native_scale"], m["status"]) for m in models] == [(4, "usable")]
+
+
+def test_a_broken_newest_version_falls_back_to_a_sound_older_one(
+    start_engine_with_fake: StartEngine, packages_dir: Path
+):
+    _scaled_package(packages_dir, "up-models", "1.9.0", 2)
+    newest = _scaled_package(packages_dir, "up-models", "1.10.0", 4)
+    (newest / "weights" / "fake_up.bin").unlink()
+
+    result = hello(start_engine_with_fake())
+
+    models = [m for m in result["models"] if m["id"] == "fake_up"]
+    assert [(m["native_scale"], m["status"]) for m in models] == [(2, "usable")]
+
+
+def test_a_model_in_several_packages_is_listed_once_preferring_a_usable_one(
+    start_engine_with_fake: StartEngine, packages_dir: Path
+):
+    broken = _scaled_package(packages_dir, "a-models", "1.0.0", 4)
+    (broken / "weights" / "fake_up.bin").unlink()
+    _scaled_package(packages_dir, "b-models", "1.0.0", 2)
+
+    result = hello(start_engine_with_fake())
+
+    models = [m for m in result["models"] if m["id"] == "fake_up"]
+    assert [(m["package"], m["status"]) for m in models] == [("b-models", "usable")]

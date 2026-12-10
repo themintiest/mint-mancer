@@ -41,6 +41,11 @@ _MODEL_KEYS = {
 }
 
 
+# A version as it compares: per part, its length without leading zeros, then its digits.
+# Parts stay text, so a version of any length compares without converting it to int.
+type VersionKey = tuple[tuple[int, str], ...]
+
+
 class InvalidManifest(Exception):
     """A manifest that can't be read, or doesn't have the published shape."""
 
@@ -57,8 +62,8 @@ class License:
 class EngineVersions:
     """The core Engine versions a Package works with: `min` <= version < `below`."""
 
-    min: tuple[int, ...]
-    below: tuple[int, ...] | None
+    min: VersionKey
+    below: VersionKey | None
 
 
 @dataclass(frozen=True)
@@ -93,11 +98,15 @@ class Manifest:
     models: tuple[ModelEntry, ...]
 
 
-def parse_version(text: str) -> tuple[int, ...]:
-    """`0.1.0` -> (0, 1, 0). Raises ValueError for anything else."""
+def parse_version(text: str) -> VersionKey:
+    """The key that orders versions part by part as numbers: `1.10` sorts after `1.9`.
+
+    Raises ValueError for anything but dot-separated digits.
+    """
     if not _VERSION.fullmatch(text):
         raise ValueError(f"not a version: {text!r}")
-    return tuple(int(part) for part in text.split("."))
+    parts = (part.lstrip("0") for part in text.split("."))
+    return tuple((len(part), part) for part in parts)
 
 
 def parse_manifest(data: object) -> Manifest:

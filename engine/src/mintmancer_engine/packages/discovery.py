@@ -17,6 +17,7 @@ from mintmancer_engine.packages.manifest import (
     EngineVersions,
     InvalidManifest,
     Manifest,
+    VersionKey,
     parse_manifest,
     parse_version,
 )
@@ -44,7 +45,8 @@ class InstalledPackage:
 
 
 def discover_packages(packages_dir: Path | None, engine_version: str) -> list[InstalledPackage]:
-    """Every installed Package under `packages_dir`, in folder order.
+    """Every installed Package under `packages_dir`: by id, and each id's versions newest
+    first (folders whose names aren't versions last).
 
     A missing or empty folder, or None, means no Packages.
     """
@@ -62,7 +64,7 @@ def discover_packages(packages_dir: Path | None, engine_version: str) -> list[In
     packages: list[InstalledPackage] = []
     for id_folder in id_folders:
         try:
-            version_folders = sorted(path for path in id_folder.iterdir() if path.is_dir())
+            version_folders = _newest_first([p for p in id_folder.iterdir() if p.is_dir()])
         except OSError:
             logger.warning("Can't read the Package folder %s", id_folder.name)
             continue
@@ -77,7 +79,20 @@ def discover_packages(packages_dir: Path | None, engine_version: str) -> list[In
     return packages
 
 
-def _package(folder: Path, engine: tuple[int, ...]) -> InstalledPackage:
+def _newest_first(folders: list[Path]) -> list[Path]:
+    """Version folders, newest first; folders whose names aren't versions last."""
+    versions: list[tuple[VersionKey, Path]] = []
+    others: list[Path] = []
+    for folder in folders:
+        try:
+            versions.append((parse_version(folder.name), folder))
+        except ValueError:
+            others.append(folder)
+    versions.sort(key=lambda entry: entry[0], reverse=True)
+    return [folder for _, folder in versions] + sorted(others)
+
+
+def _package(folder: Path, engine: VersionKey) -> InstalledPackage:
     package_id, version = folder.parent.name, folder.name
     try:
         manifest = _read_manifest(folder)
@@ -92,7 +107,9 @@ def _package(folder: Path, engine: tuple[int, ...]) -> InstalledPackage:
 def _read_manifest(folder: Path) -> Manifest:
     try:
         data = json.loads((folder / MANIFEST_NAME).read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+    # ValueError covers undecodable bytes, malformed JSON and integers too long to convert;
+    # RecursionError, JSON nested too deeply.
+    except (OSError, ValueError, RecursionError) as error:
         raise InvalidManifest(f"{MANIFEST_NAME} can't be read: {type(error).__name__}") from error
     manifest = parse_manifest(data)
     if (manifest.id, manifest.version) != (folder.parent.name, folder.name):
@@ -100,7 +117,7 @@ def _read_manifest(folder: Path) -> Manifest:
     return manifest
 
 
-def _problem(manifest: Manifest, folder: Path, engine: tuple[int, ...]) -> PackageProblem | None:
+def _problem(manifest: Manifest, folder: Path, engine: VersionKey) -> PackageProblem | None:
     if not _compatible(manifest.compatible_engine, engine):
         return PackageProblem.INCOMPATIBLE_VERSION
     missing = [path for path in manifest.files if not (folder / path).is_file()]
@@ -112,5 +129,5 @@ def _problem(manifest: Manifest, folder: Path, engine: tuple[int, ...]) -> Packa
     return None
 
 
-def _compatible(versions: EngineVersions, engine: tuple[int, ...]) -> bool:
+def _compatible(versions: EngineVersions, engine: VersionKey) -> bool:
     return versions.min <= engine and (versions.below is None or engine < versions.below)
