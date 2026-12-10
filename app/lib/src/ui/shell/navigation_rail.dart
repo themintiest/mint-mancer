@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/job_queue_cubit.dart';
+import 'package:mintmancer/src/state/job_queue_state.dart';
 import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 

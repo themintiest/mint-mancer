@@ -1,0 +1,38 @@
+"""The Tasks the Engine can run, keyed by Task id."""
+
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Protocol
+
+from mintmancer_engine.architectures import DeviceFacts, Model
+from mintmancer_engine.pipeline import prepare
+
+
+class TaskRun(Protocol):
+    """One prepared Job of a Task. Returns the path of the output's Preview."""
+
+    def __call__(
+        self,
+        *,
+        input_path: Path,
+        output_path: Path,
+        model: Model,
+        device: DeviceFacts,
+        report: Callable[[int, int], None],
+        cancel: threading.Event,
+    ) -> Path: ...
+
+
+@dataclass(frozen=True)
+class TaskInfo:
+    media_type: str
+    # Checks the Task's own parameters (raising ValueError) and returns the Job to run.
+    prepare: Callable[[Mapping[str, object]], TaskRun]
+
+
+# Task id -> Task. The one mapping the Engine dispatches Jobs from.
+TASKS: dict[str, TaskInfo] = {
+    "image_upscaling": TaskInfo(media_type="image", prepare=prepare),
+}

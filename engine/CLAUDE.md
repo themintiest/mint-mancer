@@ -18,7 +18,7 @@ Add dependencies with `uv add <pkg>` (or `uv add --dev <pkg>`) so that `uv.lock`
 
 ## Layout
 
-Code lives in `src/mintmancer_engine/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. Use absolute imports (`from mintmancer_engine.pipeline import ...`); the import-boundary test rejects relative ones.
+Code lives in `src/mintmancer_engine/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. Use absolute imports (`from mintmancer_engine.pipeline import ...`); the import-boundary test rejects relative ones. Code goes in files named for what they contain, and each `__init__.py` only lists the module's public names; see `.claude/rules/code-organization.md`.
 
 ## Conventions
 
@@ -31,4 +31,4 @@ Code lives in `src/mintmancer_engine/<module>/`, with modules and import directi
 ## Tests
 
 - Black-box tests through the process and stdio. See `.claude/rules/testing.md`.
-- `tests/test_import_boundaries.py` enforces the layering, where `torch` may be imported, and what tests may import. Update its map when adding a module.
+- `tests/test_import_boundaries.py` enforces the layering, where `torch` may be imported, what tests may import, generic file names, and that no `__init__.py` defines a function or class. Update its map when adding a module.

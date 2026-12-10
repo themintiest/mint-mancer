@@ -1,6 +1,8 @@
-// Static check of the App's import boundaries (see .claude/rules/architecture.md).
+// Static checks of the App's source: import boundaries (see
+// .claude/rules/architecture.md) and file names (see
+// .claude/rules/code-organization.md).
 //
-// This test reads source files as text; it does not run App code.
+// These tests read source files as text; they do not run App code.
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +38,34 @@ const shellFolder = 'shell';
 /// defines the Workspace's entry widget, `ui/<workspace>/<workspace>_workspace.dart`.
 String workspaceEntryFile(String workspace) =>
     'ui/$workspace/${workspace}_workspace.dart';
+
+/// Generic words that say nothing about what a file holds: none may be a word
+/// of a file name.
+const bannedNameWords = {
+  'util',
+  'utils',
+  'helper',
+  'helpers',
+  'common',
+  'misc',
+  'manager',
+};
+
+/// The files whose names contain a generic word, such as `helpers.dart` or
+/// `job_manager.dart`.
+List<String> bannedFileNames(Iterable<String> paths) => [
+  for (final path in paths)
+    if (_nameWords(path).any(bannedNameWords.contains)) path,
+];
+
+Set<String> _nameWords(String path) {
+  final name = path.replaceAll(r'\', '/').split('/').last;
+  return name
+      .replaceAll(RegExp(r'\.dart$'), '')
+      .toLowerCase()
+      .split('_')
+      .toSet();
+}
 
 final _importPattern = RegExp(
   r'''^\s*(?:import|export)\s+['"]([^'"]+)['"]''',
@@ -316,6 +346,29 @@ void main() {
         isEmpty,
       );
     });
+  });
+
+  test('no file has a generic name', () {
+    expect(
+      bannedFileNames([...libFiles, ..._dartFiles('test')].map((f) => f.path)),
+      isEmpty,
+      reason: 'Name files for what they contain',
+    );
+  });
+
+  test('the name check fails generic names', () {
+    const planted = [
+      'lib/src/ui/shell/helpers.dart',
+      r'lib\src\services\utils.dart',
+      'lib/src/state/job_manager.dart',
+      'lib/src/services/Common.dart',
+    ];
+    const fine = [
+      'lib/src/services/image_facts.dart',
+      'lib/src/state/job_queue_state.dart',
+      'lib/src/ui/shell/commonwealth.dart',
+    ];
+    expect(bannedFileNames([...planted, ...fine]), planted);
   });
 
   test('services and engine_client are plain Dart', () {

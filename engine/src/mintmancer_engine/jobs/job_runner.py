@@ -1,0 +1,124 @@
+"""The Job runner: one Job at a time on a worker thread, and failures mapped to protocol codes.
+
+Failures are mapped here to the protocol's error codes; the modules below raise their own
+exceptions.
+"""
+
+import logging
+import threading
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+from mintmancer_engine.architectures import OutOfMemory
+from mintmancer_engine.imaging import UnreadableImage
+from mintmancer_engine.jobs.job_request import PreparedJob, prepare_job
+from mintmancer_engine.pipeline import Cancelled
+
+logger = logging.getLogger(__name__)
+
+type ReportProgress = Callable[[str, int, int], None]
+
+# Exceptions from below -> the protocol's error code. Anything else is `internal`.
+ERROR_CODES: dict[type[Exception], str] = {
+    Cancelled: "cancelled",
+    OutOfMemory: "out_of_memory",
+    UnreadableImage: "unsupported_input",
+}
+
+
+class Busy(Exception):
+    """A Job is already running."""
+
+
+@dataclass(frozen=True)
+class JobSucceeded:
+    output_path: Path
+    preview_path: Path
+
+
+@dataclass(frozen=True)
+class JobFailed:
+    code: str
+
+
+type JobOutcome = JobSucceeded | JobFailed
+
+
+class JobRunner:
+    """Runs one Job at a time on a worker thread and cancels it on request."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._current: PreparedJob | None = None
+        self._thread: threading.Thread | None = None
+
+    def start(
+        self,
+        params: Mapping[str, object],
+        report: ReportProgress,
+        finished: Callable[[JobOutcome], None],
+    ) -> None:
+        """Start a Job. Raises InvalidJob or Busy; otherwise `finished` is called exactly once."""
+        with self._lock:
+            if self._current is not None:
+                raise Busy
+            job = prepare_job(params)
+            self._current = job
+            self._thread = threading.Thread(
+                target=self._run, args=(job, report, finished), name=f"job-{job.id}"
+            )
+            self._thread.start()
+
+    def cancel(self, job_id: str) -> None:
+        """Ask the running Job to stop, if it is the one named. Returns at once."""
+        with self._lock:
+            if self._current is not None and self._current.id == job_id:
+                logger.info("Cancelling Job %s", job_id)
+                self._current.cancel.set()
+
+    def shutdown(self) -> None:
+        """Cancel the running Job, if any, and wait for it to stop."""
+        with self._lock:
+            thread = self._thread
+            if self._current is not None:
+                self._current.cancel.set()
+        if thread is not None:
+            thread.join()
+
+    def _run(
+        self, job: PreparedJob, report: ReportProgress, finished: Callable[[JobOutcome], None]
+    ) -> None:
+        outcome = _outcome(job, report)
+        with self._lock:
+            self._current = None
+        finished(outcome)
+
+
+def _outcome(job: PreparedJob, report: ReportProgress) -> JobOutcome:
+    logger.info(
+        "Job %s: %s -> %s with %s on %s",
+        job.id,
+        job.input_path.name,
+        job.output_path.name,
+        job.model.id,
+        job.device.id,
+    )
+    try:
+        preview_path = job.run(
+            input_path=job.input_path,
+            output_path=job.output_path,
+            model=job.model,
+            device=job.device,
+            report=lambda done, total: report(job.id, done, total),
+            cancel=job.cancel,
+        )
+    except Exception as error:
+        code = next((c for t, c in ERROR_CODES.items() if isinstance(error, t)), "internal")
+        if code == "internal":
+            logger.exception("Job %s failed", job.id)
+        else:
+            logger.info("Job %s failed: %s", job.id, code)
+        return JobFailed(code)
+    logger.info("Job %s done", job.id)
+    return JobSucceeded(job.output_path, preview_path)

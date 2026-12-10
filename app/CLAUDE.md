@@ -19,7 +19,7 @@ The App starts the Engine with the Python named by `MINTMANCER_ENGINE_PYTHON`, o
 
 ## Layout
 
-Code lives in `lib/src/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`: `ui` → `state` → `services` → `engine_client`, plus `l10n` and `theme` for `ui`. Import other App files as `package:mintmancer/...`.
+Code lives in `lib/src/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`: `ui` → `state` → `services` → `engine_client`, plus `l10n` and `theme` for `ui`. Import other App files as `package:mintmancer/...`. File names and where state types go (`<name>_state.dart`) are in `.claude/rules/code-organization.md`.
 
 ### Workspaces
 
@@ -54,4 +54,4 @@ To add a Workspace (for example `video`):
 ## Tests
 
 - Widget tests pump the App with a fake Engine. See `.claude/rules/testing.md`.
-- `test/import_boundaries_test.dart` enforces the layering, the Workspace boundaries, and the no-network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.
+- `test/import_boundaries_test.dart` enforces the layering, the Workspace boundaries, generic file names, and the no-network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.

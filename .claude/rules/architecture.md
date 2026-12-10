@@ -49,7 +49,7 @@ ui ──► state ──► services ──► engine_client
 ui ──► l10n, theme
 ```
 
-- `state` holds every Cubit and Bloc, and nothing else.
+- `state` holds every Cubit and Bloc and their state types, and nothing else.
 - `services` and `engine_client` are plain Dart, with no Flutter or `flutter_bloc` imports.
 - Only `engine_client` starts processes and speaks JSON-RPC.
 

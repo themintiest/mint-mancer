@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
 
-import 'package:mintmancer/src/services/engine_service.dart';
+import 'package:mintmancer/src/services/protocol_types.dart';
 
 /// The App's version: the `version` in pubspec.yaml, without the build number.
 const appVersion = '1.0.0';

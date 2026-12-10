@@ -10,7 +10,7 @@ Offline Windows desktop app for local AI image upscaling.
 | `installer/` | Windows installer | |
 | `docs/` | Private planning: gitignored, its own repo, present only on maintainer machines | |
 
-Project-wide rules live in `.claude/rules/`: `architecture.md` (boundaries, ownership, import direction), `testing.md` and `security.md`.
+Project-wide rules live in `.claude/rules/`: `architecture.md` (boundaries, ownership, import direction), `code-organization.md` (file names and layout), `testing.md` and `security.md`.
 
 ## Workflow
 
