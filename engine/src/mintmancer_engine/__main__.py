@@ -22,13 +22,13 @@ def main() -> int:
     )
     args = parser.parse_args()
     packages_dir: Path | None = args.packages_dir
-    with engine_log(__version__):
+    with engine_log(__version__) as protocol_out:
         # Imported once the log is set up, so that a failure to import is logged too.
         from mintmancer_engine.rpc import serve
 
         serve(
             sys.stdin.buffer,
-            sys.stdout.buffer,
+            protocol_out,
             engine_version=__version__,
             packages_dir=packages_dir,
         )

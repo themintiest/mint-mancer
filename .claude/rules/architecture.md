@@ -6,7 +6,7 @@
 - Each message is one line of UTF-8 JSON. `x-protocol-version` in the schema is the protocol version; the App and the Engine each hold it as a constant, tested to match. Change the version only for a change that breaks the other side; new codes don't need one.
 - What crosses the boundary: JSON-RPC messages, the file paths that a Job names, and the paths of installed Packages' license files in `engine.hello`. Image bytes and shared source code stay on their own side.
 - The Package manifest, `package.json`, has its own schema, `protocol/package.schema.json`. Tests validate every manifest they install against it.
-- The Engine's stdout carries JSON-RPC messages only. Logging goes to the log file and stderr. (`ruff` rule T201 bans `print`.)
+- The Engine's stdout carries JSON-RPC messages only. Logging goes to the log file and stderr. (`ruff` rule T201 bans `print`.) At startup `logs` points the process's stdout into the log and hands `rpc` a private copy of the original, so a library or native code that prints can't break the protocol.
 - All user-facing text comes from the App. The Engine sends codes and parameters, and the schema lists every code. The App maps each code to a localized message.
 
 ## Ownership
@@ -33,7 +33,7 @@ Imports point downward only. Each side has a static check that reads the source 
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
 | `devices` (Device detection) | nothing |
 | `packages` (finding installed Packages under `--packages-dir` and reading their manifests, read-only) | nothing |
-| `logs` (the rotating log file, stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
+| `logs` (the rotating log file, stdout and stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
 
 - `torch` is imported only in `architectures` and `devices`.
 - No module imports a Runtime (`torch`, `onnxruntime`, `ncnn`, …) at the top level, only inside a function: the Engine starts and runs with no Runtime installed. `test_import_boundaries.py` enforces it.

@@ -564,17 +564,44 @@ def test_a_file_that_can_t_be_checked_is_reported_missing(
     assert by_id(result["models"])["fake_x2"]["status"] == "usable"
 
 
+@pytest.mark.parametrize("compatible", [True, False])
 def test_a_link_out_of_the_package_folder_is_an_invalid_manifest(
-    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path, compatible: bool
 ):
     models = [fake_model("fake_up", 4)]
-    folder = write_package(packages_dir, *model_manifest("up-models", models=models))
+    engine_versions = None if compatible else {"min": "999"}
+    manifest = model_manifest("up-models", models=models, compatible_engine=engine_versions)
+    folder = write_package(packages_dir, *manifest)
     outside = tmp_path / "Documents"
     shutil.move(folder / "weights", outside)
     _winapi.CreateJunction(str(outside), str(folder / "weights"))
 
     result = hello(start_engine_with_fake())
 
-    package = by_id(result["packages"])["up-models"]
-    assert package["reason"] == {"code": "invalid_manifest", "params": {}}
-    assert by_id(result["models"])["fake_up"]["status"] == "unusable"
+    # Nothing from its manifest is reported: no license paths, no Models.
+    assert by_id(result["packages"])["up-models"] == {
+        "id": "up-models",
+        "version": "1.0.0",
+        "status": "broken",
+        "reason": {"code": "invalid_manifest", "params": {}},
+    }
+    assert "fake_up" not in by_id(result["models"])
+
+
+# --- stdout carries JSON-RPC only ---------------------------------------------------------
+
+
+def test_what_a_runtime_writes_to_stdout_is_logged_not_sent_to_the_app(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    engine = start_engine_with_fake(runtime_stdout="CUDA banner")
+
+    assert_valid(engine.request(HELLO), "EngineHelloResponse")
+    assert_valid(response_to(engine, job_run(tmp_path)), "JobRunResponse")
+    exit_code, rest = engine.close()
+
+    assert exit_code == 0
+    assert rest == b""
+    log = engine.log()
+    assert "print: CUDA banner" in log
+    assert "fd 1: CUDA banner" in log

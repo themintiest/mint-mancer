@@ -173,7 +173,7 @@
       "description": "Why an installed Package is broken.",
       "oneOf": [
         {
-          "description": "The Package's package.json is missing, can't be read, doesn't have the published shape (protocol/package.schema.json), names another id or version than the Package's folders, or lists a path that leads out of the Package's folder (through a link or junction).",
+          "description": "The Package's package.json is missing, can't be read, doesn't have the published shape (protocol/package.schema.json), names another id or version than the Package's folders, or lists a path that leads out of the Package's folder (through a link or junction). Nothing from such a manifest is reported: no license and no Models.",
           "type": "object",
           "properties": {
             "code": { "const": "invalid_manifest" },
@@ -261,18 +261,8 @@
     },
 
     "ModelReason": {
-      "description": "Why a Model is unusable. A broken Model package gives its own reason to its Models; `invalid_manifest` reaches a Model only when its manifest can be read but a path in it leads out of the Package's folder.",
+      "description": "Why a Model is unusable. A broken Model package gives its own reason to its Models.",
       "oneOf": [
-        {
-          "description": "The Model's Package has an invalid manifest; its entry in `packages` says so.",
-          "type": "object",
-          "properties": {
-            "code": { "const": "invalid_manifest" },
-            "params": { "type": "object", "additionalProperties": false }
-          },
-          "required": ["code", "params"],
-          "additionalProperties": false
-        },
         {
           "description": "The Package was built for other core Engine versions.",
           "type": "object",

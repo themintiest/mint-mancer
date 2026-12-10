@@ -17,6 +17,8 @@ as every Model does. Environment variables configure it:
   as a native library would.
 - MINTMANCER_FAKE_RUNTIME_BROKEN: when set, the `fake` Runtime is unavailable, as a
   Runtime that fails to import is.
+- MINTMANCER_FAKE_RUNTIME_STDOUT: text that the `fake` Runtime's check prints, and writes
+  straight to file descriptor 1, as a library might when it is imported.
 """
 
 import os
@@ -61,6 +63,10 @@ class FakeNearestTiles:
 
 
 def fake_runtime_works() -> bool:
+    banner = os.environ.get("MINTMANCER_FAKE_RUNTIME_STDOUT")
+    if banner:
+        print(f"print: {banner}", flush=True)  # noqa: T201  # what a noisy library does
+        os.write(1, f"fd 1: {banner}\n".encode())
     return "MINTMANCER_FAKE_RUNTIME_BROKEN" not in os.environ
 
 

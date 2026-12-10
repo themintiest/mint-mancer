@@ -97,6 +97,7 @@ def _package(folder: Path, engine: VersionKey) -> InstalledPackage:
     package_id, version = folder.parent.name, folder.name
     try:
         manifest = _read_manifest(folder)
+        _check_inside(manifest, folder)
     except InvalidManifest as error:
         logger.warning("Package %s %s: invalid manifest: %s", package_id, version, error)
         return InstalledPackage(package_id, version, folder, None, PackageProblem.INVALID_MANIFEST)
@@ -123,16 +124,21 @@ def _problem(manifest: Manifest, folder: Path, engine: VersionKey) -> PackagePro
         return PackageProblem.INCOMPATIBLE_VERSION
     files = list(manifest.files)
     folders = [] if manifest.runtime is None else list(manifest.runtime.import_paths)
-    escaping = [path for path in files + folders if _leaves(folder, path)]
-    if escaping:
-        logger.warning("Package %s: paths lead out of it: %s", manifest.id, ", ".join(escaping))
-        return PackageProblem.INVALID_MANIFEST
     missing = [p for p in files if not _present(folder / p, Path.is_file)]
     missing += [p for p in folders if not _present(folder / p, Path.is_dir)]
     if missing:
         logger.warning("Package %s: missing %s", manifest.id, ", ".join(sorted(missing)))
         return PackageProblem.MISSING_FILES
     return None
+
+
+def _check_inside(manifest: Manifest, folder: Path) -> None:
+    """Raise InvalidManifest if a path of the manifest leads out of the Package's folder
+    through a link or junction: nothing of such a manifest is trusted or reported."""
+    folders = [] if manifest.runtime is None else list(manifest.runtime.import_paths)
+    escaping = [path for path in [*manifest.files, *folders] if _leaves(folder, path)]
+    if escaping:
+        raise InvalidManifest(f"paths lead out of the Package: {', '.join(escaping)}")
 
 
 def _leaves(folder: Path, path: str) -> bool:

@@ -1,12 +1,14 @@
-"""The Engine's log: a rotating file, stderr captured into it, and no home folder.
+"""The Engine's log: a rotating file, stdout and stderr captured into it, no home folder.
 
 The log lives in ``%LOCALAPPDATA%\\MintMancer\\logs``: ``engine.log``, rotated at
 ``MAX_BYTES`` into ``engine.log.1`` … ``engine.log.<BACKUP_COUNT>``. Every record is
 also written to the Engine's original stderr.
 
-Anything written to stderr afterwards, by Python or by a native library, is captured
-into the log line by line, and uncaught exceptions, in any thread, are logged with
-their traceback.
+Anything written to stdout or stderr afterwards, by Python, by a library while it is
+imported, or by native code, is captured into the log line by line, and uncaught
+exceptions, in any thread, are logged with their traceback. stdout belongs to JSON-RPC:
+`engine_log` hands over a private copy of the original stdout for it, so nothing else can
+write into the protocol.
 
 The home folder is replaced with ``~`` in every line, so the log can be shared as
 diagnostics without revealing the Windows user name.
@@ -23,7 +25,7 @@ from collections.abc import Iterator
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import TracebackType
-from typing import TextIO
+from typing import BinaryIO, TextIO
 
 LOG_FILE_NAME = "engine.log"
 # engine.log and four rotated files of 5 MB each: at most 25 MB.
@@ -66,19 +68,26 @@ def _home_pattern(home: Path) -> re.Pattern[str] | None:
     return re.compile(body + r"(?![\w.-])", re.IGNORECASE)
 
 
-class _StderrCapture:
-    """Points file descriptor 2 at a pipe whose lines go to the log."""
+class _OutputCapture:
+    """Points file descriptors 1 and 2 at a pipe whose lines go to the log.
+
+    `protocol` is a copy of the original stdout, for JSON-RPC only.
+    """
 
     def __init__(self) -> None:
         read_fd, write_fd = os.pipe()
         self._reader = os.fdopen(read_fd, "rb")
+        sys.stdout.flush()
         sys.stderr.flush()
+        self.protocol: BinaryIO = os.fdopen(os.dup(1), "wb")
+        os.dup2(write_fd, 1)
         os.dup2(write_fd, 2)
         os.close(write_fd)
-        _point_windows_stderr_at_fd_2()
+        _point_windows_std_handles_at_fds()
         sys.stderr = open(  # lives as long as the process
             2, "w", encoding="utf-8", errors="backslashreplace", buffering=1, closefd=False
         )
+        sys.stdout = sys.stderr
         self._thread = threading.Thread(target=self._pump, name="stderr", daemon=True)
         self._thread.start()
 
@@ -93,25 +102,30 @@ class _StderrCapture:
         """Stop capturing, after logging what is already in the pipe."""
         sys.stderr.flush()
         devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, 1)
         os.dup2(devnull, 2)  # closes the pipe's last write end
         os.close(devnull)
         self._thread.join(timeout=5)
 
 
-def _point_windows_stderr_at_fd_2() -> None:
-    """Make native code that writes to the Windows standard error handle use fd 2 too."""
+def _point_windows_std_handles_at_fds() -> None:
+    """Make native code that writes to the Windows standard output or error handle use
+    fds 1 and 2 too."""
     if sys.platform != "win32":
         return
     import ctypes
     import msvcrt
 
-    std_error_handle = -12
+    std_output_handle, std_error_handle = -11, -12
+    ctypes.windll.kernel32.SetStdHandle(std_output_handle, msvcrt.get_osfhandle(1))
     ctypes.windll.kernel32.SetStdHandle(std_error_handle, msvcrt.get_osfhandle(2))
 
 
 @contextlib.contextmanager
-def engine_log(version: str) -> Iterator[None]:
-    """Log to the log file and stderr, and capture stderr, until the block ends.
+def engine_log(version: str) -> Iterator[BinaryIO]:
+    """Log to the log file and stderr, and capture stdout and stderr, until the block ends.
+
+    Yields the original stdout, the only way left to write to it: for JSON-RPC.
 
     If the log folder can't be written, the Engine still runs and logs to stderr only.
     """
@@ -143,7 +157,7 @@ def engine_log(version: str) -> Iterator[None]:
     if file_error is not None:
         logger.warning("The log folder can't be written: %s", file_error.strerror)
 
-    capture = _StderrCapture()
+    capture = _OutputCapture()
     previous_thread_hook = threading.excepthook
     threading.excepthook = _log_uncaught_in_thread
     logger.info(
@@ -153,7 +167,7 @@ def engine_log(version: str) -> Iterator[None]:
         os.getpid(),
     )
     try:
-        yield
+        yield capture.protocol
     except BaseException as error:
         _log_uncaught(type(error), error, error.__traceback__)
         raise
