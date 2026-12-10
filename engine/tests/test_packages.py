@@ -472,3 +472,21 @@ def test_a_model_in_several_packages_is_listed_once_preferring_a_usable_one(
 
     models = [m for m in result["models"] if m["id"] == "fake_up"]
     assert [(m["package"], m["status"]) for m in models] == [("b-models", "usable")]
+
+
+def test_with_no_sound_version_the_newest_readable_one_explains_its_models(
+    start_engine_with_fake: StartEngine, packages_dir: Path
+):
+    models = [fake_model("fake_up", 4)]
+    write_package(
+        packages_dir,
+        *model_manifest("up-models", "1.0.0", models=models, compatible_engine={"min": "999"}),
+    )
+    unreadable = packages_dir / "up-models" / "2.0.0"
+    unreadable.mkdir()
+    (unreadable / "package.json").write_text("{not json", encoding="utf-8")
+
+    result = hello(start_engine_with_fake())
+
+    models_reported = [m for m in result["models"] if m["id"] == "fake_up"]
+    assert [m["reason"]["code"] for m in models_reported] == ["incompatible_version"]

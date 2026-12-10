@@ -59,7 +59,7 @@
           "items": { "$ref": "#/$defs/Runtime" }
         },
         "models": {
-          "description": "The Models of the installed Model packages, usable or not, each id once. Of several installed versions of a Model package, the newest sound one provides its Models (or the newest, when none is sound). A Model id in several Model packages is listed from a package where it is usable, if there is one.",
+          "description": "The Models of the installed Model packages, usable or not, each id once. Of several installed versions of a Model package, the newest sound one provides its Models (when none is sound, the newest whose manifest can be read). A Model id in several Model packages is listed from a package where it is usable, if there is one.",
           "type": "array",
           "items": { "$ref": "#/$defs/Model" }
         },

@@ -112,12 +112,17 @@ def check_availability(packages_dir: Path | None, engine_version: str) -> Availa
 
 def _providers(installed: list[InstalledPackage]) -> list[InstalledPackage]:
     """The one installed version of each Package that provides its Models: the newest sound
-    one, or else the newest, so that its Models say why they can't be used."""
+    one, or else the newest with a readable manifest, so that its Models say why they can't
+    be used, or else the newest."""
     by_id: dict[str, list[InstalledPackage]] = {}
     for package in installed:  # Each id's versions come newest first.
         by_id.setdefault(package.id, []).append(package)
     return [
-        next((p for p in versions if p.problem is None), versions[0]) for versions in by_id.values()
+        next(
+            (p for p in versions if p.problem is None),
+            next((p for p in versions if p.manifest is not None), versions[0]),
+        )
+        for versions in by_id.values()
     ]
 
 
