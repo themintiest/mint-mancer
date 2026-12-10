@@ -36,7 +36,9 @@ class _Ready extends StatelessWidget {
     final engine = context.watch<EngineCubit>().state;
     final upscale = context.read<UpscaleCubit>();
     final canStart = state.canUpscale && engine.canRunJobs;
-    final hint = state.image == null
+    final hint = engine is EngineReady && engine.jobModel == null
+        ? l10n.upscaleHintNoModel
+        : state.image == null
         ? l10n.upscaleHintNoImage
         : engine is EngineStarting
         ? l10n.upscaleHintStarting
@@ -79,6 +81,7 @@ class _Ready extends StatelessWidget {
             message: switch (code) {
               'out_of_memory' => l10n.errorOutOfMemory,
               unsupportedInputCode => l10n.errorUnsupportedInput,
+              modelUnavailableCode => l10n.errorModelUnavailable,
               // `engine_crashed`, `internal`, and any code from a newer
               // Engine.
               _ => l10n.errorGeneric,

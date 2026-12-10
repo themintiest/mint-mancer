@@ -42,17 +42,68 @@ Device? preferredDevice(List<Device> devices) =>
     devices.where((d) => d.usable && d.kind == DeviceKind.cuda).firstOrNull ??
     devices.where((d) => d.usable).firstOrNull;
 
-/// An installed Model, as the Engine reports it.
+/// Why a Package, Runtime or Model can't be used: a code from the protocol
+/// schema, and its parameters. Codes this App doesn't know are kept as they
+/// are.
+class Unavailability {
+  const Unavailability(this.code, [this.params = const {}]);
+
+  final String code;
+  final Map<String, String> params;
+}
+
+/// A Model from an installed Model package, as the Engine reports it.
 class Model {
   const Model({
     required this.id,
     required this.architecture,
     required this.runtime,
+    this.package = '',
+    this.reason,
   });
 
   final String id;
   final String architecture;
   final String runtime;
+
+  /// The id of its Model package.
+  final String package;
+
+  /// Why the Model can't run a Job, or null when it can.
+  final Unavailability? reason;
+
+  bool get usable => reason == null;
+}
+
+/// A Runtime the Engine supports, and whether it works on this machine.
+class Runtime {
+  const Runtime({required this.id, this.reason});
+
+  final String id;
+
+  /// Why the Runtime is unavailable, or null when it is available.
+  final Unavailability? reason;
+
+  bool get available => reason == null;
+}
+
+/// An installed Package, sound or broken.
+class InstalledPackage {
+  const InstalledPackage({
+    required this.id,
+    required this.version,
+    this.kind,
+    this.reason,
+  });
+
+  final String id;
+  final String version;
+
+  /// `runtime` or `model`; null when its manifest can't be read.
+  final String? kind;
+
+  /// Why the Package is broken, or null when it is sound.
+  final Unavailability? reason;
 }
 
 /// What the Engine reported in its handshake.
@@ -61,11 +112,17 @@ class EngineInfo {
     required this.engineVersion,
     required this.devices,
     this.models = const [],
+    this.runtimes = const [],
+    this.packages = const [],
   });
 
   final String engineVersion;
   final List<Device> devices;
+
+  /// Every Model of the installed Model packages, usable or not.
   final List<Model> models;
+  final List<Runtime> runtimes;
+  final List<InstalledPackage> packages;
 }
 
 /// What one Job asks of the Engine, in the shape of `job.run`.

@@ -13,6 +13,7 @@ import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/ui/image/empty_canvas.dart';
 import 'package:mintmancer/src/ui/image/file_names.dart';
+import 'package:mintmancer/src/ui/image/no_model_canvas.dart';
 import 'package:mintmancer/src/ui/image/side_panel.dart';
 import 'package:mintmancer/src/ui/shell/dialogs.dart';
 
@@ -164,17 +165,25 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
   }
 }
 
-/// The chosen image, dimmed while it is upscaled; then the result.
+/// The chosen image, dimmed while it is upscaled; then the result. Without a
+/// usable Model, a notice that none is installed.
 class _Canvas extends StatelessWidget {
   const _Canvas();
 
   @override
   Widget build(BuildContext context) {
     final state = context.watch<UpscaleCubit>().state;
+    final noModel = context.select(
+      (EngineCubit cubit) => switch (cubit.state) {
+        EngineReady(:final jobModel) => jobModel == null,
+        _ => false,
+      },
+    );
     final phase = state.phase;
     return Padding(
       padding: const EdgeInsets.all(24),
       child: switch ((state.image, phase)) {
+        _ when noModel => const NoModelCanvas(),
         (null, _) => const EmptyCanvas(),
         (_, UpscaleFinished(:final output)) => _FittedImage(
           key: const ValueKey('result-image'),

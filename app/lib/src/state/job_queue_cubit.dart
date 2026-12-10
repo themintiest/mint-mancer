@@ -71,7 +71,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
     );
     JobStatus outcome;
     try {
-      final model = engine.models.firstOrNull;
+      final model = engine.jobModel;
       final device = preferredDevice(engine.devices);
       if (model == null || device == null) {
         throw const JobFailedException('internal');

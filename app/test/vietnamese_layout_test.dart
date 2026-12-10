@@ -69,7 +69,12 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
     await tester.tap(find.text('Hủy'));
     await tester.pumpAndSettle();
   },
-  for (final code in ['out_of_memory', 'unsupported_input', 'internal'])
+  for (final code in [
+    'out_of_memory',
+    'unsupported_input',
+    'model_unavailable',
+    'internal',
+  ])
     'Error: $code': (tester, engine) async {
       await startJob(tester);
       engine.fail(code);
@@ -145,6 +150,9 @@ void main() {
       validateResponses: false,
     ).start,
     'Engine failed': () => FakeEngine().start,
+    'No upscaling Model installed': () => FakeEngine(
+      hello: helloResult(models: [], packages: []),
+    ).start,
   };
 
   for (final MapEntry(key: screen, value: engine) in screens.entries) {

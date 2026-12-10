@@ -20,6 +20,9 @@ const defaultTargetScale = 4;
 /// The error code for an input that can't be read as an image.
 const unsupportedInputCode = 'unsupported_input';
 
+/// The error code for a Job whose Model the Engine can't use.
+const modelUnavailableCode = 'model_unavailable';
+
 /// The largest output side, in pixels, the App lets a Job produce.
 const maxOutputSide = 16384;
 

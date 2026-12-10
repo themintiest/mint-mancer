@@ -127,6 +127,76 @@ void main() {
     );
   });
 
+  testWidgets('lists the Runtimes, Models and Packages, with reason codes', (
+    tester,
+  ) async {
+    final copied = await copyFromAbout(
+      tester,
+      engine: FakeEngine(
+        hello: helloResult(
+          runtimes: [
+            {
+              'id': 'torch',
+              'status': 'unavailable',
+              'reason': {
+                'code': 'import_failed',
+                'params': <String, Object?>{},
+              },
+            },
+          ],
+          models: [
+            unusable(defaultModel, 'runtime_unavailable', {'runtime': 'torch'}),
+          ],
+          packages: [
+            defaultModelPackage,
+            {
+              'id': 'swinir-models',
+              'version': '2.1.0',
+              'status': 'broken',
+              'reason': {
+                'code': 'invalid_manifest',
+                'params': <String, Object?>{},
+              },
+            },
+          ],
+        ),
+      ).start,
+    );
+
+    expect(
+      copied,
+      contains('Runtimes:\n  torch: unavailable: import_failed\n'),
+    );
+    expect(
+      copied,
+      contains(
+        'Models:\n  RealESRGAN_x4plus: realesrgan on torch, from '
+        'realesrgan-x4plus; unusable: runtime_unavailable runtime=torch\n',
+      ),
+    );
+    expect(
+      copied,
+      contains(
+        'Packages:\n'
+        '  realesrgan-x4plus 1.0.0: model; ok\n'
+        '  swinir-models 2.1.0: broken: invalid_manifest\n',
+      ),
+    );
+  });
+
+  testWidgets('lists a usable Model and an available Runtime', (tester) async {
+    final copied = await copyFromAbout(tester);
+
+    expect(copied, contains('  torch: available\n'));
+    expect(
+      copied,
+      contains(
+        '  RealESRGAN_x4plus: realesrgan on torch, from realesrgan-x4plus; '
+        'usable\n',
+      ),
+    );
+  });
+
   testWidgets('ends with the last 200 lines, across a rotation', (
     tester,
   ) async {

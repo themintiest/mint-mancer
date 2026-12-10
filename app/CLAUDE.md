@@ -25,7 +25,7 @@ setx MINTMANCER_ENGINE_PYTHON "<repo>\engine\.venv\Scripts\python.exe"
 
 The shared run configuration `.run/MintMancer.run.xml` sets no environment variables: IntelliJ's Flutter run configurations pass `$PROJECT_DIR$` through unexpanded.
 
-When the Engine fails to start, **Copy diagnostics** says which Python the App tried and where that path came from, the start error or exit code, and the start of the Engine's stderr.
+When the Engine fails to start, **Copy diagnostics** says which Python the App tried and where that path came from, the start error or exit code, and the start of the Engine's stderr. Once it has started, it lists the Devices, Runtimes, Models and installed Packages the Engine reported, with their reason codes.
 
 ## Layout
 
