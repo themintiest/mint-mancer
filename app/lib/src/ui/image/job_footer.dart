@@ -7,6 +7,7 @@ import 'package:mintmancer/src/state/image/upscale_cubit.dart';
 import 'package:mintmancer/src/state/image/upscale_state.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
 import 'package:mintmancer/src/ui/shell/choose_image.dart';
+import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
 
 /// The pinned bottom of the side panel: the size and error cards above
 /// Upscale; the progress and Cancel while a Job runs; the outcome once it has
@@ -36,9 +37,8 @@ class _Ready extends StatelessWidget {
     final engine = context.watch<EngineCubit>().state;
     final upscale = context.read<UpscaleCubit>();
     final canStart = state.canUpscale && engine.canRunJobs;
-    final hint = engine is EngineReady && engine.jobModel == null
-        ? l10n.upscaleHintNoModel
-        : state.image == null
+    final noModel = engine is EngineReady && engine.jobModel == null;
+    final hint = state.image == null
         ? l10n.upscaleHintNoImage
         : engine is EngineStarting
         ? l10n.upscaleHintStarting
@@ -47,6 +47,14 @@ class _Ready extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
+        if (noModel)
+          _NoticeCard(
+            key: const ValueKey('no-model-card'),
+            kind: _NoticeKind.warning,
+            message: l10n.noModelNotice,
+            action: l10n.copyDiagnostics,
+            onAction: () => copyDiagnostics(context),
+          ),
         ...switch (state.sizeCheck) {
           SizeFits() => const <Widget>[],
           SizeTooLargeForScale(

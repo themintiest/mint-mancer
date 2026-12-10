@@ -318,17 +318,9 @@
   "@upscaleHintStarting": {
     "description": "Hint under the disabled Upscale button while the Engine starts."
   },
-  "upscaleHintNoModel": "No upscaling Model is installed.",
-  "@upscaleHintNoModel": {
-    "description": "Hint under the disabled Upscale button when the Engine reports no usable Model."
-  },
-  "noModelTitle": "No upscaling Model installed",
-  "@noModelTitle": {
-    "description": "Title of the Image Workspace's empty state when the Engine reports no usable Model."
-  },
-  "noModelBody": "MintMancer needs an upscaling Model to upscale images. Reinstalling MintMancer restores the default Model.",
-  "@noModelBody": {
-    "description": "Body of the empty state when no usable Model is installed."
+  "noModelNotice": "Upscaling isn’t available: MintMancer has no usable upscaling Model. Copy diagnostics and include them when you report the problem.",
+  "@noModelNotice": {
+    "description": "Card above the disabled Upscale button when the Engine reports no usable Model, for any reason."
   },
   "upscaling": "Upscaling…",
   "@upscaling": {

@@ -197,6 +197,21 @@ void main() {
     );
   });
 
+  testWidgets('the no-Model card copies them too', (tester) async {
+    final clipboard = mockClipboard(tester);
+    await pumpApp(
+      tester,
+      FakeEngine(
+        hello: helloResult(models: [], packages: []),
+      ).start,
+    );
+
+    final copied = await copyDiagnostics(tester, clipboard);
+
+    expect(copied, contains('Models:\n  (none reported)\n'));
+    expect(find.text('Diagnostics copied to the clipboard.'), findsOneWidget);
+  });
+
   testWidgets('ends with the last 200 lines, across a rotation', (
     tester,
   ) async {

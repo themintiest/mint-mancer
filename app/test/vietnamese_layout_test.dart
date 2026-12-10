@@ -150,7 +150,7 @@ void main() {
       validateResponses: false,
     ).start,
     'Engine failed': () => FakeEngine().start,
-    'No upscaling Model installed': () => FakeEngine(
+    'No usable Model': () => FakeEngine(
       hello: helloResult(models: [], packages: []),
     ).start,
   };
@@ -193,4 +193,19 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('No usable Model, image chosen fits in Vietnamese at the minimum '
+      'size', (tester) async {
+    setVietnamese(tester);
+    final engine = FakeEngine(
+      hello: helloResult(models: [], packages: []),
+    );
+    await pumpApp(tester, engine.start, windowSize: minimumWindowSize);
+
+    await dropFiles(tester, [longNamedImage(5000, 3000)]);
+
+    expect(find.byKey(const ValueKey('no-model-card')), findsOneWidget);
+    expect(find.byKey(const ValueKey('size-card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

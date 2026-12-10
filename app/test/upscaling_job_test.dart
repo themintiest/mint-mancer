@@ -689,8 +689,10 @@ void main() {
   });
 
   group('no usable Model', () {
-    const noModelTitle = 'No upscaling Model installed';
-    const noModelHint = 'No upscaling Model is installed.';
+    const notice =
+        'Upscaling isn’t available: MintMancer has no usable upscaling '
+        'Model. Copy diagnostics and include them when you report the '
+        'problem.';
 
     for (final MapEntry(key: name, value: hello) in {
       'none installed': () => helloResult(models: [], packages: []),
@@ -718,19 +720,21 @@ void main() {
         ],
       ),
     }.entries) {
-      testWidgets('$name: says so and Upscale stays disabled', (tester) async {
+      testWidgets('$name: an image can be chosen, Upscale is disabled and '
+          'a card says why', (tester) async {
         await pumpEnglishApp(
           tester,
           withEngine: () => FakeEngine(hello: hello()),
         );
 
-        expect(find.text(noModelTitle), findsOneWidget);
-        expect(find.text(noModelHint), findsOneWidget);
-        expect(find.text('Copy diagnostics'), findsOneWidget);
-        expect(find.byKey(const ValueKey('drop-target')), findsNothing);
+        expect(find.byKey(const ValueKey('drop-target')), findsOneWidget);
+        expect(find.text(notice), findsOneWidget);
 
         await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
-        expect(find.text(noModelTitle), findsOneWidget);
+
+        expect(find.byKey(const ValueKey('chosen-image')), findsOneWidget);
+        expect(find.text('beach.png'), findsOneWidget);
+        expect(find.text(notice), findsOneWidget);
         expect(upscaleEnabled(tester), isFalse);
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
         await tester.pumpAndSettle();
@@ -738,12 +742,30 @@ void main() {
       });
     }
 
-    testWidgets('a usable Model shows no such notice', (tester) async {
+    testWidgets('the card sits above the size card', (tester) async {
+      await pumpEnglishApp(
+        tester,
+        withEngine: () => FakeEngine(
+          hello: helloResult(models: [], packages: []),
+        ),
+      );
+
+      await dropFiles(tester, [images.png('wide.png', 5000, 3000)]);
+
+      final card = tester.getTopLeft(
+        find.byKey(const ValueKey('no-model-card')),
+      );
+      final sizeCard = tester.getTopLeft(
+        find.byKey(const ValueKey('size-card')),
+      );
+      expect(card.dy, lessThan(sizeCard.dy));
+    });
+
+    testWidgets('a usable Model shows no such card', (tester) async {
       await pumpEnglishApp(tester);
 
-      expect(find.text(noModelTitle), findsNothing);
-      expect(find.text(noModelHint), findsNothing);
-      expect(find.byKey(const ValueKey('drop-target')), findsOneWidget);
+      expect(find.text(notice), findsNothing);
+      expect(find.byKey(const ValueKey('no-model-card')), findsNothing);
     });
   });
 }
