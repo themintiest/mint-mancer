@@ -5,13 +5,18 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 
 /// The Engine answered a request with a JSON-RPC error.
 class EngineRpcException implements Exception {
-  EngineRpcException(this.code, this.message);
+  EngineRpcException(this.code, this.message, [this.data]);
 
   final int code;
+
+  /// Technical text for logs, never shown to the user.
   final String message;
 
+  /// The error's `data` object, such as why a Job failed; null when absent.
+  final Map<String, Object?>? data;
+
   @override
-  String toString() => 'EngineRpcException($code, $message)';
+  String toString() => 'EngineRpcException($code, $message, $data)';
 }
 
 /// The Engine stopped, or sent something that isn't the protocol.
@@ -40,8 +45,13 @@ class EngineConnection {
   final EngineProcess _process;
   late final StreamSubscription<String> _subscription;
   final _pending = <int, Completer<Map<String, Object?>>>{};
+  final _notifications = StreamController<Map<String, Object?>>.broadcast();
   var _nextId = 1;
   var _closed = false;
+
+  /// The notifications the Engine sends, such as `job.progress`: each one's
+  /// whole message.
+  Stream<Map<String, Object?>> get notifications => _notifications.stream;
 
   /// Sends a request and completes with its `result` object.
   Future<Map<String, Object?>> call(
@@ -72,6 +82,7 @@ class EngineConnection {
     unawaited(_subscription.cancel());
     _process.kill();
     _failPending('the Engine was stopped');
+    unawaited(_notifications.close());
   }
 
   void _onLine(String line) {
@@ -84,6 +95,10 @@ class EngineConnection {
       return;
     }
     if (message is! Map<String, Object?>) return;
+    if (message['method'] is String && !message.containsKey('id')) {
+      _notifications.add(message);
+      return;
+    }
     final completer = _pending.remove(message['id']);
     if (completer == null) return;
     final error = message['error'];
@@ -93,6 +108,10 @@ class EngineConnection {
         EngineRpcException(
           error['code'] as int? ?? 0,
           error['message'] as String? ?? '',
+          switch (error['data']) {
+            final Map<String, Object?> data => data,
+            _ => null,
+          },
         ),
       );
     } else if (result is Map<String, Object?>) {
@@ -107,6 +126,7 @@ class EngineConnection {
   void _onDone() {
     _closed = true;
     _failPending('the Engine stopped');
+    unawaited(_notifications.close());
   }
 
   void _failPending(String reason) {

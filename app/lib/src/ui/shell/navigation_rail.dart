@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
+import 'package:mintmancer/src/state/job_queue_cubit.dart';
 import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 
@@ -17,6 +18,12 @@ class AppNavigationRail extends StatelessWidget {
     final navigation = context.read<NavigationCubit>();
     final current = context.watch<NavigationCubit>().state;
     final colors = Theme.of(context).colorScheme;
+    // The running Job's progress, shown on its Workspace's entry. Only the
+    // Image Workspace runs Jobs so far.
+    final percent = context.select((JobQueueCubit queue) {
+      final status = queue.state.running?.status;
+      return status is JobRunning ? (status.fraction * 100).floor() : null;
+    });
     return Container(
       key: const ValueKey('navigation-rail'),
       width: width,
@@ -34,6 +41,7 @@ class AppNavigationRail extends StatelessWidget {
             label: l10n.navImage,
             selected: current == const WorkspaceDestination(WorkspaceId.image),
             onTap: () => navigation.showWorkspace(WorkspaceId.image),
+            badge: percent == null ? null : l10n.progressPercent(percent),
           ),
           const Spacer(),
           _RailEntry(
@@ -63,6 +71,7 @@ class _RailEntry extends StatelessWidget {
     required this.label,
     required this.selected,
     required this.onTap,
+    this.badge,
   });
 
   final IconData icon;
@@ -70,6 +79,9 @@ class _RailEntry extends StatelessWidget {
   final String label;
   final bool selected;
   final VoidCallback onTap;
+
+  /// A short status on the icon, such as a running Job's percentage.
+  final String? badge;
 
   @override
   Widget build(BuildContext context) {
@@ -102,11 +114,18 @@ class _RailEntry extends StatelessWidget {
                           ? colors.secondaryContainer
                           : Colors.transparent,
                     ),
-                    child: Icon(
-                      selected ? selectedIcon : icon,
-                      color: selected
-                          ? colors.onSecondaryContainer
-                          : colors.onSurfaceVariant,
+                    child: Badge(
+                      isLabelVisible: badge != null,
+                      label: Text(badge ?? ''),
+                      backgroundColor: colors.primary,
+                      textColor: colors.onPrimary,
+                      offset: const Offset(12, -6),
+                      child: Icon(
+                        selected ? selectedIcon : icon,
+                        color: selected
+                            ? colors.onSecondaryContainer
+                            : colors.onSurfaceVariant,
+                      ),
                     ),
                   ),
                   Text(

@@ -9,7 +9,9 @@ import 'package:mintmancer/src/services/diagnostics_service.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 import 'package:mintmancer/src/state/diagnostics_cubit.dart';
+import 'package:mintmancer/src/services/working_folder.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
+import 'package:mintmancer/src/state/job_queue_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/ui/shell/mintmancer_app.dart';
 
@@ -19,9 +21,19 @@ File tempSettingsFile() =>
     File('${tempFolder().path}/MintMancer/settings.json');
 
 /// A new, empty temporary folder, deleted after the test.
+///
+/// Windows refuses to delete a file that is still open, as an image file can
+/// be while the canvas reads it; such a folder is left to the system's
+/// temporary-file cleanup rather than failing the test.
 Directory tempFolder() {
   final dir = Directory.systemTemp.createTempSync('mintmancer_test_');
-  addTearDown(() => dir.delete(recursive: true));
+  addTearDown(() async {
+    try {
+      await dir.delete(recursive: true);
+    } on FileSystemException {
+      // Still in use; see above.
+    }
+  });
   return dir;
 }
 
@@ -40,7 +52,8 @@ const minimumWindowSize = Size(900, 600);
 /// Pumps the whole App in a window of [windowSize], loading its settings from
 /// [settingsFile] (a new temporary one by default), and returns its
 /// [SettingsCubit]. The Engine's log is read from [logFolder], an empty
-/// temporary folder by default, and the home folder is [testHomeFolder].
+/// temporary folder by default, and the home folder is [testHomeFolder]. Job
+/// outputs go to [workingFolder], a new temporary folder by default.
 ///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
@@ -49,6 +62,7 @@ Future<SettingsCubit> pumpApp(
   EngineStarter start, {
   File? settingsFile,
   Directory? logFolder,
+  Directory? workingFolder,
   bool settle = true,
   Size windowSize = defaultWindowSize,
 }) async {
@@ -65,6 +79,10 @@ Future<SettingsCubit> pumpApp(
   await tester.pumpWidget(
     MintMancerApp(
       engineCubit: engine,
+      jobQueueCubit: JobQueueCubit(
+        engine,
+        WorkingFolder(workingFolder ?? tempFolder()),
+      ),
       settingsCubit: settings,
       diagnosticsCubit: DiagnosticsCubit(diagnostics, engine),
     ),
@@ -106,10 +124,17 @@ Future<void> closeApp(WidgetTester tester) async {
 }
 
 /// Drags [paths] over the window and drops them, as Windows does.
-Future<void> dropFiles(WidgetTester tester, List<String> paths) async {
+///
+/// Pass `settle: false` when the screen animates without end, such as a
+/// spinner.
+Future<void> dropFiles(
+  WidgetTester tester,
+  List<String> paths, {
+  bool settle = true,
+}) async {
   await dragFilesOver(tester);
   await _sendDropEvent(tester, 'performOperation', paths);
-  await tester.pumpAndSettle();
+  settle ? await tester.pumpAndSettle() : await tester.pump();
 }
 
 /// Drags files over the window without dropping them.

@@ -43,29 +43,44 @@ const cpu = <String, Object?>{
   'status': 'usable',
 };
 
+/// The default Model, as the Engine reports it.
+const defaultModel = <String, Object?>{
+  'id': 'RealESRGAN_x4plus',
+  'architecture': 'realesrgan',
+  'runtime': 'torch',
+};
+
 /// The result of a successful `engine.hello`.
 Map<String, Object?> helloResult({
   List<Map<String, Object?>> devices = const [usableGpu, cpu],
+  List<Map<String, Object?>> models = const [defaultModel],
   int? protocolVersion,
 }) => {
   'protocol_version':
       protocolVersion ?? protocolSchema['x-protocol-version']! as int,
   'engine_version': '0.1.0',
   'devices': devices,
-  'models': <Object?>[],
+  'models': models,
   'tasks': [
     {'id': 'image_upscaling', 'media_type': 'image'},
   ],
 };
 
-/// Stands in for the Engine process. It validates every request against the
-/// protocol schema and answers `engine.hello` with [hello]; with a null
-/// [hello] it exits without answering.
+/// Stands in for the Engine process. It validates every message against the
+/// protocol schema, answers `engine.hello` with [hello] (with a null [hello]
+/// it exits without answering), and holds each `job.run` until the test ends
+/// the Job with [succeed], [fail] or [crash], reporting [progress] meanwhile.
+/// It answers `job.cancel` at once and then fails the Job with `cancelled`,
+/// as the real Engine does, unless [cancelStopsJob] is false.
 ///
 /// Set [validateResponses] to false only to imitate an Engine whose messages
 /// this App's schema doesn't describe (another protocol version).
 class FakeEngine implements EngineProcess {
-  FakeEngine({this.hello, this.validateResponses = true}) {
+  FakeEngine({
+    this.hello,
+    this.validateResponses = true,
+    this.cancelStopsJob = true,
+  }) {
     _stdin.stream
         .transform(utf8.decoder)
         .transform(const LineSplitter())
@@ -74,6 +89,7 @@ class FakeEngine implements EngineProcess {
 
   final Map<String, Object?>? hello;
   final bool validateResponses;
+  final bool cancelStopsJob;
   final _stdin = StreamController<List<int>>();
   final _stdout = StreamController<List<int>>();
   final _exit = Completer<int>();
@@ -83,6 +99,23 @@ class FakeEngine implements EngineProcess {
 
   /// Every request the App sent.
   final requests = <Map<String, Object?>>[];
+
+  /// The `job.run` request the fake is holding, or null.
+  Map<String, Object?>? runningJob;
+
+  /// The `params` of every `job.run` request the App sent.
+  List<Map<String, Object?>> get jobRuns => [
+    for (final request in requests)
+      if (request['method'] == 'job.run')
+        request['params']! as Map<String, Object?>,
+  ];
+
+  /// The `job_id` of every `job.cancel` request the App sent.
+  List<String> get cancelledJobIds => [
+    for (final request in requests)
+      if (request['method'] == 'job.cancel')
+        (request['params']! as Map<String, Object?>)['job_id']! as String,
+  ];
 
   /// An [EngineStarter] that returns this fake.
   Future<EngineProcess> start() async => this;
@@ -102,19 +135,106 @@ class FakeEngine implements EngineProcess {
     _end(1);
   }
 
+  /// Reports progress of the running Job.
+  void progress(int done, int total) {
+    _send({
+      'jsonrpc': '2.0',
+      'method': 'job.progress',
+      'params': {
+        'job_id': _runningParams['job_id'],
+        'done': done,
+        'total': total,
+      },
+    }, 'JobProgressNotification');
+  }
+
+  /// Finishes the running Job, with the Preview written next to the output.
+  void succeed() {
+    final job = _takeRunningJob();
+    final output = (job['params']! as Map<String, Object?>)['output_path']!;
+    _send({
+      'jsonrpc': '2.0',
+      'id': job['id'],
+      'result': {'output_path': output, 'preview_path': '$output.preview.png'},
+    }, 'JobRunResponse');
+  }
+
+  /// Fails the running Job with [code]. Pass `validate: false` for a code the
+  /// schema doesn't list, as a newer Engine might send.
+  void fail(String code, {bool validate = true}) {
+    final job = _takeRunningJob();
+    final response = {
+      'jsonrpc': '2.0',
+      'id': job['id'],
+      'error': {
+        'code': -32000,
+        'message': 'the Job failed',
+        'data': {'code': code, 'params': <String, Object?>{}},
+      },
+    };
+    _send(response, validate ? 'ErrorResponse' : null);
+  }
+
+  /// The Engine process dies.
+  void crash() => _end(1);
+
+  Map<String, Object?> get _runningParams {
+    final job = runningJob;
+    expectSync(job, isNotNull, reason: 'no Job is running');
+    return job!['params']! as Map<String, Object?>;
+  }
+
+  Map<String, Object?> _takeRunningJob() {
+    _runningParams;
+    final job = runningJob!;
+    runningJob = null;
+    return job;
+  }
+
   void _onRequest(String line) {
     final request = jsonDecode(line) as Map<String, Object?>;
     requests.add(request);
-    expectSync(request['method'], 'engine.hello');
-    expectValid(request, 'EngineHelloRequest');
-    final result = hello;
-    if (result == null) {
-      _end(1);
-      return;
+    switch (request['method']) {
+      case 'engine.hello':
+        expectValid(request, 'EngineHelloRequest');
+        final result = hello;
+        if (result == null) {
+          _end(1);
+          return;
+        }
+        _send({
+          'jsonrpc': '2.0',
+          'id': request['id'],
+          'result': result,
+        }, validateResponses ? 'EngineHelloResponse' : null);
+      case 'job.run':
+        expectValid(request, 'JobRunRequest');
+        expectSync(runningJob, isNull, reason: 'a Job is already running');
+        runningJob = request;
+      case 'job.cancel':
+        expectValid(request, 'JobCancelRequest');
+        _send({
+          'jsonrpc': '2.0',
+          'id': request['id'],
+          'result': <String, Object?>{},
+        }, 'JobCancelResponse');
+        final jobId = (request['params']! as Map<String, Object?>)['job_id'];
+        if (cancelStopsJob &&
+            runningJob != null &&
+            _runningParams['job_id'] == jobId) {
+          fail('cancelled');
+        }
+      default:
+        expectSync(
+          request['method'],
+          isIn(['engine.hello', 'job.run', 'job.cancel']),
+        );
     }
-    final response = {'jsonrpc': '2.0', 'id': request['id'], 'result': result};
-    if (validateResponses) expectValid(response, 'EngineHelloResponse');
-    _stdout.add(utf8.encode('${jsonEncode(response)}\n'));
+  }
+
+  void _send(Map<String, Object?> message, String? definition) {
+    if (definition != null) expectValid(message, definition);
+    _stdout.add(utf8.encode('${jsonEncode(message)}\n'));
   }
 
   void _end(int code) {

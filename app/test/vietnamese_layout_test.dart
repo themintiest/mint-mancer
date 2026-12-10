@@ -8,6 +8,7 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'support/app.dart';
 import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
+import 'support/image_files.dart';
 
 const picture = r'C:\Users\Test\Pictures\ảnh_bãi_biển_hoàng_hôn_rất_dài.jpg';
 
@@ -21,22 +22,70 @@ Future<void> openRailEntry(WidgetTester tester, String label) async {
   await tester.pumpAndSettle();
 }
 
+/// A readable image with a long Vietnamese name, [width] × [height] px.
+String longNamedImage(int width, int height) =>
+    ImageFiles(tempFolder())
+        .png('ảnh_bãi_biển_hoàng_hôn_rất_dài.png', width, height);
+
+/// Chooses a readable image and starts upscaling it.
+Future<void> startJob(WidgetTester tester) async {
+  await dropFiles(tester, [longNamedImage(1200, 800)]);
+  await tester.tap(find.widgetWithText(FilledButton, 'Phóng to ảnh'));
+  await tester.pumpAndSettle();
+}
+
 /// Screens reached by acting on the App once it has started with a usable
 /// GPU, each checked after the action.
-final actions = <String, Future<void> Function(WidgetTester)>{
-  'Image chosen': (tester) => dropFiles(tester, [picture]),
-  'Several files dropped': (tester) => dropFiles(tester, [picture, picture]),
-  'Replace the current image?': (tester) async {
+final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
+  'Image chosen, unreadable': (tester, _) => dropFiles(tester, [picture]),
+  'Several files dropped': (tester, _) => dropFiles(tester, [picture, picture]),
+  'Replace the current image?': (tester, _) async {
     await dropFiles(tester, [picture]);
     await dropFiles(tester, [picture]);
   },
-  'Files dragged over the window': (tester) async {
+  'Files dragged over the window': (tester, _) async {
     await dragFilesOver(tester);
     await tester.pumpAndSettle();
   },
-  'Settings': (tester) => openRailEntry(tester, 'Cài đặt'),
-  'About': (tester) => openRailEntry(tester, 'Giới thiệu'),
-  'Diagnostics copied': (tester) async {
+  'Image chosen, readable': (tester, _) =>
+      dropFiles(tester, [longNamedImage(1200, 800)]),
+  'Size refusal: use a smaller scale': (tester, _) =>
+      dropFiles(tester, [longNamedImage(5000, 3000)]),
+  'Size refusal: too large': (tester, _) =>
+      dropFiles(tester, [longNamedImage(9000, 6000)]),
+  'Job running': (tester, engine) async {
+    await startJob(tester);
+    await tester.pump(const Duration(seconds: 30));
+    engine.progress(42, 100);
+    await tester.pumpAndSettle();
+  },
+  'Job finished': (tester, engine) async {
+    await startJob(tester);
+    engine.succeed();
+    await tester.pumpAndSettle();
+  },
+  'Job cancelled': (tester, engine) async {
+    await startJob(tester);
+    await tester.tap(find.text('Hủy'));
+    await tester.pumpAndSettle();
+  },
+  for (final code in ['out_of_memory', 'unsupported_input', 'internal'])
+    'Error: $code': (tester, engine) async {
+      await startJob(tester);
+      engine.fail(code);
+      await tester.pumpAndSettle();
+    },
+  'Error card and size refusal together': (tester, engine) async {
+    await startJob(tester);
+    engine.fail('out_of_memory');
+    await tester.pumpAndSettle();
+    await dropFiles(tester, [longNamedImage(5000, 3000)]);
+    await tester.tap(find.widgetWithText(FilledButton, 'Thay ảnh'));
+    await tester.pumpAndSettle();
+  },
+  'Settings': (tester, _) => openRailEntry(tester, 'Cài đặt'),
+  'About': (tester, _) => openRailEntry(tester, 'Giới thiệu'),
+  'Diagnostics copied': (tester, _) async {
     await openRailEntry(tester, 'Giới thiệu');
     await copyDiagnostics(
       tester,
@@ -44,7 +93,7 @@ final actions = <String, Future<void> Function(WidgetTester)>{
       label: 'Sao chép thông tin chẩn đoán',
     );
   },
-  'View license': (tester) async {
+  'View license': (tester, _) async {
     await openRailEntry(tester, 'Giới thiệu');
     await tester.tap(find.text('Xem giấy phép'));
     await tester.runAsync(() => Future<void>.delayed(Duration.zero));
@@ -124,13 +173,10 @@ void main() {
       tester,
     ) async {
       setVietnamese(tester);
-      await pumpApp(
-        tester,
-        FakeEngine(hello: helloResult()).start,
-        windowSize: minimumWindowSize,
-      );
+      final engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, windowSize: minimumWindowSize);
 
-      await act(tester);
+      await act(tester, engine);
 
       expect(
         Localizations.localeOf(tester.element(find.byType(Scaffold).first)),
