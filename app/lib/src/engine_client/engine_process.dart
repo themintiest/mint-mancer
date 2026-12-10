@@ -41,8 +41,8 @@ Future<EngineProcess> startEngineProcess() async {
 
 class _RealEngineProcess implements EngineProcess {
   _RealEngineProcess(this._process) {
-    // Logging arrives later; until then stderr is drained so the Engine never
-    // blocks on a full pipe.
+    // The Engine's log file holds everything it writes to stderr, so stderr
+    // is only drained, so that the Engine never blocks on a full pipe.
     unawaited(_process.stderr.drain<void>());
   }
 

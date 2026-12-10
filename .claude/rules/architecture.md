@@ -31,6 +31,7 @@ Imports point downward only. Each side has a static check that reads the source 
 | `architectures` (the upscaling contract, the `tiled()` adapter, the registry and every implementation) | `devices` |
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
 | `devices` (Device detection) | nothing |
+| `logs` (the rotating log file, stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
 
 - `torch` is imported only in `architectures` and `devices`.
 - An implementation of the upscaling contract, `ImageUpscaler`, provides `load(model, device)` and `upscale(image, ctx)`. A tile-based one provides only `load(model, device)` and `upscale_tile(tile)` and is registered wrapped in `tiled()`, which owns tiling, overlap, the tile size and the out-of-memory back-off. The registry maps (Architecture, Runtime) to an implementation. `jobs` and `pipeline` use only `ImageUpscaler` and the registry: they never refer to tiles or to a specific implementation, and the Device reaches implementations as plain data.

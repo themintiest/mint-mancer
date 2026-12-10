@@ -1,0 +1,110 @@
+"""The Engine's log, seen as the App and a bug report see it: files in its log folder."""
+
+import os
+from collections.abc import Callable
+from pathlib import Path
+
+from conftest import EngineProcess, assert_valid
+from test_job_run import HELLO, job_run, run_job, write_image
+
+from mintmancer_engine import __version__
+
+type StartEngine = Callable[..., EngineProcess]
+
+MAX_BYTES = 5 * 1024 * 1024
+
+
+def stop(engine: EngineProcess) -> None:
+    """Close stdin, so the Engine finishes its log and exits."""
+    exit_code, _ = engine.close()
+    assert exit_code == 0
+
+
+def test_the_engine_logs_to_its_log_folder(engine: EngineProcess):
+    assert_valid(engine.request(HELLO), "EngineHelloResponse")
+    stop(engine)
+
+    assert sorted(p.name for p in engine.log_folder.iterdir()) == ["engine.log"]
+    log = engine.log()
+    assert f"Engine {__version__} started" in log
+    assert "Engine stopped" in log
+
+
+def test_a_crash_s_traceback_is_logged_but_not_sent_to_the_app(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    engine = start_engine_with_fake(fail="boom")
+    write_image(tmp_path / "input.png", 8, 8)
+
+    _, response = run_job(engine, job_run(tmp_path))
+    stop(engine)
+
+    assert response["error"]["data"] == {"code": "internal", "params": {}}
+    assert "Traceback" not in str(response)
+    log = engine.log()
+    assert "Traceback (most recent call last)" in log
+    assert "RuntimeError: the fake upscaler was told to fail: boom" in log
+
+
+def test_what_native_code_writes_to_stderr_is_logged(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    engine = start_engine_with_fake(stderr="CUDA warning from a native library")
+    write_image(tmp_path / "input.png", 8, 8)
+
+    run_job(engine, job_run(tmp_path))
+    stop(engine)
+
+    assert "CUDA warning from a native library" in engine.log()
+
+
+def test_log_lines_never_contain_the_home_folder(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    # The Job's files are in the home folder, and both the traceback and the native
+    # library name paths there, in another case and with forward slashes.
+    home = tmp_path
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": str(home), "HOME": str(home)},
+        fail=f"could not read {home / 'holiday.png'}",
+        stderr=f"native library loaded from {home.as_posix().upper()}/lib.dll",
+    )
+    write_image(home / "input.png", 8, 8)
+
+    run_job(engine, job_run(home))
+    stop(engine)
+
+    log = engine.log()
+    assert "Traceback" in log
+    assert str(home).lower() not in log.lower()
+    assert home.as_posix().lower() not in log.lower()
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "native library loaded from ~/lib.dll" in log
+
+
+def test_the_log_rotates_at_5_mb_and_keeps_5_files(engine: EngineProcess):
+    engine.log_folder.mkdir(parents=True)
+    (engine.log_folder / "engine.log").write_text("newest\n" + "x" * MAX_BYTES, encoding="utf-8")
+    for n in range(1, 5):
+        (engine.log_folder / f"engine.log.{n}").write_text(f"older {n}\n", encoding="utf-8")
+
+    assert_valid(engine.request(HELLO), "EngineHelloResponse")
+    stop(engine)
+
+    files = sorted(p.name for p in engine.log_folder.iterdir())
+    assert files == ["engine.log", *(f"engine.log.{n}" for n in range(1, 5))]
+    assert (engine.log_folder / "engine.log.1").read_text(encoding="utf-8").startswith("newest")
+    assert (engine.log_folder / "engine.log.4").read_text(encoding="utf-8") == "older 3\n"
+    assert "Engine stopped" in engine.log()
+    assert engine.log_folder.joinpath("engine.log").stat().st_size < MAX_BYTES
+
+
+def test_the_engine_runs_when_its_log_folder_cannot_be_written(local_app_data: Path):
+    # A file where the MintMancer folder should be.
+    (local_app_data / "MintMancer").write_text("", encoding="utf-8")
+    engine = EngineProcess(local_app_data)
+    try:
+        assert_valid(engine.request(HELLO), "EngineHelloResponse")
+        stop(engine)
+    finally:
+        engine.stop()

@@ -5,19 +5,28 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
+import 'package:mintmancer/src/services/diagnostics_service.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
+import 'package:mintmancer/src/state/diagnostics_cubit.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/ui/shell/mintmancer_app.dart';
 
 /// A settings file in a new temporary folder, deleted after the test. The
 /// file itself doesn't exist yet, nor does its parent folder.
-File tempSettingsFile() {
+File tempSettingsFile() =>
+    File('${tempFolder().path}/MintMancer/settings.json');
+
+/// A new, empty temporary folder, deleted after the test.
+Directory tempFolder() {
   final dir = Directory.systemTemp.createTempSync('mintmancer_test_');
   addTearDown(() => dir.delete(recursive: true));
-  return File('${dir.path}/MintMancer/settings.json');
+  return dir;
 }
+
+/// The home folder the App sees in tests.
+const testHomeFolder = r'C:\Users\Test';
 
 /// An Engine that starts but never answers, so the App stays in "starting".
 Future<EngineProcess> silentEngine() => Completer<EngineProcess>().future;
@@ -30,7 +39,8 @@ const minimumWindowSize = Size(900, 600);
 
 /// Pumps the whole App in a window of [windowSize], loading its settings from
 /// [settingsFile] (a new temporary one by default), and returns its
-/// [SettingsCubit].
+/// [SettingsCubit]. The Engine's log is read from [logFolder], an empty
+/// temporary folder by default, and the home folder is [testHomeFolder].
 ///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
@@ -38,6 +48,7 @@ Future<SettingsCubit> pumpApp(
   WidgetTester tester,
   EngineStarter start, {
   File? settingsFile,
+  Directory? logFolder,
   bool settle = true,
   Size windowSize = defaultWindowSize,
 }) async {
@@ -46,10 +57,16 @@ Future<SettingsCubit> pumpApp(
   addTearDown(tester.view.reset);
   final service = SettingsService(settingsFile ?? tempSettingsFile());
   final settings = (await tester.runAsync(() => SettingsCubit.load(service)))!;
+  final engine = EngineCubit(EngineService(start));
+  final diagnostics = DiagnosticsService(
+    logFolder: logFolder ?? tempFolder(),
+    homeFolder: testHomeFolder,
+  );
   await tester.pumpWidget(
     MintMancerApp(
-      engineCubit: EngineCubit(EngineService(start)),
+      engineCubit: engine,
       settingsCubit: settings,
+      diagnosticsCubit: DiagnosticsCubit(diagnostics, engine),
     ),
   );
   if (settle) {

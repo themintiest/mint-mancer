@@ -1,0 +1,133 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:math';
+
+import 'package:mintmancer/src/services/engine_service.dart';
+
+/// The App's version: the `version` in pubspec.yaml, without the build number.
+const appVersion = '1.0.0';
+
+/// Builds the diagnostics a user pastes into a problem report: the App
+/// version, the Engine's state, the Devices and the end of the Engine's log.
+///
+/// Diagnostics are in English, whatever the App's language, and never contain
+/// the user's home folder: it is replaced with `~`.
+class DiagnosticsService {
+  DiagnosticsService({required this.logFolder, required String? homeFolder})
+    : _home = _homePattern(homeFolder);
+
+  /// The Engine's log folder: `%LOCALAPPDATA%\MintMancer\logs`.
+  static Directory defaultLogFolder() {
+    final base =
+        Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
+    final separator = Platform.pathSeparator;
+    return Directory('$base${separator}MintMancer${separator}logs');
+  }
+
+  /// The user's home folder, `%USERPROFILE%`.
+  static String? defaultHomeFolder() => Platform.environment['USERPROFILE'];
+
+  /// How many lines of the log the diagnostics end with.
+  static const logLines = 200;
+
+  /// The most of each log file that is read, from its end.
+  static const _maxBytesPerFile = 256 * 1024;
+
+  final Directory logFolder;
+  final RegExp? _home;
+
+  /// The diagnostics text. [engine] describes the Engine's state, and
+  /// [devices] are the Devices it reported, if any.
+  Future<String> report({
+    required String engine,
+    required List<Device> devices,
+  }) async {
+    final log = await _logTail();
+    final text = [
+      'MintMancer diagnostics',
+      'App version: $appVersion',
+      'Windows: ${Platform.operatingSystemVersion}',
+      'Engine: $engine',
+      '',
+      'Devices:',
+      if (devices.isEmpty) '  (none reported)',
+      for (final device in devices) '  ${_device(device)}',
+      '',
+      'Engine log (last $logLines lines):',
+      if (log.isEmpty) '  (no log found)',
+      ...log,
+      '',
+    ].join('\n');
+    return _withoutHome(text);
+  }
+
+  String _withoutHome(String text) =>
+      _home == null ? text : text.replaceAll(_home, '~');
+
+  static String _device(Device device) {
+    final memory = device.memoryBytes;
+    final details = [
+      device.kind.name,
+      ?device.name,
+      if (memory != null)
+        '${(memory / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB',
+      if (device.driverVersion case final driver?) 'driver $driver',
+    ].join(', ');
+    final reason = device.reason;
+    final status = reason == null
+        ? 'usable'
+        : [
+            'unusable: ${reason.code}',
+            for (final MapEntry(:key, :value) in reason.params.entries)
+              '$key=$value',
+          ].join(' ');
+    return '${device.id}: $details; $status';
+  }
+
+  /// The last [logLines] lines of the log, across the current file and the
+  /// one rotated before it.
+  Future<List<String>> _logTail() async {
+    final separator = Platform.pathSeparator;
+    final lines = <String>[];
+    for (final name in ['engine.log.1', 'engine.log']) {
+      lines.addAll(await _tailOf(File('${logFolder.path}$separator$name')));
+    }
+    return lines.sublist(max(0, lines.length - logLines));
+  }
+
+  static Future<List<String>> _tailOf(File file) async {
+    try {
+      final handle = await file.open();
+      try {
+        final length = await handle.length();
+        final start = max(0, length - _maxBytesPerFile);
+        await handle.setPosition(start);
+        final bytes = await handle.read(length - start);
+        final lines = const LineSplitter().convert(
+          utf8.decode(bytes, allowMalformed: true),
+        );
+        // A read that starts mid-file starts mid-line: drop that part line.
+        return start > 0 && lines.isNotEmpty ? lines.sublist(1) : lines;
+      } finally {
+        await handle.close();
+      }
+    } on FileSystemException {
+      return const [];
+    }
+  }
+
+  /// Matches [home] in any case, with either slash, but not as the start of a
+  /// longer name: `C:\Users\ann` doesn't match in `C:\Users\anna`.
+  static RegExp? _homePattern(String? home) {
+    final parts = (home ?? '')
+        .split(RegExp(r'[\\/]+'))
+        .where((part) => part.isNotEmpty)
+        .toList();
+    // A home folder at a drive root would match too much.
+    if (parts.length < 2) return null;
+    return RegExp(
+      '${parts.map(RegExp.escape).join(r'[\\/]+')}(?![\\w.-])',
+      caseSensitive: false,
+    );
+  }
+}

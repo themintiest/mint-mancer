@@ -18,6 +18,7 @@ FAKES_MAY_IMPORT = {"architectures", "jobs"}
 # Each Engine module (a top-level subpackage or module of mintmancer_engine) and the
 # Engine modules it may import. Imports point downward only:
 #   rpc -> jobs -> pipeline -> architectures, with imaging and devices beside them.
+# logs (the log file and stderr capture) is used only by the entry point.
 # pipeline and architectures belong to the Image Upscaling Task.
 # A module missing from this map fails the check: add it here and to
 # .claude/rules/architecture.md in the same change.
@@ -28,6 +29,7 @@ ALLOWED_IMPORTS: dict[str, set[str]] = {
     "architectures": {"devices"},
     "imaging": set(),
     "devices": set(),
+    "logs": set(),
 }
 
 # Only these Engine modules may import torch.

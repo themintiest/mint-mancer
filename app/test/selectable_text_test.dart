@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 
 import 'support/app.dart';
+import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
 
 final _windows = TargetPlatformVariant.only(TargetPlatform.windows);
@@ -18,7 +19,7 @@ void main() {
   testWidgets('a Device name and its reason can be dragged across and copied', (
     tester,
   ) async {
-    final clipboard = _mockClipboard(tester);
+    final clipboard = mockClipboard(tester);
     final engine = FakeEngine(
       hello: helloResult(
         devices: [
@@ -46,7 +47,7 @@ void main() {
   }, variant: _windows);
 
   testWidgets('the Engine failure message can be copied', (tester) async {
-    final clipboard = _mockClipboard(tester);
+    final clipboard = mockClipboard(tester);
     await pumpApp(tester, FakeEngine().start);
 
     const message =
@@ -59,7 +60,7 @@ void main() {
   }, variant: _windows);
 
   testWidgets('the reinstall screen can be copied', (tester) async {
-    final clipboard = _mockClipboard(tester);
+    final clipboard = mockClipboard(tester);
     final engine = FakeEngine(
       hello: helloResult(protocolVersion: 0),
       validateResponses: false,
@@ -76,7 +77,7 @@ void main() {
   }, variant: _windows);
 
   testWidgets('a dialog body can be copied', (tester) async {
-    final clipboard = _mockClipboard(tester);
+    final clipboard = mockClipboard(tester);
     await pumpApp(tester, FakeEngine(hello: helloResult()).start);
     await _openLicense(tester);
 
@@ -159,7 +160,7 @@ void main() {
   testWidgets('dragging on the rail and on controls selects nothing', (
     tester,
   ) async {
-    final clipboard = _mockClipboard(tester);
+    final clipboard = mockClipboard(tester);
     final openCalls = answerOpenDialog(tester, null);
     await pumpApp(tester, FakeEngine(hello: helloResult()).start);
 
@@ -210,31 +211,6 @@ Future<void> _openLicense(WidgetTester tester) async {
     await tester.pump();
   }
   await tester.pumpAndSettle();
-}
-
-class _Clipboard {
-  String? text;
-}
-
-/// Stands in for the Windows clipboard.
-_Clipboard _mockClipboard(WidgetTester tester) {
-  final clipboard = _Clipboard();
-  final messenger = tester.binding.defaultBinaryMessenger;
-  messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-    switch (call.method) {
-      case 'Clipboard.setData':
-        clipboard.text = (call.arguments as Map)['text'] as String?;
-      case 'Clipboard.getData':
-        return {'text': clipboard.text};
-      case 'Clipboard.hasStrings':
-        return {'value': clipboard.text != null};
-    }
-    return null;
-  });
-  addTearDown(
-    () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
-  );
-  return clipboard;
 }
 
 /// The window position of the caret before character [offset] of the text

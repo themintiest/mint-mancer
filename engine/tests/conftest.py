@@ -24,14 +24,21 @@ def assert_valid(message: object, definition: str) -> None:
 
 
 class EngineProcess:
-    """The real Engine, spoken to over stdio, one line per message."""
+    """The real Engine, spoken to over stdio, one line per message.
 
-    def __init__(self, env: dict[str, str] | None = None) -> None:
+    Its %LOCALAPPDATA% is `local_app_data`, so its log is written there.
+    """
+
+    def __init__(self, local_app_data: Path, env: dict[str, str] | None = None) -> None:
+        env = dict(os.environ if env is None else env)
+        env["LOCALAPPDATA"] = str(local_app_data)
+        self.log_folder = local_app_data / "MintMancer" / "logs"
         self.process = subprocess.Popen(
             [sys.executable, "-m", "mintmancer_engine"],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
-            # stderr is the log. Nothing reads it, so a pipe could fill up and block the Engine.
+            # The log file has everything stderr gets. Nothing reads stderr here, so a
+            # pipe could fill up and block the Engine.
             stderr=subprocess.DEVNULL,
             env=env,
         )
@@ -64,29 +71,42 @@ class EngineProcess:
             self.process.kill()
             self.process.wait()
 
+    def log(self) -> str:
+        """The current log file's text."""
+        return (self.log_folder / "engine.log").read_text(encoding="utf-8")
+
 
 @pytest.fixture
-def engine() -> Iterator[EngineProcess]:
-    process = EngineProcess()
+def local_app_data(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """The Engine's %LOCALAPPDATA%, apart from `tmp_path`, which holds a Job's files."""
+    return tmp_path_factory.mktemp("local_app_data")
+
+
+@pytest.fixture
+def engine(local_app_data: Path) -> Iterator[EngineProcess]:
+    process = EngineProcess(local_app_data)
     yield process
     process.stop()
 
 
 @pytest.fixture
-def start_engine_with_fake() -> Iterator[Callable[..., EngineProcess]]:
+def start_engine_with_fake(local_app_data: Path) -> Iterator[Callable[..., EngineProcess]]:
     """Start the real Engine with the fake upscaler (tests/fakes) injected.
 
     Keyword arguments configure the fake, for example `oom_above=64` sets
-    MINTMANCER_FAKE_OOM_ABOVE.
+    MINTMANCER_FAKE_OOM_ABOVE. `env` sets other environment variables.
     """
     started: list[EngineProcess] = []
 
-    def start(**fake_settings: object) -> EngineProcess:
-        env = {k: v for k, v in os.environ.items() if not k.startswith("MINTMANCER_FAKE_")}
-        env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(FAKES), env.get("PYTHONPATH")]))
+    def start(*, env: dict[str, str] | None = None, **fake_settings: object) -> EngineProcess:
+        full_env = {k: v for k, v in os.environ.items() if not k.startswith("MINTMANCER_FAKE_")}
+        full_env["PYTHONPATH"] = os.pathsep.join(
+            filter(None, [str(FAKES), full_env.get("PYTHONPATH")])
+        )
         for name, value in fake_settings.items():
-            env[f"MINTMANCER_FAKE_{name.upper()}"] = str(value)
-        process = EngineProcess(env)
+            full_env[f"MINTMANCER_FAKE_{name.upper()}"] = str(value)
+        full_env.update(env or {})
+        process = EngineProcess(local_app_data, full_env)
         started.append(process)
         return process
 

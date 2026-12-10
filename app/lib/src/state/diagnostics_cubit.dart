@@ -1,0 +1,40 @@
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:mintmancer/src/services/diagnostics_service.dart';
+import 'package:mintmancer/src/state/engine_cubit.dart';
+
+export 'package:mintmancer/src/services/diagnostics_service.dart'
+    show appVersion;
+
+/// Whether diagnostics are being copied.
+enum DiagnosticsStatus { idle, copying }
+
+/// Copies diagnostics for a problem report to the clipboard: the App version,
+/// the Engine's state and Devices, and the end of the Engine's log.
+class DiagnosticsCubit extends Cubit<DiagnosticsStatus> {
+  DiagnosticsCubit(this._service, this._engine) : super(DiagnosticsStatus.idle);
+
+  final DiagnosticsService _service;
+  final EngineCubit _engine;
+
+  /// Puts the diagnostics on the clipboard.
+  Future<void> copy() async {
+    emit(DiagnosticsStatus.copying);
+    try {
+      final engine = _engine.state;
+      final text = await _service.report(
+        engine: switch (engine) {
+          EngineStarting() => 'starting',
+          EngineReady() => 'ready',
+          EngineIncompatible(:final found, :final expected) =>
+            'incompatible (protocol $found, App expects $expected)',
+          EngineFailed() => 'failed to start',
+        },
+        devices: engine is EngineReady ? engine.devices : const [],
+      );
+      await Clipboard.setData(ClipboardData(text: text));
+    } finally {
+      if (!isClosed) emit(DiagnosticsStatus.idle);
+    }
+  }
+}

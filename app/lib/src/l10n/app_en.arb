@@ -229,5 +229,17 @@
   "licenseDialogTitle": "GNU General Public License v3.0",
   "@licenseDialogTitle": {
     "description": "Title of the dialog with the full license text, which is always in English."
+  },
+  "copyDiagnostics": "Copy diagnostics",
+  "@copyDiagnostics": {
+    "description": "Copies technical details for a problem report (the App version, the Devices and the end of the log) to the clipboard."
+  },
+  "diagnosticsCopied": "Diagnostics copied to the clipboard.",
+  "@diagnosticsCopied": {
+    "description": "Toast shown after Copy diagnostics."
+  },
+  "aboutHelp": "Reporting a problem? Copy diagnostics and paste them into your report.",
+  "@aboutHelp": {
+    "description": "Help card on the About page, above the Copy diagnostics button."
   }
 }
