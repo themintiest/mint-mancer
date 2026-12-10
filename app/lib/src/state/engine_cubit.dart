@@ -42,7 +42,10 @@ class EngineIncompatible extends EngineState {
 
 /// The Engine couldn't be started, or stopped during the handshake.
 class EngineFailed extends EngineState {
-  const EngineFailed();
+  const EngineFailed([this.startFailure]);
+
+  /// Why, for diagnostics; null when nothing more is known.
+  final EngineStartFailure? startFailure;
 }
 
 /// Starts the Engine and holds what its handshake reported. Closing the Cubit
@@ -61,6 +64,9 @@ class EngineCubit extends Cubit<EngineState> {
       if (!isClosed) {
         emit(EngineIncompatible(found: e.found, expected: e.expected));
       }
+    } on EngineStartFailure catch (e) {
+      await _service.stop();
+      if (!isClosed) emit(EngineFailed(e));
     } on Exception {
       await _service.stop();
       if (!isClosed) emit(const EngineFailed());

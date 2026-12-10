@@ -4,6 +4,9 @@ import 'package:mintmancer/src/engine_client/engine_connection.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 
+export 'package:mintmancer/src/engine_client/engine_process.dart'
+    show EngineStartFailure;
+
 /// The protocol version this App speaks. Must equal `x-protocol-version` in
 /// protocol/protocol.schema.json.
 const protocolVersion = 1;
@@ -50,11 +53,17 @@ class EngineService {
   /// Starts the Engine and runs `engine.hello`.
   ///
   /// Throws [ProtocolMismatchException] if the Engine speaks another protocol
-  /// version, and [EngineConnectionException] if it stops or misbehaves.
+  /// version, and [EngineStartFailure] if it can't be started, or stops or
+  /// misbehaves before answering.
   Future<EngineInfo> connect() async {
     final connection = await EngineConnection.start(_start);
     _connection = connection;
-    final result = await connection.call('engine.hello');
+    final Map<String, Object?> result;
+    try {
+      result = await connection.call('engine.hello');
+    } on Exception catch (e) {
+      throw await connection.startFailure('$e');
+    }
     final found = result['protocol_version'];
     if (found is! int || found != protocolVersion) {
       await stop();

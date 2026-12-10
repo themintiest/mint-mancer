@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 
@@ -36,6 +37,15 @@ class EngineConnection {
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen(_onLine, onDone: _onDone, onError: (Object _) => _onDone());
+    // Keeps the start of stderr for [startFailure] and drains the rest, so
+    // that the Engine never blocks on a full pipe. The Engine's log holds
+    // everything it writes there.
+    _stderrSubscription = _process.stderr.listen(
+      _onStderr,
+      onDone: _stderrDone.complete,
+      onError: (Object _) {},
+      cancelOnError: false,
+    );
   }
 
   /// Starts an Engine with [start] and connects to it.
@@ -44,6 +54,10 @@ class EngineConnection {
 
   final EngineProcess _process;
   late final StreamSubscription<String> _subscription;
+  late final StreamSubscription<List<int>> _stderrSubscription;
+  final _stderr = BytesBuilder(copy: false);
+  final _stderrDone = Completer<void>();
+  var _stdoutEnded = false;
   final _pending = <int, Completer<Map<String, Object?>>>{};
   final _notifications = StreamController<Map<String, Object?>>.broadcast();
   var _nextId = 1;
@@ -74,12 +88,42 @@ class EngineConnection {
     return completer.future;
   }
 
+  /// Why the Engine failed before its handshake completed, where [error] is
+  /// what went wrong. When the Engine has stopped, the record holds its exit
+  /// code instead of [error]; either way it holds the start of its stderr.
+  Future<EngineStartFailure> startFailure(String error) async {
+    int? exitCode;
+    if (_stdoutEnded) {
+      exitCode = await _process.exitCode
+          .then<int?>((code) => code)
+          .timeout(_exitWait, onTimeout: () => null);
+      await _stderrDone.future.timeout(_exitWait, onTimeout: () {});
+    }
+    final bytes = _stderr.toBytes();
+    return EngineStartFailure(
+      launch: _process.launch,
+      error: exitCode == null ? error : null,
+      exitCode: exitCode,
+      stderr: utf8.decode(
+        bytes.length > stderrCaptureBytes
+            ? bytes.sublist(0, stderrCaptureBytes)
+            : bytes,
+        allowMalformed: true,
+      ),
+    );
+  }
+
+  /// How long [startFailure] waits for a stopping Engine's exit code and the
+  /// rest of its stderr.
+  static const _exitWait = Duration(seconds: 5);
+
   /// Ends the Engine process.
   Future<void> close() async {
     if (_closed) return;
     _closed = true;
     // Not awaited, so stopping the Engine never waits on its stdout.
     unawaited(_subscription.cancel());
+    unawaited(_stderrSubscription.cancel());
     _process.kill();
     _failPending('the Engine was stopped');
     unawaited(_notifications.close());
@@ -123,7 +167,12 @@ class EngineConnection {
     }
   }
 
+  void _onStderr(List<int> bytes) {
+    if (_stderr.length < stderrCaptureBytes) _stderr.add(bytes);
+  }
+
   void _onDone() {
+    _stdoutEnded = true;
     _closed = true;
     _failPending('the Engine stopped');
     unawaited(_notifications.close());

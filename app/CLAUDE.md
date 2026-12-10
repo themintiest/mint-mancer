@@ -15,7 +15,17 @@ flutter test
 
 ## Running
 
-The App starts the Engine with the Python named by `MINTMANCER_ENGINE_PYTHON`, or with `engine/python/python.exe` next to the App's executable when it is unset. For development, run `uv sync` in `engine/` and point the variable at `engine/.venv/Scripts/python.exe`. The shared run configuration `.run/MintMancer.run.xml` does that.
+In a debug build the App starts the Engine with the Python named by `MINTMANCER_ENGINE_PYTHON`, or with `engine/python/python.exe` next to the App's executable when it is unset. A release build always uses `engine/python/python.exe` and ignores the variable.
+
+For development, run `uv sync` in `engine/`, then set the variable once for your user and restart your IDE or terminal so that it sees it:
+
+```bat
+setx MINTMANCER_ENGINE_PYTHON "<repo>\engine\.venv\Scripts\python.exe"
+```
+
+The shared run configuration `.run/MintMancer.run.xml` sets no environment variables: IntelliJ's Flutter run configurations pass `$PROJECT_DIR$` through unexpanded.
+
+When the Engine fails to start, **Copy diagnostics** says which Python the App tried and where that path came from, the start error or exit code, and the start of the Engine's stderr.
 
 ## Layout
 

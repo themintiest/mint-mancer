@@ -10,7 +10,8 @@ export 'package:mintmancer/src/services/diagnostics_service.dart'
 enum DiagnosticsStatus { idle, copying }
 
 /// Copies diagnostics for a problem report to the clipboard: the App version,
-/// the Engine's state and Devices, and the end of the Engine's log.
+/// the Engine's state and Devices, why it failed to start, and the end of the
+/// Engine's log.
 class DiagnosticsCubit extends Cubit<DiagnosticsStatus> {
   DiagnosticsCubit(this._service, this._engine) : super(DiagnosticsStatus.idle);
 
@@ -31,6 +32,7 @@ class DiagnosticsCubit extends Cubit<DiagnosticsStatus> {
           EngineFailed() => 'failed to start',
         },
         devices: engine is EngineReady ? engine.devices : const [],
+        startFailure: engine is EngineFailed ? engine.startFailure : null,
       );
       await Clipboard.setData(ClipboardData(text: text));
     } finally {

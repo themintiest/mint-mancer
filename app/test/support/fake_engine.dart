@@ -66,9 +66,16 @@ Map<String, Object?> helloResult({
   ],
 };
 
+/// The Python a [FakeEngine] says it was started with.
+const fakeEngineLaunch = EngineLaunch(
+  r'C:\Users\Test\mintmancer\engine\.venv\Scripts\python.exe',
+  EnginePythonSource.variable,
+);
+
 /// Stands in for the Engine process. It validates every message against the
-/// protocol schema, answers `engine.hello` with [hello] (with a null [hello]
-/// it exits without answering), and holds each `job.run` until the test ends
+/// protocol schema, writes [stderrText] to stderr as it starts, answers
+/// `engine.hello` with [hello] (with a null [hello] it exits with
+/// [exitCodeWithoutHello] without answering), and holds each `job.run` until the test ends
 /// the Job with [succeed], [fail] or [crash], reporting [progress] meanwhile.
 /// It answers `job.cancel` at once and then fails the Job with `cancelled`,
 /// as the real Engine does, unless [cancelStopsJob] is false.
@@ -78,9 +85,12 @@ Map<String, Object?> helloResult({
 class FakeEngine implements EngineProcess {
   FakeEngine({
     this.hello,
+    this.stderrText = '',
+    this.exitCodeWithoutHello = 1,
     this.validateResponses = true,
     this.cancelStopsJob = true,
   }) {
+    if (stderrText.isNotEmpty) _stderr.add(utf8.encode(stderrText));
     _stdin.stream
         .transform(utf8.decoder)
         .transform(const LineSplitter())
@@ -88,10 +98,13 @@ class FakeEngine implements EngineProcess {
   }
 
   final Map<String, Object?>? hello;
+  final String stderrText;
+  final int exitCodeWithoutHello;
   final bool validateResponses;
   final bool cancelStopsJob;
   final _stdin = StreamController<List<int>>();
   final _stdout = StreamController<List<int>>();
+  final _stderr = StreamController<List<int>>();
   final _exit = Completer<int>();
 
   /// Whether the App ended the process.
@@ -121,10 +134,16 @@ class FakeEngine implements EngineProcess {
   Future<EngineProcess> start() async => this;
 
   @override
+  EngineLaunch get launch => fakeEngineLaunch;
+
+  @override
   StreamSink<List<int>> get stdin => _stdin.sink;
 
   @override
   Stream<List<int>> get stdout => _stdout.stream;
+
+  @override
+  Stream<List<int>> get stderr => _stderr.stream;
 
   @override
   Future<int> get exitCode => _exit.future;
@@ -199,7 +218,7 @@ class FakeEngine implements EngineProcess {
         expectValid(request, 'EngineHelloRequest');
         final result = hello;
         if (result == null) {
-          _end(1);
+          _end(exitCodeWithoutHello);
           return;
         }
         _send({
@@ -241,6 +260,7 @@ class FakeEngine implements EngineProcess {
     if (_exit.isCompleted) return;
     _exit.complete(code);
     unawaited(_stdout.close());
+    unawaited(_stderr.close());
     unawaited(_stdin.close());
   }
 }
