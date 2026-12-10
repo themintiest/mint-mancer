@@ -8,6 +8,7 @@ A broken Package is reported with its problem; it never stops discovery.
 
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import Enum, auto
 from pathlib import Path
@@ -120,13 +121,35 @@ def _read_manifest(folder: Path) -> Manifest:
 def _problem(manifest: Manifest, folder: Path, engine: VersionKey) -> PackageProblem | None:
     if not _compatible(manifest.compatible_engine, engine):
         return PackageProblem.INCOMPATIBLE_VERSION
-    missing = [path for path in manifest.files if not (folder / path).is_file()]
-    if manifest.runtime is not None:
-        missing += [p for p in manifest.runtime.import_paths if not (folder / p).is_dir()]
+    files = list(manifest.files)
+    folders = [] if manifest.runtime is None else list(manifest.runtime.import_paths)
+    escaping = [path for path in files + folders if _leaves(folder, path)]
+    if escaping:
+        logger.warning("Package %s: paths lead out of it: %s", manifest.id, ", ".join(escaping))
+        return PackageProblem.INVALID_MANIFEST
+    missing = [p for p in files if not _present(folder / p, Path.is_file)]
+    missing += [p for p in folders if not _present(folder / p, Path.is_dir)]
     if missing:
         logger.warning("Package %s: missing %s", manifest.id, ", ".join(sorted(missing)))
         return PackageProblem.MISSING_FILES
     return None
+
+
+def _leaves(folder: Path, path: str) -> bool:
+    """Whether `path` ends up outside `folder` once links and junctions are followed."""
+    try:
+        return not (folder / path).resolve().is_relative_to(folder.resolve())
+    except OSError:
+        return False  # Not there, or can't be read: reported as missing.
+
+
+def _present(path: Path, check: Callable[[Path], bool]) -> bool:
+    """`check(path)`, with a path that can't be read counting as absent."""
+    try:
+        return check(path)
+    except OSError:
+        logger.warning("Can't check %s", path.name, exc_info=True)
+        return False
 
 
 def _compatible(versions: EngineVersions, engine: VersionKey) -> bool:

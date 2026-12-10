@@ -99,13 +99,16 @@ class Manifest:
 
 
 def parse_version(text: str) -> VersionKey:
-    """The key that orders versions part by part as numbers: `1.10` sorts after `1.9`.
+    """The key that orders versions part by part as numbers: `1.10` sorts after `1.9`, and
+    trailing zero parts don't count (`0.1` equals `0.1.0`).
 
     Raises ValueError for anything but dot-separated digits.
     """
     if not _VERSION.fullmatch(text):
         raise ValueError(f"not a version: {text!r}")
-    parts = (part.lstrip("0") for part in text.split("."))
+    parts = [part.lstrip("0") for part in text.split(".")]
+    while parts and not parts[-1]:
+        parts.pop()
     return tuple((len(part), part) for part in parts)
 
 

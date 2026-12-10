@@ -4,8 +4,12 @@ Each test installs Packages into a temporary packages folder, starts the Engine 
 `--packages-dir`, and checks what `engine.hello` reports and how `job.run` answers.
 """
 
+import _winapi
 import json
-from collections.abc import Callable
+import os
+import shutil
+import subprocess
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +26,8 @@ from package_folders import (
     write_package,
 )
 from PIL import Image
+
+from mintmancer_engine import __version__
 
 type StartEngine = Callable[..., EngineProcess]
 
@@ -490,3 +496,85 @@ def test_with_no_sound_version_the_newest_readable_one_explains_its_models(
 
     models_reported = [m for m in result["models"] if m["id"] == "fake_up"]
     assert [m["reason"]["code"] for m in models_reported] == ["incompatible_version"]
+
+
+# --- Versions with trailing zeros ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("compatible_engine", "status"),
+    [
+        ({"min": __version__ + ".0"}, "ok"),
+        ({"min": "0.0.1", "below": __version__ + ".0"}, "broken"),
+    ],
+)
+def test_trailing_zero_parts_don_t_change_a_version(
+    start_engine_with_fake: StartEngine,
+    packages_dir: Path,
+    compatible_engine: dict[str, str],
+    status: str,
+):
+    models = [fake_model("fake_up", 4)]
+    manifest = model_manifest("up-models", models=models, compatible_engine=compatible_engine)
+    write_package(packages_dir, *manifest)
+
+    package = by_id(hello(start_engine_with_fake())["packages"])["up-models"]
+
+    assert package["status"] == status
+
+
+# --- File system surprises ---------------------------------------------------------------
+
+ICACLS = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "icacls.exe")
+EVERYONE = "*S-1-1-0"
+
+
+@pytest.fixture
+def deny_access() -> Iterator[Callable[[Path, str], None]]:
+    """Deny everyone some access to a path, as a damaged install might; undone afterwards."""
+    denied: list[Path] = []
+
+    def deny(path: Path, rights: str) -> None:
+        subprocess.run(
+            [ICACLS, str(path), "/deny", f"{EVERYONE}:({rights})"], check=True, capture_output=True
+        )
+        denied.append(path)
+
+    yield deny
+    for path in reversed(denied):
+        subprocess.run([ICACLS, str(path), "/reset", "/T"], check=False, capture_output=True)
+
+
+def test_a_file_that_can_t_be_checked_is_reported_missing(
+    start_engine_with_fake: StartEngine,
+    packages_dir: Path,
+    deny_access: Callable[[Path, str], None],
+):
+    models = [fake_model("fake_up", 4)]
+    folder = write_package(packages_dir, *model_manifest("up-models", models=models))
+    # Neither the file's attributes nor its folder's listing can be read.
+    deny_access(folder / "weights", "RD,RA")
+    deny_access(folder / "weights" / "fake_up.bin", "RA")
+    engine = start_engine_with_fake()
+
+    result = hello(engine)
+
+    package = by_id(result["packages"])["up-models"]
+    assert package["reason"] == {"code": "missing_files", "params": {}}
+    assert by_id(result["models"])["fake_x2"]["status"] == "usable"
+
+
+def test_a_link_out_of_the_package_folder_is_an_invalid_manifest(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    models = [fake_model("fake_up", 4)]
+    folder = write_package(packages_dir, *model_manifest("up-models", models=models))
+    outside = tmp_path / "Documents"
+    shutil.move(folder / "weights", outside)
+    _winapi.CreateJunction(str(outside), str(folder / "weights"))
+
+    result = hello(start_engine_with_fake())
+
+    package = by_id(result["packages"])["up-models"]
+    assert package["reason"] == {"code": "invalid_manifest", "params": {}}
+    assert by_id(result["models"])["fake_up"]["status"] == "unusable"
