@@ -479,7 +479,7 @@
           "additionalProperties": false
         },
         {
-          "description": "The Model named isn't installed, or isn't usable (see `models` in `engine.hello`). The Job didn't start.",
+          "description": "The Model named isn't installed or isn't usable (see `models` in `engine.hello`), or its weights file doesn't match the checksum in its Model package's manifest, which the Engine checks before loading the Model. No output was written.",
           "type": "object",
           "properties": {
             "code": { "const": "model_unavailable" },

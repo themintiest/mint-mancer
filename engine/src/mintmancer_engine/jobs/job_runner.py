@@ -14,7 +14,7 @@ from mintmancer_engine.architectures import OutOfMemory
 from mintmancer_engine.imaging import UnreadableImage
 from mintmancer_engine.jobs.availability import Availability
 from mintmancer_engine.jobs.job_request import ModelUnavailable, PreparedJob, prepare_job
-from mintmancer_engine.pipeline import Cancelled
+from mintmancer_engine.pipeline import Cancelled, WeightsMismatch
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +24,8 @@ type ReportProgress = Callable[[str, int, int], None]
 ERROR_CODES: dict[type[Exception], str] = {
     Cancelled: "cancelled",
     ModelUnavailable: "model_unavailable",
+    # A Model whose weights don't match their checksum can't be used.
+    WeightsMismatch: "model_unavailable",
     OutOfMemory: "out_of_memory",
     UnreadableImage: "unsupported_input",
 }

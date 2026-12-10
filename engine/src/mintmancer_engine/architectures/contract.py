@@ -16,8 +16,9 @@ type Image = NDArray[np.float32]
 class Model:
     """What the Engine knows about one Model: enough to find and run its implementation.
 
-    It comes from the Model's Model package. `weights_sha256` is from the Package's manifest;
-    an implementation checks it before loading `weights`.
+    It comes from the Model's Model package. `weights_sha256` is from the Package's manifest.
+    The pipeline checks `weights` against it before an implementation loads them, so an
+    implementation doesn't check it again.
     """
 
     id: str
