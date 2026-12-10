@@ -17,11 +17,13 @@ flutter test
 
 In a debug build the App starts the Engine with the Python named by `MINTMANCER_ENGINE_PYTHON`, or with `engine/python/python.exe` next to the App's executable when it is unset. A release build always uses `engine/python/python.exe` and ignores the variable.
 
-For development, run `uv sync` in `engine/`, then set the variable once for your user and restart your IDE or terminal so that it sees it:
+For development, run `uv sync --group torch-cuda` in `engine/`, so that the Engine has PyTorch, then set the variable once for your user and restart your IDE or terminal so that it sees it:
 
 ```bat
 setx MINTMANCER_ENGINE_PYTHON "<repo>\engine\.venv\Scripts\python.exe"
 ```
+
+A plain `uv sync` gives an Engine without PyTorch, and the App then reports that no upscaling Model is usable. For the development Model package, see "Runtimes and Models in development" in `engine/CLAUDE.md`.
 
 The shared run configuration `.run/MintMancer.run.xml` sets no environment variables: IntelliJ's Flutter run configurations pass `$PROJECT_DIR$` through unexpanded.
 

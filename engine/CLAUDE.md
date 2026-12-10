@@ -4,15 +4,17 @@ Python 3.13 package `mintmancer_engine`, managed with `uv`. Run it as `python -m
 
 ## Checks
 
-Run all of these before pushing (CI runs the same):
+Run all of these before pushing:
 
 ```sh
-uv sync --locked
+uv sync --locked --inexact     # fails if uv.lock is out of date; keeps extra packages such as PyTorch
 uv run ruff format --check .   # check; `uv run ruff format .` to fix
 uv run ruff check .            # lint, including the network, pickle, print and shell bans
 uv run pyright                 # type check of src/, standard mode
 uv run pytest                  # skips @pytest.mark.gpu; `uv run pytest -m gpu` on a GPU machine
 ```
+
+CI runs the same checks, except that it syncs exactly (`uv sync --locked`, without `--inexact`) into a fresh environment, so a dependency installed only on your machine still fails there.
 
 Add dependencies with `uv add <pkg>` (or `uv add --dev <pkg>`) so that `uv.lock` stays in sync.
 
@@ -27,7 +29,7 @@ The core Engine runs with no Runtime and no Model installed. It finds Models in 
    uv run --group torch-cuda python -m mintmancer_engine --packages-dir .dev-packages
    ```
 
-   A plain `uv sync` removes it again; so does `uv sync --locked` in the checks above.
+   Any `uv sync` without `--inexact`, a plain `uv sync` included, removes it again; `uv sync --group torch-cuda` brings it back. The checks above keep it: neither `uv sync --inexact` nor `uv run` removes packages.
 
 2. **Model packages**: `scripts/build_dev_model_package.py` builds the `RealESRGAN_x4plus` Model package, in the production format, into `engine/.dev-packages/` (gitignored). It downloads the weights and the license, and checks each against its pinned SHA-256:
 
