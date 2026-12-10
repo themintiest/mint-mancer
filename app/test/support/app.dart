@@ -15,6 +15,8 @@ import 'package:mintmancer/src/state/job_queue_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/ui/shell/mintmancer_app.dart';
 
+import 'fake_engine.dart';
+
 /// A settings file in a new temporary folder, deleted after the test. The
 /// file itself doesn't exist yet, nor does its parent folder.
 File tempSettingsFile() =>
@@ -52,7 +54,7 @@ const minimumWindowSize = Size(900, 600);
 /// Pumps the whole App in a window of [windowSize], loading its settings from
 /// [settingsFile] (a new temporary one by default), and returns its
 /// [SettingsCubit]. The Engine's log is read from [logFolder], an empty
-/// temporary folder by default, and the home folder is [testHomeFolder]. Job
+/// temporary folder by default, and the home folder is [homeFolder]. Job
 /// outputs go to [workingFolder], a new temporary folder by default.
 ///
 /// Pass `settle: false` when the screen animates without end, such as a
@@ -63,6 +65,7 @@ Future<SettingsCubit> pumpApp(
   File? settingsFile,
   Directory? logFolder,
   Directory? workingFolder,
+  String homeFolder = testHomeFolder,
   bool settle = true,
   Size windowSize = defaultWindowSize,
 }) async {
@@ -74,7 +77,7 @@ Future<SettingsCubit> pumpApp(
   final engine = EngineCubit(EngineService(start));
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),
-    homeFolder: testHomeFolder,
+    homeFolder: homeFolder,
   );
   await tester.pumpWidget(
     MintMancerApp(
@@ -93,6 +96,24 @@ Future<SettingsCubit> pumpApp(
     await tester.pump();
   }
   return settings;
+}
+
+/// Pumps until the App's Engine starter has started [engine] through
+/// [FakeEngine.spawn], then lets the handshake finish. The starter reads the
+/// packages folder first, which is real I/O, outside the test's fake clock.
+Future<void> pumpUntilSpawned(WidgetTester tester, FakeEngine engine) async {
+  for (var i = 0; i < 200 && engine.arguments == null; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump(const Duration(milliseconds: 10));
+  }
+  expect(
+    engine.arguments,
+    isNotNull,
+    reason: 'the App never started the Engine',
+  );
+  await tester.pumpAndSettle();
 }
 
 /// Changes the language as the Settings screen does, waits for the settings

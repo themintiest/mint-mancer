@@ -19,6 +19,10 @@ sealed class EngineState {
   /// Whether the Engine can take a Job: it is ready, with a usable Model and
   /// a usable Device.
   bool get canRunJobs => false;
+
+  /// What the App started the Engine with, for diagnostics; null while it
+  /// starts, or when that isn't known.
+  EngineLaunch? get launch => null;
 }
 
 /// The Engine is starting, or the handshake hasn't finished.
@@ -33,7 +37,11 @@ class EngineReady extends EngineState {
     this.models = const [],
     this.runtimes = const [],
     this.packages = const [],
+    this.launch,
   });
+
+  @override
+  final EngineLaunch? launch;
 
   final List<Device> devices;
 
@@ -51,10 +59,17 @@ class EngineReady extends EngineState {
 
 /// The Engine speaks another protocol version: the installation is broken.
 class EngineIncompatible extends EngineState {
-  const EngineIncompatible({required this.found, required this.expected});
+  const EngineIncompatible({
+    required this.found,
+    required this.expected,
+    this.launch,
+  });
 
   final int found;
   final int expected;
+
+  @override
+  final EngineLaunch? launch;
 }
 
 /// The Engine couldn't be started, or stopped during the handshake.
@@ -63,6 +78,9 @@ class EngineFailed extends EngineState {
 
   /// Why, for diagnostics; null when nothing more is known.
   final EngineStartFailure? startFailure;
+
+  @override
+  EngineLaunch? get launch => startFailure?.launch;
 }
 
 /// Starts the Engine and holds what its handshake reported. Closing the Cubit
@@ -83,12 +101,19 @@ class EngineCubit extends Cubit<EngineState> {
             models: info.models,
             runtimes: info.runtimes,
             packages: info.packages,
+            launch: _service.launch,
           ),
         );
       }
     } on ProtocolMismatchException catch (e) {
       if (!isClosed) {
-        emit(EngineIncompatible(found: e.found, expected: e.expected));
+        emit(
+          EngineIncompatible(
+            found: e.found,
+            expected: e.expected,
+            launch: _service.launch,
+          ),
+        );
       }
     } on EngineStartFailure catch (e) {
       await _service.stop();

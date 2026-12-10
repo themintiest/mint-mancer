@@ -9,8 +9,9 @@ import 'package:mintmancer/src/services/protocol_types.dart';
 const appVersion = '1.0.0';
 
 /// Builds the diagnostics a user pastes into a problem report: the App
-/// version, the Engine's state, the Devices, Runtimes, Models and installed
-/// Packages, why the Engine failed to start and the end of the Engine's log.
+/// version, the Engine's state, what the App started it with, the Devices,
+/// Runtimes, Models and installed Packages, why the Engine failed to start
+/// and the end of the Engine's log.
 ///
 /// Diagnostics are in English, whatever the App's language, and never contain
 /// the user's home folder: it is replaced with `~`.
@@ -38,15 +39,17 @@ class DiagnosticsService {
   final Directory logFolder;
   final RegExp? _home;
 
-  /// The diagnostics text. [engine] describes the Engine's state,
-  /// [devices], [runtimes], [models] and [packages] are what it reported, if
-  /// anything, and [startFailure] is why it failed to start, if it did.
+  /// The diagnostics text. [engine] describes the Engine's state, [launch]
+  /// is what the App started it with, if it did, [devices], [runtimes],
+  /// [models] and [packages] are what it reported, if anything, and
+  /// [startFailure] is why it failed to start, if it did.
   Future<String> report({
     required String engine,
     required List<Device> devices,
     List<Runtime> runtimes = const [],
     List<Model> models = const [],
     List<InstalledPackage> packages = const [],
+    EngineLaunch? launch,
     EngineStartFailure? startFailure,
   }) async {
     final log = await _logTail();
@@ -55,6 +58,7 @@ class DiagnosticsService {
       'App version: $appVersion',
       'Windows: ${Platform.operatingSystemVersion}',
       'Engine: $engine',
+      if (launch != null) ..._launch(launch),
       if (startFailure != null) ..._startFailure(startFailure),
       '',
       'Devices:',
@@ -90,16 +94,47 @@ class DiagnosticsService {
   String _withoutHome(String text) =>
       _home == null ? text : text.replaceAll(_home, '~');
 
+  static List<String> _launch(EngineLaunch launch) {
+    final pythonFrom = _source(
+      launch.pythonSource,
+      enginePythonVariable,
+      'the installed layout',
+    );
+    final packagesFrom = _source(
+      launch.packagesSource,
+      packagesFolderVariable,
+      'the default folder',
+    );
+    return [
+      '  Python: ${launch.python}',
+      '  Python from: $pythonFrom',
+      '  Packages folder: ${launch.packagesFolder}',
+      '  Packages folder from: $packagesFrom',
+      '  Runtime packages:',
+      if (launch.runtimePackages.isEmpty) '    (none)',
+      for (final RuntimePackage(:id, :version, :skipped)
+          in launch.runtimePackages)
+        '    $id $version: '
+            '${skipped == null ? 'on the import path' : 'skipped: $skipped'}',
+    ];
+  }
+
+  /// Where a setting came from: its environment [variable], or [fallback]
+  /// and why.
+  static String _source(
+    LaunchSource source,
+    String variable,
+    String fallback,
+  ) => switch (source) {
+    LaunchSource.variable => variable,
+    LaunchSource.defaultVariableIgnored =>
+      '$fallback ($variable is ignored in a release build)',
+    LaunchSource.defaultVariableUnset => '$fallback ($variable is not set)',
+  };
+
   static List<String> _startFailure(EngineStartFailure failure) {
     final stderr = const LineSplitter().convert(failure.stderr);
     return [
-      '  Python: ${failure.launch.python}',
-      '  Python from: ${switch (failure.launch.source) {
-        EnginePythonSource.variable => enginePythonVariable,
-        EnginePythonSource.installedVariableIgnored => 'the installed layout ($enginePythonVariable is ignored in a '
-            'release build)',
-        EnginePythonSource.installed => 'the installed layout ($enginePythonVariable is not set)',
-      }}',
       if (failure.error case final error?) '  Error: $error',
       if (failure.exitCode case final code?) '  Exit code: $code',
       '  Stderr before the handshake:',

@@ -67,6 +67,9 @@ class EngineConnection {
   /// whole message.
   Stream<Map<String, Object?>> get notifications => _notifications.stream;
 
+  /// What the Engine process was started with.
+  EngineLaunch get launch => _process.launch;
+
   /// Sends a request and completes with its `result` object.
   Future<Map<String, Object?>> call(
     String method, [

@@ -106,10 +106,13 @@ Map<String, Object?> helloResult({
   ],
 };
 
-/// The Python a [FakeEngine] says it was started with.
+/// What a [FakeEngine] started through [FakeEngine.start] says it was started
+/// with.
 const fakeEngineLaunch = EngineLaunch(
-  r'C:\Users\Test\mintmancer\engine\.venv\Scripts\python.exe',
-  EnginePythonSource.variable,
+  python: r'C:\Users\Test\mintmancer\engine\.venv\Scripts\python.exe',
+  pythonSource: LaunchSource.variable,
+  packagesFolder: r'C:\Users\Test\mintmancer\engine\.dev-packages',
+  packagesSource: LaunchSource.variable,
 );
 
 /// Stands in for the Engine process. It validates every message against the
@@ -119,6 +122,10 @@ const fakeEngineLaunch = EngineLaunch(
 /// the Job with [succeed], [fail] or [crash], reporting [progress] meanwhile.
 /// It answers `job.cancel` at once and then fails the Job with `cancelled`,
 /// as the real Engine does, unless [cancelStopsJob] is false.
+///
+/// Start it with [start] in place of the App's Engine starter, or with
+/// [spawn] in place of the process start inside it, to see the [arguments]
+/// and [environment] the App starts the Engine with.
 ///
 /// Set [validateResponses] to false only to imitate an Engine whose messages
 /// this App's schema doesn't describe (another protocol version).
@@ -173,8 +180,30 @@ class FakeEngine implements EngineProcess {
   /// An [EngineStarter] that returns this fake.
   Future<EngineProcess> start() async => this;
 
+  /// An [EngineSpawn]: the App's Engine starter starts this fake as it would
+  /// start the Engine's process.
+  Future<EngineProcess> spawn(EngineLaunch launch) async {
+    expectSync(_spawnedWith, isNull, reason: 'the Engine was started twice');
+    _spawnedWith = launch;
+    return this;
+  }
+
+  EngineLaunch? _spawnedWith;
+
+  /// The executable the App started this fake with through [spawn]; null
+  /// until it has.
+  String? get executable => _spawnedWith?.python;
+
+  /// The command-line arguments the App started this fake with through
+  /// [spawn]; null until it has.
+  List<String>? get arguments => _spawnedWith?.arguments;
+
+  /// The environment variables the App set for this fake, on top of its own
+  /// environment, when it started it through [spawn]; null until it has.
+  Map<String, String>? get environment => _spawnedWith?.environment;
+
   @override
-  EngineLaunch get launch => fakeEngineLaunch;
+  EngineLaunch get launch => _spawnedWith ?? fakeEngineLaunch;
 
   @override
   StreamSink<List<int>> get stdin => _stdin.sink;
