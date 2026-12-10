@@ -14,8 +14,11 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 /// package's import paths are the folders that `runtime.import_paths` lists,
 /// in its order. A Model package, or a Runtime package with an `executable`,
 /// puts nothing on the import path and isn't listed. A version it skipped on
-/// the way is listed with why: a manifest it can't read, or an import path
-/// that breaks the `RelativePath` rule of `protocol/package.schema.json`.
+/// the way is listed with why: a manifest it can't read, a runtime with both
+/// import paths and an executable, or an import path that breaks the
+/// `RelativePath` rule of `protocol/package.schema.json` or holds the
+/// [importPathSeparator], which the rule allows on Windows (`;`) but which
+/// would split the path in two on the Engine's import path.
 ///
 /// A missing or unreadable folder means no Runtime packages. Whether a folder
 /// leads elsewhere through a link or junction is for the Engine to check.
@@ -137,14 +140,13 @@ Future<RuntimePackage?> _read(Directory folder) async {
       return skipped('the kind is unknown');
   }
   final runtime = manifest['runtime'];
-  final paths = runtime is Map<String, Object?>
-      ? runtime['import_paths']
-      : null;
-  if (runtime is Map<String, Object?> &&
-      paths == null &&
-      runtime['executable'] is String) {
-    return null;
+  final (paths, executable) = runtime is Map<String, Object?>
+      ? (runtime['import_paths'], runtime['executable'])
+      : (null, null);
+  if (paths != null && executable != null) {
+    return skipped('the runtime has both import paths and an executable');
   }
+  if (executable is String) return null;
   if (paths is! List<Object?> || paths.isEmpty) {
     return skipped('the runtime has no import paths or executable');
   }
@@ -152,6 +154,12 @@ Future<RuntimePackage?> _read(Directory folder) async {
     if (path is! String || !_relativePath.hasMatch(path)) {
       return skipped(
         'an import path breaks the RelativePath rule: ${jsonEncode(path)}',
+      );
+    }
+    if (path.contains(importPathSeparator)) {
+      return skipped(
+        "an import path holds '$importPathSeparator', which separates the "
+        'folders of the import path: ${jsonEncode(path)}',
       );
     }
   }

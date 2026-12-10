@@ -55,6 +55,9 @@ const packagesFolderVariable = 'MINTMANCER_PACKAGES_DIR';
 /// The environment variable that holds the Engine's Python import path.
 const importPathVariable = 'PYTHONPATH';
 
+/// What separates the folders in [importPathVariable].
+final importPathSeparator = Platform.isWindows ? ';' : ':';
+
 /// Whether this is a release build. Plain Dart, so that this module needs no
 /// Flutter import.
 const isReleaseBuild = bool.fromEnvironment('dart.vm.product');
@@ -132,7 +135,7 @@ class EngineLaunch {
   Map<String, String> get environment => {
     importPathVariable: [
       for (final package in runtimePackages) ...package.importPaths,
-    ].join(Platform.isWindows ? ';' : ':'),
+    ].join(importPathSeparator),
   };
 }
 

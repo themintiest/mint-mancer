@@ -149,6 +149,24 @@ void main() {
       );
     });
 
+    testWidgets('nothing for a Runtime package with an executable', (
+      tester,
+    ) async {
+      final packages = tempFolder();
+      installPackage(packages, {
+        ...runtimeManifest('ncnn-vulkan', '1.0.0'),
+        'files': [
+          for (final path in ['LICENSE.txt', 'bin/upscaler.exe'])
+            {'path': path, 'sha256': '0' * 64},
+        ],
+        'runtime': {'id': 'ncnn', 'executable': 'bin/upscaler.exe'},
+      });
+
+      final engine = await startWith(tester, packages);
+
+      expect(engine.environment, importPathOf([]));
+    });
+
     testWidgets('only the newest version of a Runtime package, with versions '
         'compared number by number', (tester) async {
       final packages = tempFolder();
@@ -233,6 +251,18 @@ void main() {
             'import_paths': ['Lib/site-packages', 7],
           },
         }),
+        'both import paths and an executable': jsonEncode({
+          ...runtime,
+          'runtime': {
+            'id': 'torch',
+            'import_paths': ['Lib/site-packages'],
+            'executable': 'LICENSE.txt',
+          },
+        }),
+        'neither import paths nor an executable': jsonEncode({
+          ...runtime,
+          'runtime': {'id': 'torch'},
+        }),
       };
       for (final MapEntry(key: what, value: text) in malformed.entries) {
         testWidgets(what, (tester) async {
@@ -306,6 +336,34 @@ void main() {
           );
         });
       }
+
+      testWidgets("a ';', which the rule allows but which would split the "
+          'path in two', (tester) async {
+        final packages = tempFolder();
+        installPackage(
+          packages,
+          runtimeManifest(
+            'torch-cuda',
+            '2.6.0',
+            importPaths: ['Lib/site-packages;outside'],
+          ),
+        );
+        installPackage(packages, runtimeManifest('onnxruntime-dml', '1.20.0'));
+
+        final engine = await startWith(tester, packages);
+
+        expect(
+          engine.environment,
+          importPathOf([
+            importPath(
+              packages,
+              'onnxruntime-dml',
+              '1.20.0',
+              'Lib/site-packages',
+            ),
+          ]),
+        );
+      });
 
       testWidgets('an older version that keeps the rule is used instead', (
         tester,
