@@ -1,6 +1,12 @@
 import 'dart:io';
 
+import 'package:mintmancer/src/services/protocol_types.dart';
+
 /// The folder the Engine writes Job outputs to, until they are Exported.
+///
+/// Everything in it is temporary: an output is deleted once the user moves on
+/// from it, and whatever an earlier session left behind is deleted at
+/// startup.
 class WorkingFolder {
   WorkingFolder(this.directory);
 
@@ -43,6 +49,38 @@ class WorkingFolder {
       }
     } on FileSystemException {
       // The folder doesn't exist: nothing to delete.
+    }
+  }
+
+  /// Copies [output] to [destination], replacing any file there.
+  ///
+  /// Throws [FileSystemException] if it can't.
+  Future<void> export(JobOutput output, String destination) =>
+      File(output.outputPath).copy(destination);
+
+  /// Deletes everything in the folder, except the entries whose names start
+  /// with [keepPrefix].
+  void clear({String? keepPrefix}) {
+    final List<FileSystemEntity> entries;
+    try {
+      entries = directory.listSync();
+    } on FileSystemException {
+      return; // No folder: nothing to delete.
+    }
+    for (final entry in entries) {
+      final name = entry.uri.pathSegments.lastWhere((s) => s.isNotEmpty);
+      if (keepPrefix != null && name.startsWith(keepPrefix)) continue;
+      _deleteQuietly(entry);
+    }
+  }
+
+  /// A file still in use can't be deleted on Windows; it goes at the next
+  /// startup instead.
+  static void _deleteQuietly(FileSystemEntity entry) {
+    try {
+      entry.deleteSync(recursive: true);
+    } on FileSystemException {
+      // See above.
     }
   }
 }

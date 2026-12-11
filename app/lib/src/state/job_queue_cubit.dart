@@ -15,6 +15,9 @@ import 'package:mintmancer/src/state/settings_cubit.dart';
 ///
 /// The queue chooses the Model and the Device for each Job when it starts,
 /// the Device as chosen in [SettingsCubit]'s settings when it is usable.
+///
+/// It owns the working folder: a finished Job's output stays there until the
+/// Workspace discards it, after Exporting it or not.
 class JobQueueCubit extends Cubit<JobQueueState> {
   JobQueueCubit(this._engine, this._workingFolder, this._settings)
     : super(const JobQueueState()) {
@@ -31,9 +34,15 @@ class JobQueueCubit extends Cubit<JobQueueState> {
   final _session = clock.now().microsecondsSinceEpoch;
   var _count = 0;
 
+  /// What every Job id of this session starts with.
+  String get _idPrefix => 'job-$_session-';
+
+  /// Deletes whatever earlier sessions left in the working folder.
+  void removeLeftovers() => _workingFolder.clear(keepPrefix: _idPrefix);
+
   /// Adds a Job to the queue and returns its id.
   String submit(JobSpec spec) {
-    final id = 'job-$_session-${++_count}';
+    final id = '$_idPrefix${++_count}';
     emit(JobQueueState([...state.jobs, Job(id: id, spec: spec)]));
     _runNext();
     return id;
@@ -57,6 +66,35 @@ class JobQueueCubit extends Cubit<JobQueueState> {
       default:
         return;
     }
+  }
+
+  /// Copies the output of the finished Job [id] to [destination].
+  ///
+  /// Throws [FileSystemException] if it can't.
+  Future<void> export(String id, String destination) async {
+    if (state.job(id)?.status case JobSucceeded(:final output)) {
+      await _workingFolder.export(output, destination);
+      _update(
+        id,
+        (job) => job.withStatus(JobSucceeded(output, exportedTo: destination)),
+      );
+    }
+  }
+
+  /// Deletes the output of the finished Job [id] from the working folder, and
+  /// drops the Job.
+  void discard(String id) {
+    if (state.job(id)?.status is JobSucceeded) {
+      _workingFolder.discard(id);
+      emit(JobQueueState([...state.jobs.where((job) => job.id != id)]));
+    }
+  }
+
+  /// Deletes every output in the working folder, as the App closes.
+  void discardAll() {
+    _workingFolder.clear();
+    if (isClosed) return;
+    emit(JobQueueState([...state.jobs.where((job) => job.active)]));
   }
 
   void _runNext() {

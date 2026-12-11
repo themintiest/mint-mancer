@@ -69,6 +69,59 @@ class ImageFiles {
     ]);
   }
 
+  /// A real PNG of [width] × [height] px, written as [name], whose pixel at
+  /// (x, y) is `color(x, y)`, as 0xRRGGBBAA.
+  String realPng(
+    String name,
+    int width,
+    int height,
+    int Function(int x, int y) color,
+  ) => _write(name, encodePng(width, height, color));
+
+  /// The bytes of a real PNG of [width] × [height] px, whose pixel at (x, y)
+  /// is `color(x, y)`, as 0xRRGGBBAA.
+  static List<int> encodePng(
+    int width,
+    int height,
+    int Function(int x, int y) color,
+  ) {
+    final rows = BytesBuilder();
+    for (var y = 0; y < height; y++) {
+      rows.addByte(0); // no filter
+      for (var x = 0; x < width; x++) {
+        final c = color(x, y);
+        rows.add([
+          (c >> 24) & 0xFF,
+          (c >> 16) & 0xFF,
+          (c >> 8) & 0xFF,
+          c & 0xFF,
+        ]);
+      }
+    }
+    List<int> chunk(String type, List<int> data) {
+      final typed = [...type.codeUnits, ...data];
+      return [..._uint32(data.length), ...typed, ..._uint32(_crc32(typed))];
+    }
+
+    return [
+      0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, // signature
+      ...chunk('IHDR', [..._uint32(width), ..._uint32(height), 8, 6, 0, 0, 0]),
+      ...chunk('IDAT', ZLibCodec().encode(rows.takeBytes())),
+      ...chunk('IEND', const []),
+    ];
+  }
+
+  static int _crc32(List<int> bytes) {
+    var crc = 0xFFFFFFFF;
+    for (final byte in bytes) {
+      crc ^= byte;
+      for (var i = 0; i < 8; i++) {
+        crc = (crc & 1) != 0 ? (crc >> 1) ^ 0xEDB88320 : crc >> 1;
+      }
+    }
+    return crc ^ 0xFFFFFFFF;
+  }
+
   /// A file that isn't an image.
   String text(String name) => _write(name, 'not an image'.codeUnits);
 

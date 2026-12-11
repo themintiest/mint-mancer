@@ -199,14 +199,38 @@ Future<void> _sendDropEvent(
 
 /// Makes the Windows "Open" dialog return [path], or be cancelled when [path]
 /// is null. Returns the calls the App makes to open it.
-List<MethodCall> answerOpenDialog(WidgetTester tester, String? path) {
+List<MethodCall> answerOpenDialog(WidgetTester tester, String? path) =>
+    answerFileDialogs(tester, open: path);
+
+/// Makes the Windows "Open" dialog return [open] and the "Save as" dialog
+/// return [save]; each is cancelled when its path is null. Returns the calls
+/// the App makes to open them.
+List<MethodCall> answerFileDialogs(
+  WidgetTester tester, {
+  String? open,
+  String? save,
+}) {
   const channel = MethodChannel('plugins.flutter.io/file_selector');
   final calls = <MethodCall>[];
   final messenger = tester.binding.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(channel, (call) async {
     calls.add(call);
-    return path == null ? null : [path];
+    return switch (call.method) {
+      'getSavePath' => save,
+      _ => open == null ? null : [open],
+    };
   });
   addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
   return calls;
+}
+
+/// Lets file work the App does outside the test's fake clock, such as
+/// copying a file, finish, and the App catch up with it.
+Future<void> settleFiles(WidgetTester tester) async {
+  for (var i = 0; i < 5; i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 20)),
+    );
+    await tester.pumpAndSettle();
+  }
 }

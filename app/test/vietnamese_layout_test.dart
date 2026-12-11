@@ -1,6 +1,9 @@
 // The screens in Vietnamese, whose strings run longer than English, at the
 // App's minimum window size. Any overflow fails the test. Add each new screen
 // and state here.
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
@@ -63,6 +66,57 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
     await startJob(tester);
     engine.succeed();
     await tester.pumpAndSettle();
+  },
+  'Job finished, Preview at 1:1': (tester, engine) async {
+    await startJob(tester);
+    engine.succeed();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('1:1'));
+    await tester.pumpAndSettle();
+    expect(find.text('Độ phân giải đầy đủ'), findsOneWidget);
+  },
+  'Job finished and Exported': (tester, engine) async {
+    answerFileDialogs(
+      tester,
+      save: '${tempFolder().path}${Platform.pathSeparator}a.png',
+    );
+    await startJob(tester);
+    engine.succeed();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xuất ảnh…'));
+    await settleFiles(tester);
+    expect(find.text('Đã xuất'), findsOneWidget);
+  },
+  'Discard the result?': (tester, engine) async {
+    await startJob(tester);
+    engine.succeed();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Đổi cài đặt'));
+    await tester.pumpAndSettle();
+    expect(find.text('Bỏ kết quả?'), findsOneWidget);
+  },
+  'Close MintMancer?': (tester, engine) async {
+    await startJob(tester);
+    engine.succeed();
+    await tester.pumpAndSettle();
+    unawaited(tester.binding.handleRequestAppExit());
+    await tester.pumpAndSettle();
+    expect(find.text('Đóng MintMancer?'), findsOneWidget);
+  },
+  'Export failed': (tester, engine) async {
+    answerFileDialogs(
+      tester,
+      save: [
+        tempFolder().path,
+        'missing',
+        'a.png',
+      ].join(Platform.pathSeparator),
+    );
+    await startJob(tester);
+    engine.succeed();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Xuất ảnh…'));
+    await settleFiles(tester);
   },
   'Job cancelled': (tester, engine) async {
     await startJob(tester);

@@ -326,14 +326,20 @@ class FakeEngine implements EngineProcess {
     }, 'JobProgressNotification');
   }
 
-  /// Finishes the running Job, with the Preview written next to the output.
-  void succeed() {
+  /// Finishes the running Job: writes [output] to the output path and
+  /// [preview] next to it, as the Engine does, and answers with both paths.
+  /// Both are placeholder bytes, which aren't an image, by default.
+  void succeed({List<int>? output, List<int>? preview}) {
     final job = _takeRunningJob();
-    final output = (job['params']! as Map<String, Object?>)['output_path']!;
+    final outputPath =
+        (job['params']! as Map<String, Object?>)['output_path']! as String;
+    final previewPath = '$outputPath.preview.png';
+    File(outputPath).writeAsBytesSync(output ?? utf8.encode('output'));
+    File(previewPath).writeAsBytesSync(preview ?? utf8.encode('preview'));
     _send({
       'jsonrpc': '2.0',
       'id': job['id'],
-      'result': {'output_path': output, 'preview_path': '$output.preview.png'},
+      'result': {'output_path': outputPath, 'preview_path': previewPath},
     }, 'JobRunResponse');
   }
 

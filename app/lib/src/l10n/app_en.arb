@@ -501,5 +501,89 @@
   "imageFormatWebp": "WebP",
   "@imageFormatWebp": {
     "description": "The WebP image format's name."
+  },
+  "exportAction": "Export…",
+  "@exportAction": {
+    "description": "Saves the finished result to a location the user chooses."
+  },
+  "newImageAction": "New image…",
+  "@newImageAction": {
+    "description": "Opens the Open dialog to choose another image, from the finished result."
+  },
+  "exported": "Exported",
+  "@exported": {
+    "description": "Shown beside how long the Job took, once the result has been Exported."
+  },
+  "exportedTo": "Exported to {path}",
+  "@exportedTo": {
+    "description": "Toast after Export, with the full path of the file written.",
+    "placeholders": {
+      "path": {
+        "type": "String",
+        "example": "C:\\Users\\Ann\\Pictures\\beach_x4.png"
+      }
+    }
+  },
+  "exportFailed": "MintMancer couldn’t Export to that location. Choose another folder and try again.",
+  "@exportFailed": {
+    "description": "Toast when the result can't be copied to the chosen location."
+  },
+  "discardResultTitle": "Discard the result?",
+  "@discardResultTitle": {
+    "description": "Title of the dialog shown before a result that hasn't been Exported is deleted."
+  },
+  "discardResultBody": "The upscaled image hasn’t been Exported yet. If you continue, it will be deleted.",
+  "@discardResultBody": {
+    "description": "Body of the discard dialog, and of the dialog shown when closing the window."
+  },
+  "discardAction": "Discard",
+  "@discardAction": {
+    "description": "Deletes the result that hasn't been Exported, and goes on."
+  },
+  "closeAppTitle": "Close MintMancer?",
+  "@closeAppTitle": {
+    "description": "Title of the dialog shown when the window is closed with a result that hasn't been Exported."
+  },
+  "discardAndCloseAction": "Discard and close",
+  "@discardAndCloseAction": {
+    "description": "Deletes the result that hasn't been Exported, and closes the window."
+  },
+  "previewBefore": "Before",
+  "@previewBefore": {
+    "description": "Label on the original's side of the Preview's split slider."
+  },
+  "previewAfter": "After",
+  "@previewAfter": {
+    "description": "Label on the result's side of the Preview's split slider."
+  },
+  "zoomFit": "Fit",
+  "@zoomFit": {
+    "description": "Zooms the Preview to fit the canvas."
+  },
+  "zoomActualSize": "1:1",
+  "@zoomActualSize": {
+    "description": "Zooms the Preview to 100%, one image pixel per screen pixel."
+  },
+  "zoomIn": "Zoom in",
+  "@zoomIn": {
+    "description": "Tooltip of the Preview's zoom-in button."
+  },
+  "zoomOut": "Zoom out",
+  "@zoomOut": {
+    "description": "Tooltip of the Preview's zoom-out button."
+  },
+  "zoomPercent": "{percent}%",
+  "@zoomPercent": {
+    "description": "The Preview's zoom.",
+    "placeholders": {
+      "percent": {
+        "type": "String",
+        "example": "16.5"
+      }
+    }
+  },
+  "fullResolution": "Full resolution",
+  "@fullResolution": {
+    "description": "Chip on the Preview from 100% zoom, when it shows the full-size result rather than its reduced copy."
   }
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -11,10 +12,15 @@ import 'package:mintmancer/src/state/incoming_files_cubit.dart';
 import 'package:mintmancer/src/state/job_queue_cubit.dart';
 import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
+import 'package:mintmancer/src/ui/image/discard_dialog.dart';
 import 'package:mintmancer/src/ui/image/empty_canvas.dart';
 import 'package:mintmancer/src/ui/image/file_names.dart';
+import 'package:mintmancer/src/ui/image/result_export.dart';
+import 'package:mintmancer/src/ui/image/result_preview.dart';
 import 'package:mintmancer/src/ui/image/side_panel.dart';
 import 'package:mintmancer/src/ui/shell/dialogs.dart';
+import 'package:mintmancer/src/ui/shell/exit_guard.dart';
+import 'package:mintmancer/src/ui/shell/toast.dart';
 
 /// The Image Workspace: the canvas, and the side panel beside it.
 class ImageWorkspace extends StatelessWidget {
@@ -35,8 +41,14 @@ class _ImageWorkspaceView extends StatefulWidget {
 }
 
 class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
-  /// Whether the Replace dialog is open; files arriving meanwhile are ignored.
+  /// Whether the Replace or discard dialog is open; files arriving meanwhile
+  /// are ignored.
   var _confirming = false;
+
+  /// The result's Preview, which the zoom keys reach.
+  final _preview = GlobalKey<ResultPreviewState>();
+
+  late final ExitGuard _exitGuard;
 
   /// Takes the keyboard while the Workspace is shown, so that Enter reaches
   /// its shortcut. Keys it doesn't handle go on to the window's shortcuts.
@@ -45,7 +57,23 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
   @override
   void initState() {
     super.initState();
+    _exitGuard = context.read<ExitGuard>()..add(_mayExit);
     _focusAfterFrame();
+  }
+
+  /// Keeps the window open while the user decides about a result that
+  /// hasn't been Exported, shown in this Workspace.
+  Future<bool> _mayExit() async {
+    final phase = context.read<UpscaleCubit>().state.phase;
+    if (phase is! UpscaleFinished || phase.exported) return true;
+    if (_confirming) return false;
+    unawaited(context.read<NavigationCubit>().showWorkspace(WorkspaceId.image));
+    _confirming = true;
+    try {
+      return await confirmDiscard(context, closing: true);
+    } finally {
+      _confirming = false;
+    }
   }
 
   void _focusAfterFrame() => WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -54,19 +82,12 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
 
   @override
   void dispose() {
+    _exitGuard.remove(_mayExit);
     _focus.dispose();
     super.dispose();
   }
 
-  void _toast(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(message),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 4),
-      ),
-    );
+  void _toast(String message) => showToast(context, message);
 
   Future<void> _onArrival(FileArrival arrival) async {
     if (_confirming) return;
@@ -91,6 +112,17 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
         );
         _confirming = false;
         if (replace ?? false) upscale.replace(path);
+      case ImageOffer.needsDiscardConfirmation:
+        _confirming = true;
+        final discard = await confirmDiscard(context);
+        _confirming = false;
+        if (discard) upscale.replace(arrival.paths.single);
+    }
+  }
+
+  void _exportIfFinished() {
+    if (context.read<UpscaleCubit>().state.phase is UpscaleFinished) {
+      unawaited(exportResult(context));
     }
   }
 
@@ -134,6 +166,30 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
           const SingleActivator(LogicalKeyboardKey.enter): _upscaleIfAllowed,
           const SingleActivator(LogicalKeyboardKey.numpadEnter):
               _upscaleIfAllowed,
+          const SingleActivator(LogicalKeyboardKey.keyS, control: true):
+              _exportIfFinished,
+          // The Preview's zoom: + and − (with or without the number pad),
+          // 0 for Fit and 1 for 1:1.
+          for (final key in [
+            const SingleActivator(LogicalKeyboardKey.numpadAdd),
+            const SingleActivator(LogicalKeyboardKey.equal, shift: true),
+          ])
+            key: () => _preview.currentState?.zoomIn(),
+          for (final key in [
+            const SingleActivator(LogicalKeyboardKey.numpadSubtract),
+            const SingleActivator(LogicalKeyboardKey.minus),
+          ])
+            key: () => _preview.currentState?.zoomOut(),
+          for (final key in [
+            const SingleActivator(LogicalKeyboardKey.digit0),
+            const SingleActivator(LogicalKeyboardKey.numpad0),
+          ])
+            key: () => _preview.currentState?.fit(),
+          for (final key in [
+            const SingleActivator(LogicalKeyboardKey.digit1),
+            const SingleActivator(LogicalKeyboardKey.numpad1),
+          ])
+            key: () => _preview.currentState?.actualSize(),
         },
         child: Focus(
           focusNode: _focus,
@@ -146,7 +202,7 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Expanded(child: _Canvas()),
+                  Expanded(child: _Canvas(preview: _preview)),
                   // A pane beside another is its own selectable area: in one
                   // area spanning both, a drag that starts above the canvas's
                   // text would select nothing.
@@ -164,9 +220,12 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
   }
 }
 
-/// The chosen image, dimmed while it is upscaled; then the result.
+/// The chosen image, dimmed while it is upscaled; then the result, beside
+/// the original.
 class _Canvas extends StatelessWidget {
-  const _Canvas();
+  const _Canvas({required this.preview});
+
+  final GlobalKey<ResultPreviewState> preview;
 
   @override
   Widget build(BuildContext context) {
@@ -176,9 +235,10 @@ class _Canvas extends StatelessWidget {
       padding: const EdgeInsets.all(24),
       child: switch ((state.image, phase)) {
         (null, _) => const EmptyCanvas(),
-        (_, UpscaleFinished(:final output)) => _FittedImage(
-          key: const ValueKey('result-image'),
-          path: output.previewPath,
+        (final image?, final UpscaleFinished finished) => ResultPreview(
+          key: preview,
+          originalPath: image.path,
+          finished: finished,
         ),
         (final image?, _) => AnimatedOpacity(
           key: const ValueKey('chosen-image'),
@@ -192,7 +252,7 @@ class _Canvas extends StatelessWidget {
 }
 
 class _FittedImage extends StatelessWidget {
-  const _FittedImage({super.key, required this.path});
+  const _FittedImage({required this.path});
 
   final String path;
 

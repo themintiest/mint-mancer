@@ -128,14 +128,44 @@ final class UpscaleRunning extends UpscalePhase {
   }
 }
 
-/// The Job finished.
+/// The Job finished: its result is shown until the user moves on, which
+/// discards it.
 final class UpscaleFinished extends UpscalePhase {
-  const UpscaleFinished({required this.output, required this.elapsed});
+  const UpscaleFinished({
+    required this.jobId,
+    required this.output,
+    required this.elapsed,
+    required this.outputSize,
+    required this.previewIsReduced,
+    this.exportedTo,
+  });
 
+  final String jobId;
   final JobOutput output;
 
   /// How long the Job ran.
   final Duration elapsed;
+
+  /// The output's size in pixels.
+  final ({int width, int height}) outputSize;
+
+  /// Whether the Preview copy is smaller than the output, so that the output
+  /// itself is shown from 100% zoom.
+  final bool previewIsReduced;
+
+  /// Where the result was last Exported to; null while it hasn't been.
+  final String? exportedTo;
+
+  bool get exported => exportedTo != null;
+
+  UpscaleFinished withExport(String? exportedTo) => UpscaleFinished(
+    jobId: jobId,
+    output: output,
+    elapsed: elapsed,
+    outputSize: outputSize,
+    previewIsReduced: previewIsReduced,
+    exportedTo: exportedTo,
+  );
 }
 
 /// The Image Workspace's state: the chosen image, the Image Upscaling
@@ -192,6 +222,41 @@ class UpscaleState {
   String? get shownError =>
       errorCode ??
       (image != null && image!.facts == null ? unsupportedInputCode : null);
+
+  /// The folder of the chosen image, where Export starts; null without one.
+  String? get exportFolder {
+    final path = image?.path;
+    if (path == null) return null;
+    final end = path.lastIndexOf(RegExp(r'[\\/]'));
+    return end < 0 ? null : path.substring(0, end);
+  }
+
+  /// The file name Export suggests for the result:
+  /// `<original name>_x<Target scale>.<extension>`. Null before a result.
+  String? get exportName {
+    final path = image?.path;
+    if (path == null || phase is! UpscaleFinished) return null;
+    return '${_stem(_fileName(path))}_x$targetScale.$resultExtension';
+  }
+
+  /// The extension of the result's file, which names its format. Null before
+  /// a result.
+  String? get resultExtension => switch (phase) {
+    UpscaleFinished(:final output) => _extension(_fileName(output.outputPath)),
+    _ => null,
+  };
+
+  static String _fileName(String path) => path.split(RegExp(r'[\\/]')).last;
+
+  static String _stem(String name) {
+    final dot = name.lastIndexOf('.');
+    return dot <= 0 ? name : name.substring(0, dot);
+  }
+
+  static String _extension(String name) {
+    final dot = name.lastIndexOf('.');
+    return dot <= 0 ? '' : name.substring(dot + 1);
+  }
 
   /// Whether the settings allow an Upscale now, as far as this Workspace can
   /// tell; the Engine must also be ready.

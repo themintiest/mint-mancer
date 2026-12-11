@@ -6,6 +6,8 @@ import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/image/upscale_cubit.dart';
 import 'package:mintmancer/src/state/image/upscale_state.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
+import 'package:mintmancer/src/ui/image/discard_dialog.dart';
+import 'package:mintmancer/src/ui/image/result_export.dart';
 import 'package:mintmancer/src/ui/shell/choose_image.dart';
 import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
 
@@ -178,21 +180,53 @@ class _Finished extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final success = AppColors.of(context).success;
     final elapsed = finished.elapsed;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 12,
       children: [
-        Text(
-          elapsed < const Duration(seconds: 60)
-              ? l10n.doneInSeconds(_seconds(elapsed))
-              : l10n.doneInMinutes(_roundedMinutes(elapsed)),
-          style: Theme.of(context).textTheme.bodyMedium
-              ?.copyWith(fontWeight: FontWeight.w600),
+        Row(
+          spacing: 4,
+          children: [
+            Expanded(
+              child: Text(
+                elapsed < const Duration(seconds: 60)
+                    ? l10n.doneInSeconds(_seconds(elapsed))
+                    : l10n.doneInMinutes(_roundedMinutes(elapsed)),
+                style: Theme.of(context).textTheme.bodyMedium
+                    ?.copyWith(fontWeight: FontWeight.w600),
+              ),
+            ),
+            if (finished.exported) ...[
+              Icon(Icons.check, size: 16, color: success),
+              Text(
+                l10n.exported,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: success, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ],
         ),
-        TextButton(
-          onPressed: context.read<UpscaleCubit>().changeSettings,
-          child: Text(l10n.changeSettings),
+        FilledButton(
+          onPressed: () => exportResult(context),
+          child: Text(l10n.exportAction),
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: TextButton(
+                onPressed: () => chooseImage(context),
+                child: Text(l10n.newImageAction),
+              ),
+            ),
+            Expanded(
+              child: TextButton(
+                onPressed: () => changeSettings(context),
+                child: Text(l10n.changeSettings),
+              ),
+            ),
+          ],
         ),
       ],
     );
