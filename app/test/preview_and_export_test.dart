@@ -13,6 +13,9 @@ import 'support/image_files.dart';
 const red = 0xFF0000FF;
 const blue = 0x0000FFFF;
 
+/// Red at half opacity, as 0xRRGGBBAA, not premultiplied.
+const halfRed = 0x80000080;
+
 void main() {
   late ImageFiles images;
   late Directory workingFolder;
@@ -61,8 +64,11 @@ void main() {
 
   String outputPath() => engine.jobRuns.last['output_path']! as String;
 
+  /// The files in the working folder, at any depth, except the lock a
+  /// running App holds on its own part of it.
   List<String> workingFiles() => [
-    for (final entity in workingFolder.listSync()) entity.path,
+    for (final entity in workingFolder.listSync(recursive: true))
+      if (entity is File && !entity.path.endsWith('.lock')) entity.path,
   ];
 
   /// The path of the file an [Image] shows.
@@ -194,13 +200,13 @@ void main() {
     testWidgets('at 100% shows the part of the full-size output in view, '
         'not the Preview copy', (tester) async {
       await pumpEnglishApp(tester);
-      // A 512 × 384 image upscaled 4×: red on the left half, blue on the
-      // right. The Preview copy is smaller than the output, as for a large
-      // result.
+      // A 512 × 384 image upscaled 4×: half-transparent red on the left
+      // half, blue on the right. The Preview copy is smaller than the output,
+      // as for a large result.
       final output = ImageFiles.encodePng(
         2048,
         1536,
-        (x, _) => x < 1024 ? red : blue,
+        (x, _) => x < 1024 ? halfRed : blue,
       );
       final preview = ImageFiles.encodePng(512, 384, (_, _) => red);
 
@@ -231,11 +237,38 @@ void main() {
       expect(image.width, lessThan(2048));
       expect(image.height, lessThanOrEqualTo(1536));
       final pixels = (await tester.runAsync(
-        () => image.toByteData(format: ui.ImageByteFormat.rawRgba),
+        () => image.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
       ))!;
-      int pixel(int x, int y) => pixels.getUint32((y * image.width + x) * 4);
-      expect(pixel(0, 0), red);
-      expect(pixel(image.width - 1, image.height - 1), blue);
+      List<int> pixel(int x, int y) => [
+        for (var i = 0; i < 4; i++)
+          pixels.getUint8((y * image.width + x) * 4 + i),
+      ];
+      // The transparency is kept, without changing the color.
+      expect(pixel(0, 0)[0], closeTo(0x80, 2));
+      expect(pixel(0, 0).sublist(1), [0, 0, 0x80]);
+      expect(pixel(image.width - 1, image.height - 1), [0, 0, 0xFF, 0xFF]);
+    });
+
+    testWidgets('1:1 is one output pixel per screen pixel on a scaled '
+        'display', (tester) async {
+      await pumpEnglishApp(tester);
+      tester.view.devicePixelRatio = 1.5;
+      await finishJob(tester);
+
+      await tapText(tester, '1:1');
+
+      expect(zoomPercent(tester), '100%');
+      // The 4,800 px wide result, at 1.5 screen pixels per logical pixel.
+      expect(
+        tester.getSize(find.byKey(const ValueKey('preview-after'))).width,
+        closeTo(3200, 0.01),
+      );
+      expect(find.text('Full resolution'), findsOneWidget);
+
+      await tester.tap(find.byTooltip('Zoom out'));
+      await tester.pumpAndSettle();
+      expect(zoomPercent(tester), '80%');
+      expect(find.text('Full resolution'), findsNothing);
     });
   });
 
@@ -297,6 +330,81 @@ void main() {
       await settleFiles(tester);
 
       expect(File('$destination.png').existsSync(), isTrue);
+    });
+
+    for (final (chosen, written) in [
+      ('IMG.2024.05.01_x4', 'IMG.2024.05.01_x4.png'),
+      ('beach_x4.jpg', 'beach_x4.jpg.png'),
+      ('beach_x4.PNG', 'beach_x4.PNG'),
+    ]) {
+      testWidgets('saves $chosen as $written', (tester) async {
+        await pumpEnglishApp(tester);
+        final folder = tempFolder().path;
+        answerFileDialogs(
+          tester,
+          save: '$folder${Platform.pathSeparator}$chosen',
+        );
+        await finishJob(tester);
+
+        await tapText(tester, 'Export…');
+        await settleFiles(tester);
+
+        expect(
+          [
+            for (final file in Directory(folder).listSync())
+              file.uri.pathSegments.last,
+          ],
+          [written],
+        );
+      });
+    }
+
+    testWidgets('while the copy runs, the result can’t be left or Exported '
+        'again, and closing waits for it', (tester) async {
+      await pumpEnglishApp(tester);
+      final destination = '${tempFolder().path}${Platform.pathSeparator}a.png';
+      final calls = answerFileDialogs(tester, save: destination);
+      final cat = images.png('cat.png', 100, 100);
+      await finishJob(tester, output: List.filled(1 << 20, 7));
+
+      // The copy is real file work, which waits outside the test's clock.
+      await tapText(tester, 'Export…');
+      bool enabled(String label) =>
+          tester
+              .widget<ButtonStyleButton>(
+                find.ancestor(
+                  of: find.text(label),
+                  matching: find.bySubtype<ButtonStyleButton>(),
+                ),
+              )
+              .onPressed !=
+          null;
+      expect(enabled('Export…'), isFalse);
+      expect(enabled('New image…'), isFalse);
+      expect(enabled('Change settings'), isFalse);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(calls, hasLength(1));
+
+      await dropFiles(tester, [cat]);
+      expect(find.text('Discard the result?'), findsNothing);
+      expect(
+        find.text(
+          'MintMancer is still Exporting. Try again once it has finished.',
+        ),
+        findsOneWidget,
+      );
+
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(find.text('Close MintMancer?'), findsNothing);
+
+      await settleFiles(tester);
+      expect(await exit, ui.AppExitResponse.exit);
+      expect(File(destination).lengthSync(), 1 << 20);
     });
 
     testWidgets('Ctrl+S Exports', (tester) async {
@@ -554,7 +662,7 @@ void main() {
       await tapText(tester, 'Discard and close');
 
       expect(await exit, ui.AppExitResponse.exit);
-      expect(workingFiles(), isEmpty);
+      expect(workingFolder.listSync(), isEmpty);
     });
 
     testWidgets('closes without asking once the result is Exported', (
@@ -607,6 +715,46 @@ void main() {
       await pumpApp(tester, engine.start, workingFolder: workingFolder);
 
       expect(workingFiles(), isEmpty);
+      expect(
+        Directory('${workingFolder.path}${Platform.pathSeparator}stray')
+            .existsSync(),
+        isFalse,
+      );
+    });
+
+    testWidgets('another running copy of the App keeps its results', (
+      tester,
+    ) async {
+      await pumpEnglishApp(tester);
+      await finishJob(tester);
+      final firstCopys = outputPath();
+      // The first copy goes on running; a second one starts on the same
+      // working folder.
+      await closeApp(tester);
+      engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, workingFolder: workingFolder);
+
+      expect(File(firstCopys).existsSync(), isTrue);
+
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(await exit, ui.AppExitResponse.exit);
+      expect(File(firstCopys).existsSync(), isTrue);
+    });
+
+    testWidgets('a part of the folder no running copy holds is deleted at '
+        'startup', (tester) async {
+      workingFolder = tempFolder();
+      final sep = Platform.pathSeparator;
+      final stale = Directory('${workingFolder.path}${sep}session-gone')
+        ..createSync();
+      File('${stale.path}$sep.lock').writeAsStringSync('');
+      File('${stale.path}${sep}job-2-1.png').writeAsStringSync('left over');
+
+      engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, workingFolder: workingFolder);
+
+      expect(stale.existsSync(), isFalse);
     });
 
     testWidgets('a missing working folder is fine at startup', (tester) async {

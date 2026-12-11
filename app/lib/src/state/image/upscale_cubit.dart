@@ -26,6 +26,9 @@ enum ImageOffer {
   /// A Job is running: the offer is refused until it stops.
   busy,
 
+  /// The result is being Exported: the offer is refused until the copy ends.
+  exporting,
+
   /// No files: nothing to do.
   ignored,
 }
@@ -48,6 +51,9 @@ class UpscaleCubit extends Cubit<UpscaleState> {
     if (paths.isEmpty) return ImageOffer.ignored;
     if (state.phase is UpscaleRunning) return ImageOffer.busy;
     if (paths.length > 1) return ImageOffer.tooManyFiles;
+    if (state.phase case UpscaleFinished(exporting: true)) {
+      return ImageOffer.exporting;
+    }
     if (state.phase case UpscaleFinished(exported: false)) {
       return ImageOffer.needsDiscardConfirmation;
     }
@@ -59,7 +65,9 @@ class UpscaleCubit extends Cubit<UpscaleState> {
   /// Replaces the chosen image with [path], once the user has confirmed, and
   /// discards any result. The settings are kept.
   void replace(String path) {
-    if (state.phase is UpscaleRunning) return;
+    if (state.phase case UpscaleRunning() || UpscaleFinished(exporting: true)) {
+      return;
+    }
     final finished = state.phase;
     _choose(path);
     if (finished is UpscaleFinished) _queue.discard(finished.jobId);
@@ -122,25 +130,60 @@ class UpscaleCubit extends Cubit<UpscaleState> {
   /// discards the result. The user has confirmed, or Exported it.
   void changeSettings() {
     final finished = state.phase;
-    if (finished is! UpscaleFinished) return;
+    if (finished is! UpscaleFinished || finished.exporting) return;
     emit(state.copyWith(phase: const UpscaleIdle()));
     _queue.discard(finished.jobId);
   }
 
   /// Exports the result to [destination], with the result's extension added
-  /// when its name has none. Returns where the result went.
+  /// unless the name already ends in it, so the file's name always tells its
+  /// format. Returns where the result went; null when there is no result or
+  /// an Export is already under way.
+  ///
+  /// While the copy runs, the result can't be left or Exported again.
   ///
   /// Throws [FileSystemException] if the copy fails.
   Future<String?> export(String destination) async {
     final finished = state.phase;
     final extension = state.resultExtension;
-    if (finished is! UpscaleFinished || extension == null) return null;
-    final name = destination.split(RegExp(r'[\\/]')).last;
-    final target = name.contains('.') || extension.isEmpty
-        ? destination
-        : '$destination.$extension';
-    await _queue.export(finished.jobId, target);
-    return target;
+    if (finished is! UpscaleFinished ||
+        finished.exporting ||
+        extension == null) {
+      return null;
+    }
+    final target = _withExtension(destination, extension);
+    final done = Completer<void>();
+    _exportDone = done.future;
+    emit(state.copyWith(phase: finished.withExporting(true)));
+    try {
+      await _queue.export(finished.jobId, target);
+      return target;
+    } finally {
+      if (state.phase case final UpscaleFinished shown
+          when shown.jobId == finished.jobId) {
+        emit(state.copyWith(phase: shown.withExporting(false)));
+      }
+      _exportDone = null;
+      done.complete();
+    }
+  }
+
+  Future<void>? _exportDone;
+
+  /// Completes once the Export under way, if any, has finished.
+  Future<void> exportFinished() => _exportDone ?? Future<void>.value();
+
+  /// [path] ending in [extension], which is added unless the name already
+  /// ends in it or a spelling of it (`.jpeg` for `.jpg`), in any case.
+  static String _withExtension(String path, String extension) {
+    if (extension.isEmpty) return path;
+    final name = path.split(RegExp(r'[\\/]')).last;
+    final dot = name.lastIndexOf('.');
+    final given = dot <= 0 ? '' : name.substring(dot + 1).toLowerCase();
+    String spelling(String e) => e == 'jpeg' ? 'jpg' : e;
+    return spelling(given) == spelling(extension.toLowerCase())
+        ? path
+        : '$path.$extension';
   }
 
   void _onQueueChanged(JobQueueState queue) {

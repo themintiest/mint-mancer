@@ -209,20 +209,24 @@ class _Finished extends StatelessWidget {
           ],
         ),
         FilledButton(
-          onPressed: () => exportResult(context),
+          onPressed: finished.exporting ? null : () => exportResult(context),
           child: Text(l10n.exportAction),
         ),
         Row(
           children: [
             Expanded(
               child: TextButton(
-                onPressed: () => chooseImage(context),
+                onPressed: finished.exporting
+                    ? null
+                    : () => chooseImage(context),
                 child: Text(l10n.newImageAction),
               ),
             ),
             Expanded(
               child: TextButton(
-                onPressed: () => changeSettings(context),
+                onPressed: finished.exporting
+                    ? null
+                    : () => changeSettings(context),
                 child: Text(l10n.changeSettings),
               ),
             ),

@@ -5,8 +5,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
-/// The pixels of one rectangle of an image, as straight (not premultiplied)
-/// 8-bit RGBA, row after row.
+/// The pixels of one rectangle of an image, as premultiplied 8-bit RGBA, row
+/// after row: the form Flutter takes raw pixels in.
 class ImageRegion {
   const ImageRegion({
     required this.left,
@@ -272,7 +272,7 @@ TransferableTypedData _readWithWic(
         ).asFunction<_Initialize>()(
           converter,
           frame,
-          _guid(arena, _guidWicPixelFormat32bppRgba),
+          _guid(arena, _guidWicPixelFormat32bppPrgba),
           0, // WICBitmapDitherTypeNone
           nullptr,
           0,
@@ -325,12 +325,12 @@ const _iidWicImagingFactory = (
   [0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70],
 );
 
-/// `GUID_WICPixelFormat32bppRGBA`: straight 8-bit RGBA.
-const _guidWicPixelFormat32bppRgba = (
-  0xf5c7ad2d,
-  0x6a8d,
-  0x43dd,
-  [0xa7, 0xa8, 0xa2, 0x99, 0x35, 0x26, 0x1a, 0xe9],
+/// `GUID_WICPixelFormat32bppPRGBA`: premultiplied 8-bit RGBA.
+const _guidWicPixelFormat32bppPrgba = (
+  0x3cc4a650,
+  0xa527,
+  0x4d37,
+  [0xa9, 0x16, 0x31, 0x42, 0xc7, 0xeb, 0xed, 0xba],
 );
 
 /// [guid] laid out as a Windows `GUID`, in memory from [arena].

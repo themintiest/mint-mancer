@@ -585,5 +585,9 @@
   "fullResolution": "Full resolution",
   "@fullResolution": {
     "description": "Chip on the Preview from 100% zoom, when it shows the full-size result rather than its reduced copy."
+  },
+  "exportBusy": "MintMancer is still Exporting. Try again once it has finished.",
+  "@exportBusy": {
+    "description": "Toast when an image is dropped or chosen while the result is still being Exported."
   }
 }

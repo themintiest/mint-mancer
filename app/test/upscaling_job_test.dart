@@ -291,7 +291,7 @@ void main() {
       expect(job['device'], 'cuda:0');
       expect(job['params'], {'target_scale': 3, 'output_format': 'png'});
       final output = job['output_path']! as String;
-      expect(File(output).parent.path, workingFolder.absolute.path);
+      expect(output, startsWith(workingFolder.absolute.path));
       expect(output, endsWith('.png'));
     });
 

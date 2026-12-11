@@ -82,6 +82,7 @@ class PreviewZoomToolbar extends StatelessWidget {
     required this.onActualSize,
   });
 
+  /// Screen pixels per output pixel.
   final double zoom;
   final VoidCallback onZoomIn;
   final VoidCallback onZoomOut;

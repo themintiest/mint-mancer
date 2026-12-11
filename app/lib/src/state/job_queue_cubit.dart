@@ -34,15 +34,12 @@ class JobQueueCubit extends Cubit<JobQueueState> {
   final _session = clock.now().microsecondsSinceEpoch;
   var _count = 0;
 
-  /// What every Job id of this session starts with.
-  String get _idPrefix => 'job-$_session-';
-
   /// Deletes whatever earlier sessions left in the working folder.
-  void removeLeftovers() => _workingFolder.clear(keepPrefix: _idPrefix);
+  void removeLeftovers() => _workingFolder.removeLeftovers();
 
   /// Adds a Job to the queue and returns its id.
   String submit(JobSpec spec) {
-    final id = '$_idPrefix${++_count}';
+    final id = 'job-$_session-${++_count}';
     emit(JobQueueState([...state.jobs, Job(id: id, spec: spec)]));
     _runNext();
     return id;
@@ -90,9 +87,10 @@ class JobQueueCubit extends Cubit<JobQueueState> {
     }
   }
 
-  /// Deletes every output in the working folder, as the App closes.
+  /// Deletes every output of this App in the working folder, as the App
+  /// closes.
   void discardAll() {
-    _workingFolder.clear();
+    _workingFolder.release();
     if (isClosed) return;
     emit(JobQueueState([...state.jobs.where((job) => job.active)]));
   }

@@ -63,8 +63,13 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
 
   /// Keeps the window open while the user decides about a result that
   /// hasn't been Exported, shown in this Workspace.
+  ///
+  /// An Export under way is waited for first, so its file is whole.
   Future<bool> _mayExit() async {
-    final phase = context.read<UpscaleCubit>().state.phase;
+    final upscale = context.read<UpscaleCubit>();
+    await upscale.exportFinished();
+    if (!mounted) return true;
+    final phase = upscale.state.phase;
     if (phase is! UpscaleFinished || phase.exported) return true;
     if (_confirming) return false;
     unawaited(context.read<NavigationCubit>().showWorkspace(WorkspaceId.image));
@@ -98,6 +103,8 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
         return;
       case ImageOffer.busy:
         _toast(l10n.busyDrop);
+      case ImageOffer.exporting:
+        _toast(l10n.exportBusy);
       case ImageOffer.tooManyFiles:
         _toast(l10n.multipleFilesDropped);
       case ImageOffer.needsReplaceConfirmation:
@@ -121,7 +128,9 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
   }
 
   void _exportIfFinished() {
-    if (context.read<UpscaleCubit>().state.phase is UpscaleFinished) {
+    if (context.read<UpscaleCubit>().state.phase case UpscaleFinished(
+      exporting: false,
+    )) {
       unawaited(exportResult(context));
     }
   }

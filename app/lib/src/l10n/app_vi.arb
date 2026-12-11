@@ -110,5 +110,6 @@
   "zoomIn": "Phóng to",
   "zoomOut": "Thu nhỏ",
   "zoomPercent": "{percent}%",
-  "fullResolution": "Độ phân giải đầy đủ"
+  "fullResolution": "Độ phân giải đầy đủ",
+  "exportBusy": "MintMancer vẫn đang xuất ảnh. Hãy thử lại khi đã xong."
 }

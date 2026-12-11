@@ -138,6 +138,7 @@ final class UpscaleFinished extends UpscalePhase {
     required this.outputSize,
     required this.previewIsReduced,
     this.exportedTo,
+    this.exporting = false,
   });
 
   final String jobId;
@@ -158,14 +159,25 @@ final class UpscaleFinished extends UpscalePhase {
 
   bool get exported => exportedTo != null;
 
-  UpscaleFinished withExport(String? exportedTo) => UpscaleFinished(
-    jobId: jobId,
-    output: output,
-    elapsed: elapsed,
-    outputSize: outputSize,
-    previewIsReduced: previewIsReduced,
-    exportedTo: exportedTo,
-  );
+  /// Whether an Export's copy is under way.
+  final bool exporting;
+
+  UpscaleFinished withExport(String? exportedTo) =>
+      _copy(exportedTo: exportedTo, exporting: exporting);
+
+  UpscaleFinished withExporting(bool exporting) =>
+      _copy(exportedTo: exportedTo, exporting: exporting);
+
+  UpscaleFinished _copy({String? exportedTo, required bool exporting}) =>
+      UpscaleFinished(
+        jobId: jobId,
+        output: output,
+        elapsed: elapsed,
+        outputSize: outputSize,
+        previewIsReduced: previewIsReduced,
+        exportedTo: exportedTo,
+        exporting: exporting,
+      );
 }
 
 /// The Image Workspace's state: the chosen image, the Image Upscaling

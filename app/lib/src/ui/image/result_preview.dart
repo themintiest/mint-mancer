@@ -37,6 +37,7 @@ class ResultPreview extends StatefulWidget {
 }
 
 class ResultPreviewState extends State<ResultPreview> {
+  /// The most zoom, in screen pixels per output pixel: 800%.
   static const _maxZoom = 8.0;
   static const _zoomStep = 1.25;
 
@@ -49,7 +50,8 @@ class ResultPreviewState extends State<ResultPreview> {
   /// Whether the zoom follows the canvas's size: Fit.
   var _fitting = true;
 
-  /// Screen pixels per output pixel, when not [_fitting].
+  /// Logical pixels per output pixel, when not [_fitting]. On a scaled
+  /// display, 1:1 (one screen pixel per output pixel) is less than 1.
   var _zoom = 1.0;
 
   /// How far the image's center is from the canvas's center.
@@ -78,8 +80,21 @@ class ResultPreviewState extends State<ResultPreview> {
 
   double get _currentZoom {
     final fit = _fitZoom;
-    return _fitting ? fit : _zoom.clamp(fit, math.max(fit, _maxZoom));
+    return _fitting ? fit : _zoom.clamp(fit, math.max(fit, _mostZoom));
   }
+
+  /// Screen pixels per logical pixel.
+  double get _pixelRatio => MediaQuery.devicePixelRatioOf(context);
+
+  /// The zoom, in logical pixels per output pixel, at which one output pixel
+  /// fills one screen pixel: 1:1.
+  double get _actual => 1 / _pixelRatio;
+
+  double get _mostZoom => _maxZoom / _pixelRatio;
+
+  /// Whether [zoom] shows one output pixel on a screen pixel or more, where
+  /// the full-size output is worth showing.
+  bool _atFullSize(double zoom) => zoom * _pixelRatio >= 0.999;
 
   Offset get _center => _view.center(Offset.zero);
 
@@ -110,7 +125,7 @@ class ResultPreviewState extends State<ResultPreview> {
 
   void zoomOut() => _zoomAt(_currentZoom / _zoomStep, _center);
 
-  void actualSize() => _zoomAt(1, _center);
+  void actualSize() => _zoomAt(_actual, _center);
 
   void fit() => setState(() {
     _fitting = true;
@@ -121,7 +136,7 @@ class ResultPreviewState extends State<ResultPreview> {
   /// it is.
   void _zoomAt(double target, Offset focal) {
     final fit = _fitZoom;
-    final zoom = target.clamp(fit, math.max(fit, _maxZoom)).toDouble();
+    final zoom = target.clamp(fit, math.max(fit, _mostZoom)).toDouble();
     final from = _imageRect(_currentZoom, _pan);
     final x = (focal.dx - from.left) / from.width;
     final y = (focal.dy - from.top) / from.height;
@@ -167,7 +182,7 @@ class ResultPreviewState extends State<ResultPreview> {
     if (_currentZoom > _fitZoom * 1.01) {
       fit();
     } else {
-      _zoomAt(1, _doubleTapAt ?? _center);
+      _zoomAt(_actual, _doubleTapAt ?? _center);
     }
   }
 
@@ -216,7 +231,7 @@ class ResultPreviewState extends State<ResultPreview> {
   /// Asks for the part of the full-size output in view, at 100% or closer.
   void _showFullResolution(Rect image, double zoom) {
     final cubit = _fullResolution;
-    if (cubit == null || zoom < 1) return;
+    if (cubit == null || !_atFullSize(zoom)) return;
     final left = (-image.left / zoom).floor();
     final top = (-image.top / zoom).floor();
     final right = ((_view.width - image.left) / zoom).ceil();
@@ -267,7 +282,7 @@ class ResultPreviewState extends State<ResultPreview> {
           final region = _region;
           final regionImage = _regionImage;
           final fullResolution =
-              zoom >= 1 &&
+              _atFullSize(zoom) &&
               (!widget.finished.previewIsReduced || regionImage != null);
           return Stack(
             key: const ValueKey('preview'),
@@ -299,7 +314,7 @@ class ResultPreviewState extends State<ResultPreview> {
                 left: 12,
                 bottom: 12,
                 child: PreviewZoomToolbar(
-                  zoom: zoom,
+                  zoom: zoom * _pixelRatio,
                   onZoomIn: zoomIn,
                   onZoomOut: zoomOut,
                   onFit: fit,
@@ -329,7 +344,9 @@ class ResultPreviewState extends State<ResultPreview> {
     final viewRect = Offset.zero & _view;
     final visible = image.intersect(viewRect);
     final split = _split * _view.width;
-    final pixelated = zoom >= 2 ? FilterQuality.none : FilterQuality.medium;
+    final pixelated = zoom * _pixelRatio >= 2
+        ? FilterQuality.none
+        : FilterQuality.medium;
     Widget checker() => Positioned.fromRect(
       rect: visible.isEmpty ? Rect.zero : visible,
       child: const PreviewCheckerboard(),
@@ -350,7 +367,7 @@ class ResultPreviewState extends State<ResultPreview> {
               errorBuilder: (_, _, _) => const SizedBox.shrink(),
             ),
           ),
-          if (zoom >= 1 && region != null && regionImage != null)
+          if (_atFullSize(zoom) && region != null && regionImage != null)
             Positioned.fromRect(
               rect: Rect.fromLTWH(
                 image.left + region.left * zoom,
