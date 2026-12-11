@@ -3,8 +3,9 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
+import 'package:mintmancer/src/services/diagnostics_service.dart';
 import 'package:mintmancer/src/services/runtime_packages.dart';
-import 'package:mintmancer/src/services/windows_short_form.dart';
+import 'package:mintmancer/src/services/windows_path_forms.dart';
 
 import 'support/app.dart';
 import 'support/clipboard.dart';
@@ -351,6 +352,40 @@ void main() {
     expect(copied, contains(r'Job: ~\x.png'));
   });
 
+  testWidgets('never contains the home folder in its long form when '
+      '%USERPROFILE% names it by its short form', (tester) async {
+    final folder = Directory('${tempFolder().path}\\Home Of Test User')
+      ..createSync();
+    final longForm = folder.resolveSymbolicLinksSync();
+    final shortForm = windowsShortForm(folder.path)!;
+    final environment = {'USERPROFILE': shortForm};
+
+    final copied = await copyFromAbout(
+      tester,
+      homeFolder: DiagnosticsService.defaultHomeFolder(
+        environment: environment,
+      )!,
+      homeFolderShortForm: DiagnosticsService.defaultHomeFolderShortForm(
+        environment: environment,
+      ),
+      logFolder: logFolderWith(
+        'Job: $longForm\\a.png\n'
+        'Native: ${shortForm.toLowerCase().replaceAll(r'\', '/')}/b.png\n',
+      ),
+    );
+
+    expect(copied, contains(r'Job: ~\a.png'));
+    expect(copied, contains('Native: ~/b.png'));
+    for (final spelling in [longForm, shortForm]) {
+      final lower = spelling.toLowerCase();
+      expect(copied.toLowerCase(), isNot(contains(lower)));
+      expect(
+        copied.toLowerCase(),
+        isNot(contains(lower.replaceAll(r'\', '/'))),
+      );
+    }
+  });
+
   group('the short form Windows gives a folder', () {
     test('names a folder with a long name, in other words', () {
       final folder = Directory('${tempFolder().path}\\Home Of Test User')
@@ -367,6 +402,42 @@ void main() {
       final folder = '${tempFolder().path}\\Missing Home Of Test User';
 
       expect(windowsShortForm(folder), isNull);
+    });
+  });
+
+  test('the long form Windows gives a folder that does not exist is none', () {
+    final folder = '${tempFolder().path}\\Missing Home Of Test User';
+
+    expect(windowsLongForm(folder), isNull);
+  });
+
+  group('the default home folder', () {
+    test('is none without %USERPROFILE%', () {
+      const environment = <String, String>{};
+
+      expect(
+        DiagnosticsService.defaultHomeFolder(environment: environment),
+        isNull,
+      );
+      expect(
+        DiagnosticsService.defaultHomeFolderShortForm(environment: environment),
+        isNull,
+      );
+    });
+
+    test('is %USERPROFILE% as it is, with no short form, when the folder '
+        'does not exist', () {
+      final missing = '${tempFolder().path}\\Missing Home Of Test User';
+      final environment = {'USERPROFILE': missing};
+
+      expect(
+        DiagnosticsService.defaultHomeFolder(environment: environment),
+        missing,
+      );
+      expect(
+        DiagnosticsService.defaultHomeFolderShortForm(environment: environment),
+        isNull,
+      );
     });
   });
 

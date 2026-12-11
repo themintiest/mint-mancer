@@ -26,7 +26,7 @@ from collections.abc import Iterator
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import TracebackType
-from typing import BinaryIO, TextIO
+from typing import BinaryIO, Literal, TextIO
 
 LOG_FILE_NAME = "engine.log"
 # engine.log and four rotated files of 5 MB each: at most 25 MB.
@@ -48,13 +48,16 @@ def log_folder() -> Path:
 class HomeFolderRedactingFormatter(logging.Formatter):
     """Formats records with the home folder replaced by ``~``, tracebacks included.
 
-    The home folder is replaced in its long form and in the short form (8.3 names) that
-    Windows gives it, which it asks for once, here.
+    The home folder is replaced in its long form and in its short form (8.3 names), both as
+    Windows gives them, whichever form `home` is in. It asks Windows once, here.
     """
 
     def __init__(self, fmt: str, home: Path) -> None:
         super().__init__(fmt)
-        self._home = _home_pattern(str(home), _short_form(home))
+        # %USERPROFILE% can name the home folder by its short form: start from the long one.
+        long_form = _ask_windows("GetLongPathNameW", home) or str(home)
+        short_form = _ask_windows("GetShortPathNameW", Path(long_form))
+        self._home = _home_pattern(long_form, short_form)
 
     def format(self, record: logging.LogRecord) -> str:
         text = super().format(record)
@@ -99,28 +102,31 @@ def _either_spelling(long: str, short: str) -> str:
     return "(?:" + "|".join(map(re.escape, spellings)) + ")"
 
 
-def _short_form(folder: Path) -> str | None:
-    """The short form (8.3 names) Windows gives `folder`, or None when it gives none.
+def _ask_windows(
+    function: Literal["GetLongPathNameW", "GetShortPathNameW"], folder: Path
+) -> str | None:
+    """`folder` in its long form or its short form (8.3 names), as Windows' `function` gives
+    it, or None when Windows gives none or gives `folder` back unchanged.
 
-    Windows gives none when the folder doesn't exist, when its volume has 8.3 names turned
-    off, when no part of it is long, or when the call fails. Never raises.
+    Windows gives none when the folder doesn't exist, when the call fails, or for the short
+    form, when the folder's volume has 8.3 names turned off. Never raises.
     """
     if sys.platform != "win32":
         return None
     import ctypes
 
-    get_short_path_name = ctypes.windll.kernel32.GetShortPathNameW
-    long_form = str(folder)
+    ask = getattr(ctypes.windll.kernel32, function)
+    given = str(folder)
     try:
-        size = get_short_path_name(long_form, None, 0)
+        size = ask(given, None, 0)
         if size == 0:
             return None
         buffer = ctypes.create_unicode_buffer(size)
-        length = get_short_path_name(long_form, buffer, size)
+        length = ask(given, buffer, size)
     except (OSError, ctypes.ArgumentError):
         return None
-    # A length of `size` or more means the short form grew between the two calls.
-    if not 0 < length < size or buffer.value == long_form:
+    # A length of `size` or more means the answer grew between the two calls.
+    if not 0 < length < size or buffer.value == given:
         return None
     return buffer.value
 

@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
-import 'package:mintmancer/src/services/windows_short_form.dart';
+import 'package:mintmancer/src/services/windows_path_forms.dart';
 
 /// The App's version: the `version` in pubspec.yaml, without the build number.
 const appVersion = '1.0.0';
@@ -33,12 +33,20 @@ class DiagnosticsService {
     return Directory('$base${separator}MintMancer${separator}logs');
   }
 
-  /// The user's home folder, `%USERPROFILE%`.
-  static String? defaultHomeFolder() => Platform.environment['USERPROFILE'];
+  /// The user's home folder: `%USERPROFILE%` in [environment], the App's own
+  /// by default, in the long form Windows gives it. `%USERPROFILE%` can name
+  /// it by its short form.
+  static String? defaultHomeFolder({Map<String, String>? environment}) =>
+      switch ((environment ?? Platform.environment)['USERPROFILE']) {
+        final home? => windowsLongForm(home) ?? home,
+        null => null,
+      };
 
   /// The short form (8.3 names) Windows gives the user's home folder, if it
   /// gives one.
-  static String? defaultHomeFolderShortForm() => switch (defaultHomeFolder()) {
+  static String? defaultHomeFolderShortForm({
+    Map<String, String>? environment,
+  }) => switch (defaultHomeFolder(environment: environment)) {
     final home? => windowsShortForm(home),
     null => null,
   };

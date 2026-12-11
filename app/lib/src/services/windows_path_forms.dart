@@ -1,0 +1,55 @@
+import 'dart:ffi';
+import 'dart:io';
+
+import 'package:ffi/ffi.dart';
+
+/// `GetShortPathNameW` and `GetLongPathNameW`, which share one signature.
+typedef _PathFormNative = Uint32 Function(
+  Pointer<Utf16> path,
+  Pointer<Utf16> answer,
+  Uint32 length,
+);
+typedef _PathForm = int Function(
+  Pointer<Utf16> path,
+  Pointer<Utf16> answer,
+  int length,
+);
+
+/// The short form (8.3 names) Windows gives [path], such as
+/// `C:\Users\JOHNDO~1` for `C:\Users\John Doe`, from `GetShortPathNameW`.
+///
+/// Null when Windows gives none: when [path] doesn't exist, when its volume
+/// has 8.3 names turned off, when no part of it is long, or when the call
+/// fails. Never throws.
+String? windowsShortForm(String path) => _askWindows('GetShortPathNameW', path);
+
+/// The long form Windows gives [path], such as `C:\Users\John Doe` for
+/// `C:\Users\JOHNDO~1`, from `GetLongPathNameW`.
+///
+/// Null when Windows gives none: when [path] doesn't exist, when it gives
+/// [path] back unchanged, or when the call fails. Never throws.
+String? windowsLongForm(String path) => _askWindows('GetLongPathNameW', path);
+
+/// [path] as the `kernel32` [function] gives it, or null when it gives none
+/// or gives [path] back unchanged.
+String? _askWindows(String function, String path) {
+  if (!Platform.isWindows) return null;
+  try {
+    final ask = DynamicLibrary.open('kernel32.dll')
+        .lookupFunction<_PathFormNative, _PathForm>(function);
+    return using((arena) {
+      final given = path.toNativeUtf16(allocator: arena);
+      final size = ask(given, nullptr, 0);
+      if (size == 0) return null;
+      final buffer = arena<Uint16>(size).cast<Utf16>();
+      final length = ask(given, buffer, size);
+      // A length of size or more means the answer grew between the calls.
+      if (length == 0 || length >= size) return null;
+      final answer = buffer.toDartString(length: length);
+      return answer == path ? null : answer;
+    });
+  } on ArgumentError {
+    // kernel32 or the function couldn't be loaded, or memory not allocated.
+    return null;
+  }
+}

@@ -123,6 +123,36 @@ def test_log_lines_never_contain_the_home_folder_s_short_form(
     assert "native library loaded from ~/lib.dll" in log
 
 
+def test_log_lines_never_contain_the_home_folder_s_long_form_when_it_is_given_short(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    # %USERPROFILE% can be set to the home folder's short form, while the Job's files,
+    # tracebacks and native libraries still name it by its long form.
+    home = tmp_path / "Home Of Test User"
+    home.mkdir()
+    short_form = windows_short_form(home)
+    if short_form is None or short_form.lower() == str(home).lower():
+        pytest.skip("Windows gives the folder no short form")
+    short_home = Path(short_form)
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": short_form, "HOME": short_form},
+        fail=f"could not read {home / 'holiday.png'}",
+        stderr=f"native library loaded from {home.as_posix().upper()}/lib.dll",
+    )
+    write_image(home / "input.png", 8, 8)
+
+    run_job(engine, job_run(home))
+    stop(engine)
+
+    log = engine.log()
+    assert "Traceback" in log
+    for spelling in (home, short_home):
+        assert str(spelling).lower() not in log.lower()
+        assert spelling.as_posix().lower() not in log.lower()
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "native library loaded from ~/lib.dll" in log
+
+
 def test_the_engine_starts_and_logs_when_the_home_folder_does_not_exist(
     start_engine_with_fake: StartEngine, tmp_path: Path
 ):
