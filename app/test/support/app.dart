@@ -42,6 +42,9 @@ Directory tempFolder() {
 /// The home folder the App sees in tests.
 const testHomeFolder = r'C:\Users\Test';
 
+/// The Windows version the App sees in tests, as Dart reports it.
+const testWindowsVersion = '"Windows 10 Pro" 10.0 (Build 19045)';
+
 /// An Engine that starts but never answers, so the App stays in "starting".
 Future<EngineProcess> silentEngine() => Completer<EngineProcess>().future;
 
@@ -54,8 +57,9 @@ const minimumWindowSize = Size(900, 600);
 /// Pumps the whole App in a window of [windowSize], loading its settings from
 /// [settingsFile] (a new temporary one by default), and returns its
 /// [SettingsCubit]. The Engine's log is read from [logFolder], an empty
-/// temporary folder by default, and the home folder is [homeFolder]. Job
-/// outputs go to [workingFolder], a new temporary folder by default.
+/// temporary folder by default, the home folder is [homeFolder] and the
+/// Windows version is [windowsVersion]. Job outputs go to [workingFolder], a
+/// new temporary folder by default.
 ///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
@@ -66,6 +70,7 @@ Future<SettingsCubit> pumpApp(
   Directory? logFolder,
   Directory? workingFolder,
   String homeFolder = testHomeFolder,
+  String windowsVersion = testWindowsVersion,
   bool settle = true,
   Size windowSize = defaultWindowSize,
 }) async {
@@ -78,6 +83,7 @@ Future<SettingsCubit> pumpApp(
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),
     homeFolder: homeFolder,
+    windowsVersion: windowsVersion,
   );
   await tester.pumpWidget(
     MintMancerApp(

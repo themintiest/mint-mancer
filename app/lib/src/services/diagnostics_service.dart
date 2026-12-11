@@ -16,8 +16,11 @@ const appVersion = '1.0.0';
 /// Diagnostics are in English, whatever the App's language, and never contain
 /// the user's home folder: it is replaced with `~`.
 class DiagnosticsService {
-  DiagnosticsService({required this.logFolder, required String? homeFolder})
-    : _home = _homePattern(homeFolder);
+  DiagnosticsService({
+    required this.logFolder,
+    required String? homeFolder,
+    required this.windowsVersion,
+  }) : _home = _homePattern(homeFolder);
 
   /// The Engine's log folder: `%LOCALAPPDATA%\MintMancer\logs`.
   static Directory defaultLogFolder() {
@@ -30,6 +33,10 @@ class DiagnosticsService {
   /// The user's home folder, `%USERPROFILE%`.
   static String? defaultHomeFolder() => Platform.environment['USERPROFILE'];
 
+  /// The Windows version as Dart reports it, for example
+  /// `"Windows 10 Pro" 10.0 (Build 19045)`.
+  static String defaultWindowsVersion() => Platform.operatingSystemVersion;
+
   /// How many lines of the log the diagnostics end with.
   static const logLines = 200;
 
@@ -37,6 +44,7 @@ class DiagnosticsService {
   static const _maxBytesPerFile = 256 * 1024;
 
   final Directory logFolder;
+  final String windowsVersion;
   final RegExp? _home;
 
   /// The diagnostics text. [engine] describes the Engine's state, [launch]
@@ -56,7 +64,7 @@ class DiagnosticsService {
     final text = [
       'MintMancer diagnostics',
       'App version: $appVersion',
-      'Windows: ${Platform.operatingSystemVersion}',
+      'Windows: ${_windows(windowsVersion)}',
       'Engine: $engine',
       if (launch != null) ..._launch(launch),
       if (startFailure != null) ..._startFailure(startFailure),
@@ -93,6 +101,22 @@ class DiagnosticsService {
 
   String _withoutHome(String text) =>
       _home == null ? text : text.replaceAll(_home, '~');
+
+  /// [version] as Dart reports it, `"<name>" <major>.<minor> (Build <n>)`,
+  /// with Windows 11 named as such. Dart takes the name from the registry's
+  /// `ProductName`, which still says Windows 10 on Windows 11, so a name that
+  /// starts with `Windows 10` becomes `Windows 11` from build 22000 on.
+  /// Anything else is kept as it is.
+  static String _windows(String version) {
+    final build = RegExp(r'^"Windows 10(?: [^"]*)?" \d+\.\d+ \(Build (\d+)\)$')
+        .firstMatch(version)
+        ?.group(1);
+    final number = build == null ? null : int.tryParse(build);
+    if (number == null || number < _firstWindows11Build) return version;
+    return version.replaceFirst('"Windows 10', '"Windows 11');
+  }
+
+  static const _firstWindows11Build = 22000;
 
   static List<String> _launch(EngineLaunch launch) {
     final pythonFrom = _source(
