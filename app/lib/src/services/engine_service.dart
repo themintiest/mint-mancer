@@ -5,7 +5,7 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 
 export 'package:mintmancer/src/engine_client/engine_process.dart'
-    show EngineStartFailure;
+    show EngineLaunch, EngineStartFailure;
 
 /// The protocol version this App speaks. Must equal `x-protocol-version` in
 /// protocol/protocol.schema.json.
@@ -49,6 +49,11 @@ class EngineService {
 
   final EngineStarter _start;
   EngineConnection? _connection;
+  EngineLaunch? _launch;
+
+  /// What the Engine was started with by the last [connect], once that has
+  /// started it; null before. It stays after the Engine stops.
+  EngineLaunch? get launch => _launch;
 
   /// Starts the Engine and runs `engine.hello`.
   ///
@@ -56,8 +61,10 @@ class EngineService {
   /// version, and [EngineStartFailure] if it can't be started, or stops or
   /// misbehaves before answering.
   Future<EngineInfo> connect() async {
+    _launch = null;
     final connection = await EngineConnection.start(_start);
     _connection = connection;
+    _launch = connection.launch;
     final Map<String, Object?> result;
     try {
       result = await connection.call('engine.hello');

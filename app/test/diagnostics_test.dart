@@ -3,10 +3,12 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
+import 'package:mintmancer/src/services/runtime_packages.dart';
 
 import 'support/app.dart';
 import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
+import 'support/packages.dart';
 
 /// An unexpected failure as the Engine logs it.
 const crash = '''
@@ -298,7 +300,11 @@ void main() {
       final clipboard = mockClipboard(tester);
       await pumpApp(
         tester,
-        engineProcessStarter(environment: environment, release: release),
+        engineProcessStarter(
+          environment: {'LOCALAPPDATA': tempFolder().path, ...environment},
+          release: release,
+          readRuntimePackages: readRuntimePackages,
+        ),
         settle: false,
       );
       // Starting a process is real I/O, outside the test's fake clock.
@@ -406,6 +412,11 @@ void main() {
           r'  Python: ~\mintmancer\engine\.venv\Scripts\python.exe'
           '\n'
           '  Python from: MINTMANCER_ENGINE_PYTHON\n'
+          r'  Packages folder: ~\mintmancer\engine\.dev-packages'
+          '\n'
+          '  Packages folder from: MINTMANCER_PACKAGES_DIR\n'
+          '  Runtime packages:\n'
+          '    (none)\n'
           '  Exit code: 3\n'
           '  Stderr before the handshake:\n'
           '    Traceback (most recent call last):\n'
@@ -438,6 +449,166 @@ void main() {
           .split('\n\nDevices:')
           .first;
       expect(stderr.length, lessThan(6 * 1024));
+    });
+  });
+
+  group('the packages folder', () {
+    /// Starts the App with its real Engine starter, in a debug build unless
+    /// [release], reading its environment variables from [environment], with
+    /// [home] as the home folder and a fake Engine in place of the Engine's
+    /// process, and copies the diagnostics from About.
+    Future<String> copyAfterStart(
+      WidgetTester tester, {
+      required Map<String, String> environment,
+      required Directory home,
+      bool release = false,
+    }) async {
+      final clipboard = mockClipboard(tester);
+      final engine = FakeEngine(hello: helloResult());
+      await pumpApp(
+        tester,
+        engineProcessStarter(
+          environment: environment,
+          release: release,
+          readRuntimePackages: readRuntimePackages,
+          spawn: engine.spawn,
+        ),
+        homeFolder: home.path,
+        settle: false,
+      );
+      await pumpUntilSpawned(tester, engine);
+      await openAbout(tester);
+      return copyDiagnostics(tester, clipboard);
+    }
+
+    void expectNoHomeFolder(String copied, Directory home) {
+      expect(copied.toLowerCase(), isNot(contains(home.path.toLowerCase())));
+    }
+
+    testWidgets('names the folder from MINTMANCER_PACKAGES_DIR', (
+      tester,
+    ) async {
+      final home = tempFolder();
+
+      final copied = await copyAfterStart(
+        tester,
+        home: home,
+        environment: {
+          enginePythonVariable:
+              '${home.path}\\mintmancer\\engine\\.venv\\Scripts\\python.exe',
+          packagesFolderVariable:
+              '${home.path}\\mintmancer\\engine\\.dev-packages',
+          'LOCALAPPDATA': '${home.path}\\AppData\\Local',
+        },
+      );
+
+      expect(
+        copied,
+        contains(
+          'Engine: ready\n'
+          r'  Python: ~\mintmancer\engine\.venv\Scripts\python.exe'
+          '\n'
+          '  Python from: MINTMANCER_ENGINE_PYTHON\n'
+          r'  Packages folder: ~\mintmancer\engine\.dev-packages'
+          '\n'
+          '  Packages folder from: MINTMANCER_PACKAGES_DIR\n'
+          '  Runtime packages:\n'
+          '    (none)\n'
+          '\n'
+          'Devices:\n',
+        ),
+      );
+      expectNoHomeFolder(copied, home);
+    });
+
+    testWidgets('names the default folder', (tester) async {
+      final home = tempFolder();
+
+      final copied = await copyAfterStart(
+        tester,
+        home: home,
+        environment: {'LOCALAPPDATA': '${home.path}\\AppData\\Local'},
+      );
+
+      expect(
+        copied,
+        contains(
+          r'  Packages folder: ~\AppData\Local\MintMancer\packages'
+          '\n'
+          '  Packages folder from: the default folder '
+          '(MINTMANCER_PACKAGES_DIR is not set)\n',
+        ),
+      );
+      expectNoHomeFolder(copied, home);
+    });
+
+    testWidgets('says that a release build ignored MINTMANCER_PACKAGES_DIR', (
+      tester,
+    ) async {
+      final home = tempFolder();
+
+      final copied = await copyAfterStart(
+        tester,
+        home: home,
+        environment: {
+          packagesFolderVariable:
+              '${home.path}\\mintmancer\\engine\\.dev-packages',
+          'LOCALAPPDATA': '${home.path}\\AppData\\Local',
+        },
+        release: true,
+      );
+
+      expect(
+        copied,
+        contains(
+          r'  Packages folder: ~\AppData\Local\MintMancer\packages'
+          '\n'
+          '  Packages folder from: the default folder '
+          '(MINTMANCER_PACKAGES_DIR is ignored in a release build)\n',
+        ),
+      );
+      expect(copied, isNot(contains('.dev-packages')));
+      expectNoHomeFolder(copied, home);
+    });
+
+    testWidgets('lists the Runtime packages on the import path and those '
+        'skipped, with why', (tester) async {
+      final home = tempFolder();
+      final packages = Directory('${home.path}\\packages');
+      installPackage(packages, runtimeManifest('torch-cuda', '2.5.1'));
+      installPackage(
+        packages,
+        runtimeManifest(
+          'torch-cuda',
+          '2.6.0',
+          importPaths: ['${home.path.replaceAll(r'\', '/')}/torch'],
+        ),
+        valid: false,
+      );
+      installManifestText(packages, 'ncnn-vulkan', '1.0.0', 'not JSON');
+      installPackage(packages, modelManifest('realesrgan-x4plus', '1.0.0'));
+
+      final copied = await copyAfterStart(
+        tester,
+        home: home,
+        environment: {
+          packagesFolderVariable: packages.path,
+          'LOCALAPPDATA': '${home.path}\\AppData\\Local',
+        },
+      );
+
+      expect(
+        copied,
+        contains(
+          '  Runtime packages:\n'
+          '    ncnn-vulkan 1.0.0: skipped: package.json is not JSON\n'
+          '    torch-cuda 2.6.0: skipped: an import path breaks the '
+          'RelativePath rule: "~/torch"\n'
+          '    torch-cuda 2.5.1: on the import path\n'
+          '\n',
+        ),
+      );
+      expectNoHomeFolder(copied, home);
     });
   });
 

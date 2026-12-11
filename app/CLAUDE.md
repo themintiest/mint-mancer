@@ -15,19 +15,22 @@ flutter test
 
 ## Running
 
-In a debug build the App starts the Engine with the Python named by `MINTMANCER_ENGINE_PYTHON`, or with `engine/python/python.exe` next to the App's executable when it is unset. A release build always uses `engine/python/python.exe` and ignores the variable.
+The App starts the Engine as `python -m mintmancer_engine --packages-dir <packages folder>`. In a debug build the Python is the one named by `MINTMANCER_ENGINE_PYTHON` and the packages folder the one named by `MINTMANCER_PACKAGES_DIR`, each when it is set. Otherwise the App uses `engine/python/python.exe` next to its executable and `%LOCALAPPDATA%\MintMancer\packages\`. A release build always uses those two and ignores both variables.
 
-For development, run `uv sync --group torch-cuda` in `engine/`, so that the Engine has PyTorch, then set the variable once for your user and restart your IDE or terminal so that it sees it:
+The App reads the installed Runtime packages' manifests in the packages folder and puts their `runtime.import_paths` folders on the Engine's `PYTHONPATH`, in order of Package id, replacing any `PYTHONPATH` it inherited. Of several versions of one Runtime package, only the newest one whose manifest the App can read is used. A Package with an import path that breaks the `RelativePath` rule of `protocol/package.schema.json`, or that holds `;` or a control character, is skipped, as is an unreadable or malformed manifest, or a runtime with both `import_paths` and `executable`.
+
+For development, run `uv sync --group torch-cuda` in `engine/` so that the Engine has PyTorch, and build the development Model package into `engine/.dev-packages/` (see "Runtimes and Models in development" in `engine/CLAUDE.md`). Then set both variables once for your user and restart your IDE or terminal so that it sees them:
 
 ```bat
 setx MINTMANCER_ENGINE_PYTHON "<repo>\engine\.venv\Scripts\python.exe"
+setx MINTMANCER_PACKAGES_DIR "<repo>\engine\.dev-packages"
 ```
 
-A plain `uv sync` gives an Engine without PyTorch, and the App then reports that no upscaling Model is usable. For the development Model package, see "Runtimes and Models in development" in `engine/CLAUDE.md`.
+A plain `uv sync` gives an Engine without PyTorch, and the App then reports that no upscaling Model is usable.
 
 The shared run configuration `.run/MintMancer.run.xml` sets no environment variables: IntelliJ's Flutter run configurations pass `$PROJECT_DIR$` through unexpanded.
 
-When the Engine fails to start, **Copy diagnostics** says which Python the App tried and where that path came from, the start error or exit code, and the start of the Engine's stderr. Once it has started, it lists the Devices, Runtimes, Models and installed Packages the Engine reported, with their reason codes.
+**Copy diagnostics** says which Python and packages folder the App started the Engine with, where each came from, and which Runtime packages it put on the import path or skipped, and why. When the Engine fails to start, it adds the start error or exit code and the start of the Engine's stderr. Once it has started, it lists the Devices, Runtimes, Models and installed Packages the Engine reported, with their reason codes.
 
 ## Layout
 
