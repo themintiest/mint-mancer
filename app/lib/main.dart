@@ -23,6 +23,7 @@ Future<void> main() async {
   final diagnostics = DiagnosticsService(
     logFolder: DiagnosticsService.defaultLogFolder(),
     homeFolder: DiagnosticsService.defaultHomeFolder(),
+    windowsVersion: DiagnosticsService.defaultWindowsVersion(),
   );
   runApp(
     MintMancerApp(

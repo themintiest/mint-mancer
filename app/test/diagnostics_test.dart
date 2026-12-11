@@ -54,12 +54,14 @@ void main() {
     WidgetTester tester, {
     EngineStarter? engine,
     Directory? logFolder,
+    String windowsVersion = testWindowsVersion,
   }) async {
     final clipboard = mockClipboard(tester);
     await pumpApp(
       tester,
       engine ?? FakeEngine(hello: helloResult()).start,
       logFolder: logFolder,
+      windowsVersion: windowsVersion,
     );
     await openAbout(tester);
     return copyDiagnostics(tester, clipboard);
@@ -101,6 +103,65 @@ void main() {
     );
     expect(copied, endsWith('first line\nlast line\n'));
     expect(find.text('Diagnostics copied to the clipboard.'), findsOneWidget);
+  });
+
+  group('the Windows line', () {
+    testWidgets('names Windows 11, which Windows still calls Windows 10', (
+      tester,
+    ) async {
+      final copied = await copyFromAbout(
+        tester,
+        windowsVersion: '"Windows 10 Pro" 10.0 (Build 26300)',
+      );
+
+      expect(
+        copied,
+        contains('\nWindows: "Windows 11 Pro" 10.0 (Build 26300)\n'),
+      );
+    });
+
+    testWidgets('Windows 11 starts at build 22000', (tester) async {
+      final copied = await copyFromAbout(
+        tester,
+        windowsVersion: '"Windows 10 Home" 10.0 (Build 22000)',
+      );
+
+      expect(
+        copied,
+        contains('\nWindows: "Windows 11 Home" 10.0 (Build 22000)\n'),
+      );
+    });
+
+    testWidgets('keeps Windows 10 below build 22000', (tester) async {
+      final copied = await copyFromAbout(
+        tester,
+        windowsVersion: '"Windows 10 Pro" 10.0 (Build 19045)',
+      );
+
+      expect(
+        copied,
+        contains('\nWindows: "Windows 10 Pro" 10.0 (Build 19045)\n'),
+      );
+    });
+
+    testWidgets('copies a version in another shape as it is', (tester) async {
+      final copied = await copyFromAbout(
+        tester,
+        windowsVersion: '"Windows 10 Pro" (Build 26300)',
+      );
+
+      expect(copied, contains('\nWindows: "Windows 10 Pro" (Build 26300)\n'));
+    });
+
+    testWidgets('copies a build number too long to read as it is', (
+      tester,
+    ) async {
+      const version = '"Windows 10 Pro" 10.0 (Build 99999999999999999999)';
+
+      final copied = await copyFromAbout(tester, windowsVersion: version);
+
+      expect(copied, contains('\nWindows: $version\n'));
+    });
   });
 
   testWidgets('says why a Device is unusable, as codes', (tester) async {
