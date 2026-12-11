@@ -115,13 +115,43 @@ const fakeEngineLaunch = EngineLaunch(
   packagesSource: LaunchSource.variable,
 );
 
+/// Each time the App starts the Engine, as it does again after the Engine
+/// stops, a new [FakeEngine] made by [make]. Start them with [start] in place
+/// of the App's Engine starter, or with [spawn] in place of the process start
+/// inside it.
+class FakeEngines {
+  FakeEngines(this.make);
+
+  final FakeEngine Function() make;
+
+  /// Every fake started so far, oldest first.
+  final started = <FakeEngine>[];
+
+  /// The fake started last.
+  FakeEngine get current => started.last;
+
+  /// An [EngineStarter] that starts a new fake.
+  Future<EngineProcess> start() async => _add(make());
+
+  /// An [EngineSpawn] that starts a new fake.
+  Future<EngineProcess> spawn(EngineLaunch launch) =>
+      _add(make()).spawn(launch);
+
+  FakeEngine _add(FakeEngine engine) {
+    started.add(engine);
+    return engine;
+  }
+}
+
 /// Stands in for the Engine process. It validates every message against the
 /// protocol schema, writes [stderrText] to stderr as it starts, answers
 /// `engine.hello` with [hello] (with a null [hello] it exits with
 /// [exitCodeWithoutHello] without answering), and holds each `job.run` until the test ends
 /// the Job with [succeed], [fail] or [crash], reporting [progress] meanwhile.
 /// It answers `job.cancel` at once and then fails the Job with `cancelled`,
-/// as the real Engine does, unless [cancelStopsJob] is false.
+/// as the real Engine does, unless [cancelStopsJob] is false. With
+/// [hangsOnCancel] it neither answers `job.cancel` nor stops the Job, as an
+/// Engine stuck inside a Runtime would.
 ///
 /// Start it with [start] in place of the App's Engine starter, or with
 /// [spawn] in place of the process start inside it, to see the [arguments]
@@ -136,6 +166,7 @@ class FakeEngine implements EngineProcess {
     this.exitCodeWithoutHello = 1,
     this.validateResponses = true,
     this.cancelStopsJob = true,
+    this.hangsOnCancel = false,
   }) {
     if (stderrText.isNotEmpty) _stderr.add(utf8.encode(stderrText));
     _stdin.stream
@@ -149,6 +180,7 @@ class FakeEngine implements EngineProcess {
   final int exitCodeWithoutHello;
   final bool validateResponses;
   final bool cancelStopsJob;
+  final bool hangsOnCancel;
   final _stdin = StreamController<List<int>>();
   final _stdout = StreamController<List<int>>();
   final _stderr = StreamController<List<int>>();
@@ -301,6 +333,7 @@ class FakeEngine implements EngineProcess {
         runningJob = request;
       case 'job.cancel':
         expectValid(request, 'JobCancelRequest');
+        if (hangsOnCancel) return;
         _send({
           'jsonrpc': '2.0',
           'id': request['id'],

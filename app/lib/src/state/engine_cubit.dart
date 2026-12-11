@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
@@ -72,7 +74,8 @@ class EngineIncompatible extends EngineState {
   final EngineLaunch? launch;
 }
 
-/// The Engine couldn't be started, or stopped during the handshake.
+/// The Engine couldn't be started, or stopped during the handshake, or a
+/// restarted Engine stopped again before it ran a Job.
 class EngineFailed extends EngineState {
   const EngineFailed([this.startFailure]);
 
@@ -85,10 +88,35 @@ class EngineFailed extends EngineState {
 
 /// Starts the Engine and holds what its handshake reported. Closing the Cubit
 /// stops the Engine.
+///
+/// When the Engine stops on its own, or is ended because a cancelled Job
+/// didn't stop, the Cubit starts it again. A restarted Engine that stops
+/// again before it ran a Job isn't restarted: the Engine has failed.
 class EngineCubit extends Cubit<EngineState> {
-  EngineCubit(this._service) : super(const EngineStarting());
+  EngineCubit(this._service) : super(const EngineStarting()) {
+    _stops = _service.stopped.listen((_) => _restart());
+  }
 
   final EngineService _service;
+  late final StreamSubscription<void> _stops;
+
+  /// Whether the Engine running now was started by [_restart].
+  var _restarted = false;
+
+  /// Whether a Job ran on the Engine running now.
+  var _ranJob = false;
+
+  Future<void> _restart() async {
+    if (isClosed) return;
+    if (_restarted && !_ranJob) {
+      emit(const EngineFailed());
+      return;
+    }
+    _restarted = true;
+    _ranJob = false;
+    emit(const EngineStarting());
+    await start();
+  }
 
   /// Starts the Engine and runs the handshake.
   Future<void> start() async {
@@ -128,7 +156,10 @@ class EngineCubit extends Cubit<EngineState> {
   Future<JobOutput> runJob(
     JobRequest job, {
     void Function(int done, int total)? onProgress,
-  }) => _service.runJob(job, onProgress: onProgress);
+  }) {
+    _ranJob = true;
+    return _service.runJob(job, onProgress: onProgress);
+  }
 
   /// Asks the Engine to stop a Job. See [EngineService.cancelJob].
   Future<void> cancelJob(String jobId) => _service.cancelJob(jobId);
@@ -136,6 +167,7 @@ class EngineCubit extends Cubit<EngineState> {
   @override
   Future<void> close() async {
     await _service.stop();
+    await _stops.cancel();
     return super.close();
   }
 }

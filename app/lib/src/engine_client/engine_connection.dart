@@ -62,6 +62,10 @@ class EngineConnection {
   final _notifications = StreamController<Map<String, Object?>>.broadcast();
   var _nextId = 1;
   var _closed = false;
+  final _done = Completer<void>();
+
+  /// Completes when the Engine has stopped, or [close] has ended it.
+  Future<void> get done => _done.future;
 
   /// The notifications the Engine sends, such as `job.progress`: each one's
   /// whole message.
@@ -130,6 +134,7 @@ class EngineConnection {
     _process.kill();
     _failPending('the Engine was stopped');
     unawaited(_notifications.close());
+    _done.complete();
   }
 
   void _onLine(String line) {
@@ -176,9 +181,11 @@ class EngineConnection {
 
   void _onDone() {
     _stdoutEnded = true;
+    if (_closed) return;
     _closed = true;
     _failPending('the Engine stopped');
     unawaited(_notifications.close());
+    _done.complete();
   }
 
   void _failPending(String reason) {

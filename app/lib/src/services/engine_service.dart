@@ -43,13 +43,34 @@ class ProtocolMismatchException implements Exception {
       'ProtocolMismatchException(found $found, expected $expected)';
 }
 
+/// How long a cancelled Job has to stop before the App ends the Engine.
+const cancelTimeout = Duration(seconds: 5);
+
 /// Starts the Engine, runs the handshake, runs Jobs and stops the Engine.
+///
+/// Each [connect] starts the Engine with the same starter, so a restart uses
+/// the same command, packages folder and import path, read afresh.
 class EngineService {
   EngineService(this._start);
 
   final EngineStarter _start;
   EngineConnection? _connection;
   EngineLaunch? _launch;
+  final _stopped = StreamController<void>.broadcast(sync: true);
+
+  /// The Job [runJob] is running, or null.
+  String? _runningJobId;
+
+  /// Whether the user asked to stop the running Job.
+  var _cancelling = false;
+
+  /// Ends the Engine when the cancelled Job doesn't stop in time.
+  Timer? _cancelTimer;
+
+  /// An event each time the Engine stops after its handshake other than
+  /// through [stop]: it crashed, or the App ended it because a cancelled Job
+  /// didn't stop within [cancelTimeout]. [connect] starts it again.
+  Stream<void> get stopped => _stopped.stream;
 
   /// What the Engine was started with by the last [connect], once that has
   /// started it; null before. It stays after the Engine stops.
@@ -79,6 +100,13 @@ class EngineService {
         expected: protocolVersion,
       );
     }
+    unawaited(
+      connection.done.then((_) {
+        if (_connection != connection) return; // [stop] ended it.
+        _connection = null;
+        _stopped.add(null);
+      }),
+    );
     return EngineInfo(
       engineVersion: result['engine_version'] as String? ?? '',
       devices: [
@@ -139,13 +167,16 @@ class EngineService {
   /// [onProgress] as unit-free `done` and `total`.
   ///
   /// Throws [JobFailedException] when the Job fails, is cancelled, or the
-  /// Engine stops ([engineCrashedCode]).
+  /// Engine stops ([engineCrashedCode]; [cancelledCode] when the Job was
+  /// being cancelled).
   Future<JobOutput> runJob(
     JobRequest job, {
     void Function(int done, int total)? onProgress,
   }) async {
     final connection = _connection;
     if (connection == null) throw const JobFailedException(engineCrashedCode);
+    _runningJobId = job.jobId;
+    _cancelling = false;
     final progress = connection.notifications.listen((message) {
       final params = message['params'];
       if (message['method'] != 'job.progress' ||
@@ -182,17 +213,29 @@ class EngineService {
         _ => 'internal',
       });
     } on EngineConnectionException {
-      throw const JobFailedException(engineCrashedCode);
+      throw JobFailedException(_cancelling ? cancelledCode : engineCrashedCode);
     } finally {
       unawaited(progress.cancel());
+      _runningJobId = null;
+      _cancelling = false;
+      _cancelTimer?.cancel();
+      _cancelTimer = null;
     }
   }
 
   /// Asks the Engine to stop the Job [jobId]. The Job's [runJob] then fails
-  /// with [cancelledCode], unless it finished first.
+  /// with [cancelledCode], unless it finished first. When it hasn't stopped
+  /// within [cancelTimeout], the App ends the Engine, and [stopped] reports
+  /// it.
   Future<void> cancelJob(String jobId) async {
+    final connection = _connection;
+    if (connection == null) return;
+    if (_runningJobId == jobId && !_cancelling) {
+      _cancelling = true;
+      _cancelTimer = Timer(cancelTimeout, () => unawaited(connection.close()));
+    }
     try {
-      await _connection?.call('job.cancel', {'job_id': jobId});
+      await connection.call('job.cancel', {'job_id': jobId});
     } on Exception {
       // The Engine stopped: the Job's own [runJob] reports that.
     }

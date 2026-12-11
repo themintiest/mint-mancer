@@ -90,8 +90,8 @@ class _Ready extends StatelessWidget {
               'out_of_memory' => l10n.errorOutOfMemory,
               unsupportedInputCode => l10n.errorUnsupportedInput,
               modelUnavailableCode => l10n.errorModelUnavailable,
-              // `engine_crashed`, `internal`, and any code from a newer
-              // Engine.
+              engineCrashedCode => l10n.errorEngineCrashed,
+              // `internal`, and any code from a newer Engine.
               _ => l10n.errorGeneric,
             },
             action: code == unsupportedInputCode

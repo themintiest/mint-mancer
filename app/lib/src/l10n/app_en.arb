@@ -458,6 +458,10 @@
   "@errorGeneric": {
     "description": "The Job failed for any other reason, including one this version doesn't know."
   },
+  "errorEngineCrashed": "MintMancer’s processing engine stopped unexpectedly. It has restarted, so you can try again.",
+  "@errorEngineCrashed": {
+    "description": "The Job stopped because the Engine stopped (engine_crashed). The App has restarted it."
+  },
   "errorModelUnavailable": "The upscaling Model can’t be used right now. Restart MintMancer and try again. If this keeps happening, reinstall MintMancer.",
   "@errorModelUnavailable": {
     "description": "The Job failed because the Engine can't use the Model the App chose (model_unavailable)."
