@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
+import 'package:mintmancer/src/services/windows_short_form.dart';
 
 /// The App's version: the `version` in pubspec.yaml, without the build number.
 const appVersion = '1.0.0';
@@ -14,13 +15,15 @@ const appVersion = '1.0.0';
 /// and the end of the Engine's log.
 ///
 /// Diagnostics are in English, whatever the App's language, and never contain
-/// the user's home folder: it is replaced with `~`.
+/// the user's home folder: it is replaced with `~`, in its long form and in
+/// its short form (8.3 names).
 class DiagnosticsService {
   DiagnosticsService({
     required this.logFolder,
     required String? homeFolder,
+    required String? homeFolderShortForm,
     required this.windowsVersion,
-  }) : _home = _homePattern(homeFolder);
+  }) : _home = _homePattern(homeFolder, homeFolderShortForm);
 
   /// The Engine's log folder: `%LOCALAPPDATA%\MintMancer\logs`.
   static Directory defaultLogFolder() {
@@ -32,6 +35,13 @@ class DiagnosticsService {
 
   /// The user's home folder, `%USERPROFILE%`.
   static String? defaultHomeFolder() => Platform.environment['USERPROFILE'];
+
+  /// The short form (8.3 names) Windows gives the user's home folder, if it
+  /// gives one.
+  static String? defaultHomeFolderShortForm() => switch (defaultHomeFolder()) {
+    final home? => windowsShortForm(home),
+    null => null,
+  };
 
   /// The Windows version as Dart reports it, for example
   /// `"Windows 10 Pro" 10.0 (Build 19045)`.
@@ -235,16 +245,44 @@ class DiagnosticsService {
 
   /// Matches [home] in any case, with either slash, but not as the start of a
   /// longer name: `C:\Users\ann` doesn't match in `C:\Users\anna`.
-  static RegExp? _homePattern(String? home) {
-    final parts = (home ?? '')
-        .split(RegExp(r'[\\/]+'))
-        .where((part) => part.isNotEmpty)
-        .toList();
+  ///
+  /// Each part of [home] matches its long spelling or its spelling in
+  /// [shortForm], so a path that mixes them, such as
+  /// `D:\Long Profiles\JOHNDO~1`, matches too.
+  static RegExp? _homePattern(String? home, String? shortForm) {
+    final parts = _pathParts(home);
     // A home folder at a drive root would match too much.
     if (parts.length < 2) return null;
-    return RegExp(
-      '${parts.map(RegExp.escape).join(r'[\\/]+')}(?![\\w.-])',
-      caseSensitive: false,
-    );
+    final shortParts = shortForm == null ? parts : _pathParts(shortForm);
+    const separator = r'[\\/]+';
+    final String body;
+    if (shortParts.length == parts.length) {
+      body = [
+        for (var i = 0; i < parts.length; i++)
+          _eitherSpelling(parts[i], shortParts[i]),
+      ].join(separator);
+    } else {
+      // Windows shortens part by part, so this doesn't happen: match either
+      // form whole.
+      String whole(List<String> form) =>
+          form.map(RegExp.escape).join(separator);
+      body = '(?:${whole(parts)}|${whole(shortParts)})';
+    }
+    return RegExp('$body(?![\\w.-])', caseSensitive: false);
+  }
+
+  static List<String> _pathParts(String? path) => (path ?? '')
+      .split(RegExp(r'[\\/]+'))
+      .where((part) => part.isNotEmpty)
+      .toList();
+
+  /// A pattern for one part of a path, in its [long] or its [short] spelling.
+  static String _eitherSpelling(String long, String short) {
+    if (long == short) return RegExp.escape(long);
+    // The longer one first: where one starts the other, the shorter one alone
+    // would end the match early.
+    final spellings = [long, short]
+      ..sort((a, b) => b.length.compareTo(a.length));
+    return '(?:${spellings.map(RegExp.escape).join('|')})';
   }
 }

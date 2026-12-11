@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/runtime_packages.dart';
+import 'package:mintmancer/src/services/windows_short_form.dart';
 
 import 'support/app.dart';
 import 'support/clipboard.dart';
@@ -54,6 +55,8 @@ void main() {
     WidgetTester tester, {
     EngineStarter? engine,
     Directory? logFolder,
+    String homeFolder = testHomeFolder,
+    String? homeFolderShortForm,
     String windowsVersion = testWindowsVersion,
   }) async {
     final clipboard = mockClipboard(tester);
@@ -61,6 +64,8 @@ void main() {
       tester,
       engine ?? FakeEngine(hello: helloResult()).start,
       logFolder: logFolder,
+      homeFolder: homeFolder,
+      homeFolderShortForm: homeFolderShortForm,
       windowsVersion: windowsVersion,
     );
     await openAbout(tester);
@@ -314,6 +319,55 @@ void main() {
     expect(copied, contains(r'Job: ~\Pictures\a.png'));
     expect(copied, contains('Native: ~/AppData/lib.dll'));
     expect(copied, contains(r'Other user: C:\Users\Tester\b.png'));
+  });
+
+  testWidgets("never contains the home folder's short form", (tester) async {
+    final copied = await copyFromAbout(
+      tester,
+      homeFolder: r'C:\Users\Test User',
+      homeFolderShortForm: r'C:\Users\TESTUS~1',
+      logFolder: logFolderWith(
+        'Job: C:\\Users\\TESTUS~1\\a.png\n'
+        'Native: c:/users/testus~1/b.png\n'
+        'Other user: C:\\Users\\TESTUS~12\\c.png\n',
+      ),
+    );
+
+    expect(copied, contains(r'Job: ~\a.png'));
+    expect(copied, contains('Native: ~/b.png'));
+    expect(copied, contains(r'Other user: C:\Users\TESTUS~12\c.png'));
+  });
+
+  testWidgets('never contains the home folder in a mix of its long and short '
+      'forms', (tester) async {
+    // Windows shortens every long part of the path, the parent folder too.
+    final copied = await copyFromAbout(
+      tester,
+      homeFolder: r'D:\Long Profiles\Test User',
+      homeFolderShortForm: r'D:\LONGPR~1\TESTUS~1',
+      logFolder: logFolderWith('Job: D:\\Long Profiles\\TESTUS~1\\x.png\n'),
+    );
+
+    expect(copied, contains(r'Job: ~\x.png'));
+  });
+
+  group('the short form Windows gives a folder', () {
+    test('names a folder with a long name, in other words', () {
+      final folder = Directory('${tempFolder().path}\\Home Of Test User')
+        ..createSync();
+
+      final shortForm = windowsShortForm(folder.path);
+
+      expect(shortForm, isNotNull);
+      expect(shortForm!.toLowerCase(), isNot(folder.path.toLowerCase()));
+      expect(FileSystemEntity.identicalSync(folder.path, shortForm), isTrue);
+    });
+
+    test('is none for a folder that does not exist', () {
+      final folder = '${tempFolder().path}\\Missing Home Of Test User';
+
+      expect(windowsShortForm(folder), isNull);
+    });
   });
 
   testWidgets(

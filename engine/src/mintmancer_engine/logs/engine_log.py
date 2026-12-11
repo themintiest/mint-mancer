@@ -10,8 +10,9 @@ exceptions, in any thread, are logged with their traceback. stdout belongs to JS
 `engine_log` hands over a private copy of the original stdout for it, so nothing else can
 write into the protocol.
 
-The home folder is replaced with ``~`` in every line, so the log can be shared as
-diagnostics without revealing the Windows user name.
+The home folder is replaced with ``~`` in every line, in its long form and in its short
+form (8.3 names), so the log can be shared as diagnostics without revealing the Windows
+user name.
 """
 
 import contextlib
@@ -45,27 +46,83 @@ def log_folder() -> Path:
 
 
 class HomeFolderRedactingFormatter(logging.Formatter):
-    """Formats records with the home folder replaced by ``~``, tracebacks included."""
+    """Formats records with the home folder replaced by ``~``, tracebacks included.
+
+    The home folder is replaced in its long form and in the short form (8.3 names) that
+    Windows gives it, which it asks for once, here.
+    """
 
     def __init__(self, fmt: str, home: Path) -> None:
         super().__init__(fmt)
-        self._home = _home_pattern(home)
+        self._home = _home_pattern(str(home), _short_form(home))
 
     def format(self, record: logging.LogRecord) -> str:
         text = super().format(record)
         return text if self._home is None else self._home.sub("~", text)
 
 
-def _home_pattern(home: Path) -> re.Pattern[str] | None:
-    """Matches the home folder in any case, with either slash, or doubled backslashes."""
-    parts = [part for part in re.split(r"[\\/]+", str(home)) if part]
+def _home_pattern(home: str, short_form: str | None) -> re.Pattern[str] | None:
+    """Matches the home folder in any case, with either slash, or doubled backslashes.
+
+    Each part of the folder matches its long or its short spelling, so a path that mixes
+    them, such as ``D:\\Long Profiles\\JOHNDO~1``, matches too.
+    """
+    parts = _path_parts(home)
     # A home folder at a drive root, or none at all, would match too much.
     if len(parts) < 2:
         return None
+    short_parts = _path_parts(short_form) if short_form else parts
     separator = r"[\\/]+"
-    body = separator.join(re.escape(part) for part in parts)
+    if len(short_parts) == len(parts):
+        body = separator.join(
+            _either_spelling(long, short) for long, short in zip(parts, short_parts, strict=True)
+        )
+    else:
+        # Windows shortens part by part, so this doesn't happen: match either form whole.
+        forms = (separator.join(map(re.escape, form)) for form in (parts, short_parts))
+        body = "(?:" + "|".join(forms) + ")"
     # Not followed by more of a name: C:\Users\ann must not match C:\Users\anna.
     return re.compile(body + r"(?![\w.-])", re.IGNORECASE)
+
+
+def _path_parts(path: str) -> list[str]:
+    return [part for part in re.split(r"[\\/]+", path) if part]
+
+
+def _either_spelling(long: str, short: str) -> str:
+    """A pattern for one part of a path, in its long or its short spelling."""
+    if long == short:
+        return re.escape(long)
+    # The longer one first: where one starts the other, the shorter one alone would end the
+    # match early.
+    spellings = sorted((long, short), key=len, reverse=True)
+    return "(?:" + "|".join(map(re.escape, spellings)) + ")"
+
+
+def _short_form(folder: Path) -> str | None:
+    """The short form (8.3 names) Windows gives `folder`, or None when it gives none.
+
+    Windows gives none when the folder doesn't exist, when its volume has 8.3 names turned
+    off, when no part of it is long, or when the call fails. Never raises.
+    """
+    if sys.platform != "win32":
+        return None
+    import ctypes
+
+    get_short_path_name = ctypes.windll.kernel32.GetShortPathNameW
+    long_form = str(folder)
+    try:
+        size = get_short_path_name(long_form, None, 0)
+        if size == 0:
+            return None
+        buffer = ctypes.create_unicode_buffer(size)
+        length = get_short_path_name(long_form, buffer, size)
+    except (OSError, ctypes.ArgumentError):
+        return None
+    # A length of `size` or more means the short form grew between the two calls.
+    if not 0 < length < size or buffer.value == long_form:
+        return None
+    return buffer.value
 
 
 class _OutputCapture:

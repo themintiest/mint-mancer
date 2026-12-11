@@ -1,9 +1,11 @@
 """The Engine's log, seen as the App and a bug report see it: files in its log folder."""
 
+import ctypes
 import os
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
 from conftest import EngineProcess, assert_valid
 from test_job_run import HELLO, job_run, run_job, write_image
 
@@ -80,6 +82,66 @@ def test_log_lines_never_contain_the_home_folder(
     assert home.as_posix().lower() not in log.lower()
     assert f"could not read ~{os.sep}holiday.png" in log
     assert "native library loaded from ~/lib.dll" in log
+
+
+def windows_short_form(folder: Path) -> str | None:
+    """The short form (8.3 names) Windows gives `folder`, or None if the call fails."""
+    get_short_path_name = ctypes.windll.kernel32.GetShortPathNameW
+    size = get_short_path_name(str(folder), None, 0)
+    buffer = ctypes.create_unicode_buffer(size)
+    length = get_short_path_name(str(folder), buffer, size)
+    return buffer.value if 0 < length < size else None
+
+
+def test_log_lines_never_contain_the_home_folder_s_short_form(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    # Windows also names the home folder by its short form, for example when %TEMP% is
+    # set to it, and so do the tracebacks and native libraries that name a file there.
+    home = tmp_path / "Home Of Test User"
+    home.mkdir()
+    short_form = windows_short_form(home)
+    if short_form is None or short_form.lower() == str(home).lower():
+        pytest.skip("Windows gives the folder no short form")
+    short_home = Path(short_form)
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": str(home), "HOME": str(home)},
+        fail=f"could not read {short_home / 'holiday.png'}",
+        stderr=f"native library loaded from {short_home.as_posix().upper()}/lib.dll",
+    )
+    write_image(home / "input.png", 8, 8)
+
+    run_job(engine, job_run(home))
+    stop(engine)
+
+    log = engine.log()
+    assert "Traceback" in log
+    for spelling in (home, short_home):
+        assert str(spelling).lower() not in log.lower()
+        assert spelling.as_posix().lower() not in log.lower()
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "native library loaded from ~/lib.dll" in log
+
+
+def test_the_engine_starts_and_logs_when_the_home_folder_does_not_exist(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    # Windows gives a folder that doesn't exist no short form.
+    home = tmp_path / "Missing Home Of Test User"
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": str(home), "HOME": str(home)},
+        fail=f"could not read {home / 'holiday.png'}",
+    )
+    write_image(tmp_path / "input.png", 8, 8)
+
+    assert_valid(engine.request(HELLO), "EngineHelloResponse")
+    run_job(engine, job_run(tmp_path))
+    stop(engine)
+
+    log = engine.log()
+    assert f"Engine {__version__} started" in log
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "Engine stopped" in log
 
 
 def test_the_log_rotates_at_5_mb_and_keeps_5_files(engine: EngineProcess):
