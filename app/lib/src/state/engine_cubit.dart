@@ -94,11 +94,19 @@ class EngineFailed extends EngineState {
 /// again before it ran a Job isn't restarted: the Engine has failed.
 class EngineCubit extends Cubit<EngineState> {
   EngineCubit(this._service) : super(const EngineStarting()) {
-    _stops = _service.stopped.listen((_) => _restart());
+    _stops = _service.stopped.listen(_restart);
   }
 
   final EngineService _service;
-  late final StreamSubscription<void> _stops;
+  late final StreamSubscription<EngineStartFailure> _stops;
+
+  /// Whether [close] has been called. Set before it waits on anything, so
+  /// that a [start] that finishes meanwhile sees it.
+  var _closing = false;
+
+  /// Counts the Engine's stops, so that a [start] whose Engine stopped
+  /// before the handshake's answer was handled doesn't report it ready.
+  var _stopCount = 0;
 
   /// Whether the Engine running now was started by [_restart].
   var _restarted = false;
@@ -106,10 +114,11 @@ class EngineCubit extends Cubit<EngineState> {
   /// Whether a Job ran on the Engine running now.
   var _ranJob = false;
 
-  Future<void> _restart() async {
-    if (isClosed) return;
+  Future<void> _restart(EngineStartFailure stopped) async {
+    _stopCount++;
+    if (_closing) return;
     if (_restarted && !_ranJob) {
-      emit(const EngineFailed());
+      emit(EngineFailed(stopped));
       return;
     }
     _restarted = true;
@@ -120,9 +129,16 @@ class EngineCubit extends Cubit<EngineState> {
 
   /// Starts the Engine and runs the handshake.
   Future<void> start() async {
+    final stopCount = _stopCount;
     try {
       final info = await _service.connect();
-      if (!isClosed) {
+      if (_closing) {
+        // The App closed while the Engine was starting.
+        await _service.stop();
+        return;
+      }
+      // When the Engine stopped meanwhile, [_restart] has handled it.
+      if (stopCount == _stopCount) {
         emit(
           EngineReady(
             info.devices,
@@ -166,8 +182,9 @@ class EngineCubit extends Cubit<EngineState> {
 
   @override
   Future<void> close() async {
+    _closing = true;
+    unawaited(_stops.cancel());
     await _service.stop();
-    await _stops.cancel();
     return super.close();
   }
 }

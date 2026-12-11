@@ -56,7 +56,7 @@ class EngineService {
   final EngineStarter _start;
   EngineConnection? _connection;
   EngineLaunch? _launch;
-  final _stopped = StreamController<void>.broadcast(sync: true);
+  final _stopped = StreamController<EngineStartFailure>.broadcast(sync: true);
 
   /// The Job [runJob] is running, or null.
   String? _runningJobId;
@@ -68,9 +68,11 @@ class EngineService {
   Timer? _cancelTimer;
 
   /// An event each time the Engine stops after its handshake other than
-  /// through [stop]: it crashed, or the App ended it because a cancelled Job
-  /// didn't stop within [cancelTimeout]. [connect] starts it again.
-  Stream<void> get stopped => _stopped.stream;
+  /// through [stop]: it crashed, broke the protocol, or the App ended it
+  /// because a cancelled Job didn't stop within [cancelTimeout]. Each event
+  /// says why, for diagnostics, and comes once the process has exited.
+  /// [connect] starts the Engine again.
+  Stream<EngineStartFailure> get stopped => _stopped.stream;
 
   /// What the Engine was started with by the last [connect], once that has
   /// started it; null before. It stays after the Engine stops.
@@ -101,10 +103,10 @@ class EngineService {
       );
     }
     unawaited(
-      connection.done.then((_) {
+      connection.done.then((_) async {
         if (_connection != connection) return; // [stop] ended it.
         _connection = null;
-        _stopped.add(null);
+        _stopped.add(await connection.startFailure('the Engine stopped'));
       }),
     );
     return EngineInfo(

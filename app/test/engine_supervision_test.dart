@@ -1,3 +1,7 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5,6 +9,7 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/runtime_packages.dart';
 
 import 'support/app.dart';
+import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
 import 'support/image_files.dart';
 import 'support/packages.dart';
@@ -52,6 +57,9 @@ void main() {
           .widget<OutlinedButton>(find.widgetWithText(OutlinedButton, 'Cancel'))
           .onPressed !=
       null;
+
+  Finder engineFailed() =>
+      find.textContaining('could not start its processing engine');
 
   /// Chooses a 1200 × 800 PNG and starts upscaling it.
   Future<void> startJob(WidgetTester tester) async {
@@ -217,6 +225,190 @@ void main() {
       expect(engines.current.killed, isFalse);
       expect(engines.started, hasLength(1));
       expect(find.text('Upscaling cancelled.'), findsOneWidget);
+    });
+  });
+
+  group('an Engine that exits right after its handshake', () {
+    testWidgets('at the first start: is restarted, and Jobs run on the new '
+        'one', (tester) async {
+      var first = true;
+      await pumpEnglishApp(
+        tester,
+        make: () {
+          final engine = FakeEngine(
+            hello: helloResult(),
+            exitsAfterHello: first,
+          );
+          first = false;
+          return engine;
+        },
+      );
+
+      expect(engines.started, hasLength(2));
+      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      await startJob(tester);
+    });
+
+    testWidgets('after a restart: the App gives up and doesn’t show it as '
+        'ready', (tester) async {
+      var count = 0;
+      await pumpEnglishApp(
+        tester,
+        make: () =>
+            FakeEngine(hello: helloResult(), exitsAfterHello: count++ > 0),
+      );
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(engines.started, hasLength(2));
+      expect(engineFailed(), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070'), findsNothing);
+    });
+  });
+
+  group('an Engine that breaks the protocol', () {
+    testWidgets('bytes that aren’t UTF-8: ends it and restarts it', (
+      tester,
+    ) async {
+      await pumpEnglishApp(tester);
+      final broken = engines.current;
+
+      broken.sendRaw([0xff, 0xfe, 0x0a]);
+      await tester.pumpAndSettle();
+
+      expect(broken.killed, isTrue);
+      expect(engines.started, hasLength(2));
+      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+    });
+
+    testWidgets('a line that isn’t JSON during a Job: ends it, says so and '
+        'runs Try again on the restarted Engine', (tester) async {
+      await pumpEnglishApp(tester);
+      await startJob(tester);
+      final broken = engines.current;
+
+      broken.sendRaw(utf8.encode('Loading weights...\n'));
+      await tester.pumpAndSettle();
+
+      expect(broken.killed, isTrue);
+      expect(find.text(engineStopped), findsOneWidget);
+      expect(engines.started, hasLength(2));
+
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(broken.jobRuns, hasLength(1));
+      expect(engines.current.runningJob, isNotNull);
+    });
+  });
+
+  testWidgets('waits for a killed Engine to exit before starting the next', (
+    tester,
+  ) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        hangsOnCancel: true,
+        // Only the first: the second ends with the test.
+        exitDelay: engines.started.isEmpty
+            ? const Duration(seconds: 3)
+            : Duration.zero,
+      ),
+    );
+    await startJob(tester);
+    final stuck = engines.current;
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 5100));
+
+    expect(stuck.killed, isTrue);
+    expect(stuck.exited, isFalse);
+    expect(engines.started, hasLength(1));
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    expect(stuck.exited, isTrue);
+    expect(engines.started, hasLength(2));
+    expect(find.text('Upscaling cancelled.'), findsOneWidget);
+  });
+
+  testWidgets('ends an Engine that finishes starting after the App closed', (
+    tester,
+  ) async {
+    images = ImageFiles(tempFolder());
+    engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+    final restart = Completer<void>();
+    await pumpApp(tester, () async {
+      if (engines.started.isNotEmpty) await restart.future;
+      return engines.start();
+    });
+    engines.current.crash();
+    await tester.pump();
+
+    await closeApp(tester);
+    restart.complete();
+    await tester.pumpAndSettle();
+
+    expect(engines.started, hasLength(2));
+    expect(engines.current.killed, isTrue);
+  });
+
+  testWidgets('copies the exit code and stderr of a restarted Engine that '
+      'stopped before any Job', (tester) async {
+    final clipboard = mockClipboard(tester);
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        stderrText: 'Fatal Python error: Segmentation fault\n',
+      ),
+    );
+    engines.current.crash();
+    await tester.pumpAndSettle();
+    engines.current.crash();
+    await tester.pumpAndSettle();
+    expect(engineFailed(), findsOneWidget);
+
+    final copied = await copyDiagnostics(tester, clipboard);
+
+    expect(copied, contains('Engine: failed to start\n'));
+    expect(copied, contains(r'  Python: ~\mintmancer\engine'));
+    expect(copied, contains('  Exit code: 1\n'));
+    expect(copied, contains('    Fatal Python error: Segmentation fault\n'));
+  });
+
+  group('a Job the Engine didn’t finish leaves no files behind', () {
+    testWidgets('the Engine stops', (tester) async {
+      await pumpEnglishApp(tester);
+      await startJob(tester);
+      final paths = engines.current.writePartialOutput();
+
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(find.text(engineStopped), findsOneWidget);
+      for (final path in paths) {
+        expect(File(path).existsSync(), isFalse, reason: path);
+      }
+    });
+
+    testWidgets('the App ends it after a cancel', (tester) async {
+      await pumpEnglishApp(
+        tester,
+        make: () => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+      );
+      await startJob(tester);
+      final paths = engines.current.writePartialOutput();
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(milliseconds: 5100));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upscaling cancelled.'), findsOneWidget);
+      for (final path in paths) {
+        expect(File(path).existsSync(), isFalse, reason: path);
+      }
     });
   });
 

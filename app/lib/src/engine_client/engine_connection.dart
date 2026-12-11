@@ -64,7 +64,9 @@ class EngineConnection {
   var _closed = false;
   final _done = Completer<void>();
 
-  /// Completes when the Engine has stopped, or [close] has ended it.
+  /// Completes once the Engine has stopped: it exited, its stdout broke, it
+  /// broke the protocol, or [close] ended it. The process has exited by then,
+  /// unless it was still running [_exitWait] after the App killed it.
   Future<void> get done => _done.future;
 
   /// The notifications the Engine sends, such as `job.progress`: each one's
@@ -125,15 +127,26 @@ class EngineConnection {
   static const _exitWait = Duration(seconds: 5);
 
   /// Ends the Engine process.
-  Future<void> close() async {
+  Future<void> close() async => _end('the Engine was stopped');
+
+  /// Kills the process, fails every pending request with [reason], and
+  /// completes [done] once the process has exited.
+  void _end(String reason) {
     if (_closed) return;
     _closed = true;
     // Not awaited, so stopping the Engine never waits on its stdout.
     unawaited(_subscription.cancel());
     unawaited(_stderrSubscription.cancel());
     _process.kill();
-    _failPending('the Engine was stopped');
+    _failPending(reason);
     unawaited(_notifications.close());
+    unawaited(_completeDoneOnExit());
+  }
+
+  Future<void> _completeDoneOnExit() async {
+    await _process.exitCode
+        .then<void>((_) {})
+        .timeout(_exitWait, onTimeout: () {});
     _done.complete();
   }
 
@@ -143,7 +156,9 @@ class EngineConnection {
     try {
       message = jsonDecode(line);
     } on FormatException {
-      _failPending('the Engine sent a line that is not JSON');
+      // An Engine that breaks the protocol can't be trusted with the next
+      // request, so it is ended, as if it had stopped.
+      _end('the Engine sent a line that is not JSON');
       return;
     }
     if (message is! Map<String, Object?>) return;
@@ -169,9 +184,9 @@ class EngineConnection {
     } else if (result is Map<String, Object?>) {
       completer.complete(result);
     } else {
-      completer.completeError(
-        EngineConnectionException('the Engine sent a response with no result'),
-      );
+      const reason = 'the Engine sent a response with no result';
+      completer.completeError(EngineConnectionException(reason));
+      _end(reason);
     }
   }
 
@@ -179,13 +194,17 @@ class EngineConnection {
     if (_stderr.length < stderrCaptureBytes) _stderr.add(bytes);
   }
 
+  /// Stdout ended, or broke, for example on bytes that aren't UTF-8. The
+  /// process may still be running, so it is killed; stderr is left to drain
+  /// for [startFailure].
   void _onDone() {
     _stdoutEnded = true;
     if (_closed) return;
     _closed = true;
+    _process.kill();
     _failPending('the Engine stopped');
     unawaited(_notifications.close());
-    _done.complete();
+    unawaited(_completeDoneOnExit());
   }
 
   void _failPending(String reason) {

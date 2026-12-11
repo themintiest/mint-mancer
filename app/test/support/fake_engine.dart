@@ -151,7 +151,9 @@ class FakeEngines {
 /// It answers `job.cancel` at once and then fails the Job with `cancelled`,
 /// as the real Engine does, unless [cancelStopsJob] is false. With
 /// [hangsOnCancel] it neither answers `job.cancel` nor stops the Job, as an
-/// Engine stuck inside a Runtime would.
+/// Engine stuck inside a Runtime would. With [exitsAfterHello] it exits as
+/// soon as it has answered `engine.hello`. Once killed, it exits after
+/// [exitDelay], as a process stuck in a driver call takes a while to.
 ///
 /// Start it with [start] in place of the App's Engine starter, or with
 /// [spawn] in place of the process start inside it, to see the [arguments]
@@ -167,6 +169,8 @@ class FakeEngine implements EngineProcess {
     this.validateResponses = true,
     this.cancelStopsJob = true,
     this.hangsOnCancel = false,
+    this.exitsAfterHello = false,
+    this.exitDelay = Duration.zero,
   }) {
     if (stderrText.isNotEmpty) _stderr.add(utf8.encode(stderrText));
     _stdin.stream
@@ -181,6 +185,8 @@ class FakeEngine implements EngineProcess {
   final bool validateResponses;
   final bool cancelStopsJob;
   final bool hangsOnCancel;
+  final bool exitsAfterHello;
+  final Duration exitDelay;
   final _stdin = StreamController<List<int>>();
   final _stdout = StreamController<List<int>>();
   final _stderr = StreamController<List<int>>();
@@ -251,8 +257,33 @@ class FakeEngine implements EngineProcess {
 
   @override
   void kill() {
+    if (killed) return;
     killed = true;
-    _end(1);
+    if (exitDelay == Duration.zero) {
+      _end(1);
+    } else {
+      Timer(exitDelay, () => _end(1));
+    }
+  }
+
+  /// Whether the process has exited.
+  bool get exited => _exit.isCompleted;
+
+  /// Writes [bytes] to stdout as they are, such as a line that isn't JSON or
+  /// bytes that aren't UTF-8.
+  void sendRaw(List<int> bytes) => _stdout.add(bytes);
+
+  /// Writes the start of the running Job's output and its Preview, as the
+  /// Engine has when it stops partway through writing them. Returns their
+  /// paths.
+  List<String> writePartialOutput() {
+    final output = _runningParams['output_path']! as String;
+    final dot = output.lastIndexOf('.');
+    final paths = [output, '${output.substring(0, dot)}.preview.png'];
+    for (final path in paths) {
+      File(path).writeAsBytesSync([0x89, 0x50, 0x4e, 0x47]);
+    }
+    return paths;
   }
 
   /// Reports progress of the running Job.
@@ -327,6 +358,7 @@ class FakeEngine implements EngineProcess {
           'id': request['id'],
           'result': result,
         }, validateResponses ? 'EngineHelloResponse' : null);
+        if (exitsAfterHello) _end(1);
       case 'job.run':
         expectValid(request, 'JobRunRequest');
         expectSync(runningJob, isNull, reason: 'a Job is already running');
