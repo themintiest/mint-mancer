@@ -57,9 +57,10 @@ const minimumWindowSize = Size(900, 600);
 /// Pumps the whole App in a window of [windowSize], loading its settings from
 /// [settingsFile] (a new temporary one by default), and returns its
 /// [SettingsCubit]. The Engine's log is read from [logFolder], an empty
-/// temporary folder by default, the home folder is [homeFolder] and the
-/// Windows version is [windowsVersion]. Job outputs go to [workingFolder], a
-/// new temporary folder by default.
+/// temporary folder by default, the home folder is [homeFolder], with the
+/// short form [homeFolderShortForm], none by default, and the Windows version
+/// is [windowsVersion]. Job outputs go to [workingFolder], a new temporary
+/// folder by default.
 ///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
@@ -70,6 +71,7 @@ Future<SettingsCubit> pumpApp(
   Directory? logFolder,
   Directory? workingFolder,
   String homeFolder = testHomeFolder,
+  String? homeFolderShortForm,
   String windowsVersion = testWindowsVersion,
   bool settle = true,
   Size windowSize = defaultWindowSize,
@@ -83,6 +85,7 @@ Future<SettingsCubit> pumpApp(
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),
     homeFolder: homeFolder,
+    homeFolderShortForm: homeFolderShortForm,
     windowsVersion: windowsVersion,
   );
   await tester.pumpWidget(
