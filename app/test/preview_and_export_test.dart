@@ -305,6 +305,26 @@ void main() {
       expect(pixel(image.width - 1, image.height - 1), [0, 0, 0xFF, 0xFF]);
     });
 
+    testWidgets('a JPEG result is never shown as full resolution from its '
+        'lossless Preview copy', (tester) async {
+      await pumpEnglishApp(tester);
+      await dropFiles(tester, [images.jpeg('photo.jpg', 100, 75)]);
+      await tapText(tester, 'Same as original');
+      await tester.tap(upscaleButton());
+      await tester.pumpAndSettle();
+      // A Preview copy as large as the output, which the App can't read in
+      // parts: only the real output may be called full resolution.
+      engine.succeed(preview: ImageFiles.encodePng(400, 300, (_, _) => red));
+      await tester.pumpAndSettle();
+      await settleFiles(tester);
+
+      await tapText(tester, '1:1');
+      await settleFiles(tester);
+
+      expect(zoomPercent(tester), '100%');
+      expect(find.text('Full resolution'), findsNothing);
+    });
+
     testWidgets('1:1 is one output pixel per screen pixel on a scaled '
         'display', (tester) async {
       await pumpEnglishApp(tester);

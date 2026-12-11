@@ -16,8 +16,8 @@ import 'package:mintmancer/src/ui/image/preview_controls.dart';
 ///
 /// The original is drawn at the output's size, so both sides line up. The
 /// result is the Preview copy, until 100% zoom or closer, where the part of
-/// the full-size output in view takes its place (when the copy is smaller
-/// than the output).
+/// the full-size output in view takes its place, when the copy shows less
+/// than the output (see [UpscaleFinished.previewDiffers]).
 ///
 /// Mouse: drag the split line to compare, drag elsewhere to pan, scroll to
 /// zoom at the cursor, and double-click to switch between Fit and 1:1. The
@@ -105,7 +105,7 @@ class ResultPreviewState extends State<ResultPreview> {
   void initState() {
     super.initState();
     final finished = widget.finished;
-    if (finished.previewIsReduced) {
+    if (finished.previewDiffers) {
       final cubit = FullResolutionCubit(
         finished.output.outputPath,
         width: finished.outputSize.width,
@@ -288,7 +288,7 @@ class ResultPreviewState extends State<ResultPreview> {
           final regionImage = _regionImage;
           final fullResolution =
               _atFullSize(zoom) &&
-              (!widget.finished.previewIsReduced || regionImage != null);
+              (!widget.finished.previewDiffers || regionImage != null);
           return Stack(
             key: const ValueKey('preview'),
             children: [

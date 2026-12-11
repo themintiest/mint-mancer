@@ -242,10 +242,11 @@ class UpscaleCubit extends Cubit<UpscaleState> {
         _ => Duration.zero,
       },
       outputSize: outputSize,
-      previewIsReduced:
+      previewDiffers:
+          !output.outputPath.toLowerCase().endsWith('.png') ||
           previewFacts != null &&
-          math.max(previewFacts.width, previewFacts.height) <
-              math.max(outputSize.width, outputSize.height),
+              math.max(previewFacts.width, previewFacts.height) <
+                  math.max(outputSize.width, outputSize.height),
     );
   }
 

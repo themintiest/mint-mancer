@@ -138,9 +138,25 @@ class WorkingFolder {
 
   /// Copies [output] to [destination], replacing any file there.
   ///
+  /// The copy goes to a temporary file beside [destination] first and takes
+  /// its place only once it is whole, so a copy that fails partway (a full
+  /// or unplugged drive) leaves any earlier file there untouched.
+  ///
   /// Throws [FileSystemException] if it can't.
-  Future<void> export(JobOutput output, String destination) =>
-      File(output.outputPath).copy(destination);
+  Future<void> export(JobOutput output, String destination) async {
+    final partial = File('$destination.$pid.part');
+    try {
+      await File(output.outputPath).copy(partial.path);
+      await partial.rename(destination);
+    } on FileSystemException {
+      try {
+        if (partial.existsSync()) partial.deleteSync();
+      } on FileSystemException {
+        // Nothing more can be done about it.
+      }
+      rethrow;
+    }
+  }
 
   /// Deletes this App's part of the folder, with every output in it, as the
   /// App closes.

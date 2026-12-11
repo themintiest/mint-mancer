@@ -136,7 +136,7 @@ final class UpscaleFinished extends UpscalePhase {
     required this.output,
     required this.elapsed,
     required this.outputSize,
-    required this.previewIsReduced,
+    required this.previewDiffers,
     this.exportedTo,
     this.exporting = false,
   });
@@ -150,9 +150,11 @@ final class UpscaleFinished extends UpscalePhase {
   /// The output's size in pixels.
   final ({int width, int height}) outputSize;
 
-  /// Whether the Preview copy is smaller than the output, so that the output
-  /// itself is shown from 100% zoom.
-  final bool previewIsReduced;
+  /// Whether the Preview copy shows less than the output does, so that the
+  /// output itself is shown from 100% zoom: it is smaller, or it is a
+  /// lossless PNG of an output in a lossy format, which would hide the
+  /// output's compression.
+  final bool previewDiffers;
 
   /// Where the result was last Exported to; null while it hasn't been.
   final String? exportedTo;
@@ -174,7 +176,7 @@ final class UpscaleFinished extends UpscalePhase {
         output: output,
         elapsed: elapsed,
         outputSize: outputSize,
-        previewIsReduced: previewIsReduced,
+        previewDiffers: previewDiffers,
         exportedTo: exportedTo,
         exporting: exporting,
       );

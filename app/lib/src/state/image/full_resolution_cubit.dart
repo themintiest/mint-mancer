@@ -7,7 +7,7 @@ import 'package:mintmancer/src/services/image_regions.dart';
 export 'package:mintmancer/src/services/image_regions.dart' show ImageRegion;
 
 /// The part of a result's full-size output that the Preview shows from 100%
-/// zoom, in place of the reduced Preview copy. Null until a part is read.
+/// zoom, in place of the Preview copy. Null until a part is read.
 ///
 /// Only the part in view is read, so a very large output stays responsive.
 /// The part read is rounded out to whole [_block]s, so that small moves of
