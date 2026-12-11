@@ -198,6 +198,29 @@ void main() {
       expect(zoomPercent(tester), '100%');
     });
 
+    testWidgets('pans to the edges after the window grows', (tester) async {
+      await pumpEnglishApp(tester);
+      await finishJob(tester);
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      // In a larger window, Fit is more than the zoom chosen, and the image
+      // fills the canvas's width.
+      tester.view.physicalSize = const Size(1600, 1000);
+      await tester.pumpAndSettle();
+      final after = find.byKey(const ValueKey('preview-after'));
+      final before = tester.getTopLeft(after);
+
+      final preview = tester.getRect(find.byKey(const ValueKey('preview')));
+      await tester.dragFrom(
+        preview.center + const Offset(150, 0),
+        const Offset(-100, 0),
+      );
+      await tester.pumpAndSettle();
+
+      // As far as the margin past the canvas's edge allows.
+      expect(tester.getTopLeft(after).dx, closeTo(before.dx - 16, 0.01));
+    });
+
     testWidgets('zooms no further than 800%', (tester) async {
       await pumpEnglishApp(tester);
       await finishJob(tester);
@@ -769,8 +792,11 @@ void main() {
         File('${workingFolder.path}${Platform.pathSeparator}$name')
             .writeAsStringSync('left over');
       }
-      Directory('${workingFolder.path}${Platform.pathSeparator}stray')
-          .createSync();
+      // An earlier session's part, with the lock file it left unlocked.
+      final stray = Directory(
+        '${workingFolder.path}${Platform.pathSeparator}stray',
+      )..createSync();
+      File('${stray.path}${Platform.pathSeparator}.lock').writeAsStringSync('');
 
       engine = FakeEngine(hello: helloResult());
       await pumpApp(tester, engine.start, workingFolder: workingFolder);
@@ -801,6 +827,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(await exit, ui.AppExitResponse.exit);
       expect(File(firstCopys).existsSync(), isTrue);
+    });
+
+    testWidgets('a part another copy is still setting up is kept', (
+      tester,
+    ) async {
+      workingFolder = tempFolder();
+      final sep = Platform.pathSeparator;
+      // Made a moment ago, not locked yet.
+      final starting = Directory('${workingFolder.path}${sep}session-starting')
+        ..createSync();
+
+      engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, workingFolder: workingFolder);
+
+      expect(starting.existsSync(), isTrue);
+      expect(File('${starting.path}$sep.lock').existsSync(), isFalse);
     });
 
     testWidgets('a part of the folder no running copy holds is deleted at '

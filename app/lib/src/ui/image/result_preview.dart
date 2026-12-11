@@ -205,6 +205,8 @@ class ResultPreviewState extends State<ResultPreview> {
       if (_draggingSplit) {
         _split = (event.localPosition.dx / _view.width).clamp(0.0, 1.0);
       } else if (!_fitting) {
+        // The zoom drawn, which a resize may have moved from the one chosen.
+        _zoom = _currentZoom;
         _pan = _clampPan(_pan + event.localDelta, _zoom);
       }
     });

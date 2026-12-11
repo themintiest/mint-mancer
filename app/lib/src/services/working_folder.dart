@@ -33,9 +33,14 @@ class WorkingFolder {
 
   String get _separator => Platform.pathSeparator;
 
+  /// How long another copy may take between making its part and locking it.
+  /// A part that old with no lock file was left by a copy that stopped in
+  /// between.
+  static const _setUpTime = Duration(days: 1);
+
   /// This App's part of the folder, created and locked on first use.
   ///
-  /// Throws [FileSystemException] if it can't be created.
+  /// Throws [FileSystemException] if it can't be created or locked.
   Directory get _part {
     final own = _own;
     if (own != null) return own;
@@ -43,17 +48,27 @@ class WorkingFolder {
       '${directory.absolute.path}$_separator'
       'session-$pid-${clock.now().microsecondsSinceEpoch}',
     )..createSync(recursive: true);
-    _lock = File(
-      '${part.path}$_separator$_lockName',
-    ).openSync(mode: FileMode.write)..lockSync();
+    final lock = File('${part.path}$_separator$_lockName')
+        .openSync(mode: FileMode.write);
+    try {
+      lock.lockSync();
+    } on FileSystemException {
+      lock.closeSync();
+      rethrow;
+    }
+    _lock = lock;
     return _own = part;
   }
 
   /// The absolute path for the output of Job [jobId], with [extension].
   ///
   /// Throws [FileSystemException] if the folder can't be created.
-  String outputPath(String jobId, String extension) =>
-      '${_part.path}$_separator$jobId.$extension';
+  String outputPath(String jobId, String extension) {
+    // The App's lock keeps its part from being deleted while it runs; should
+    // the part go all the same, the Job still has a folder to write to.
+    final part = _part..createSync(recursive: true);
+    return '${part.path}$_separator$jobId.$extension';
+  }
 
   /// Claims this App's part of the folder, and deletes whatever is there that
   /// no running copy of the App holds: what earlier sessions left.
@@ -73,12 +88,17 @@ class WorkingFolder {
     }
   }
 
-  /// Whether a running copy of the App holds [part].
+  /// Whether a running copy of the App holds [part], or may be about to: a
+  /// copy makes its part a moment before it locks it.
   bool _isHeld(Directory part) {
+    final lockFile = File('${part.path}$_separator$_lockName');
+    if (!lockFile.existsSync()) {
+      final made = part.statSync().modified;
+      return clock.now().difference(made) < _setUpTime;
+    }
     final RandomAccessFile lock;
     try {
-      lock = File('${part.path}$_separator$_lockName')
-          .openSync(mode: FileMode.append);
+      lock = lockFile.openSync(mode: FileMode.append);
     } on FileSystemException {
       return true; // Open in another copy, without sharing.
     }
