@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -589,6 +590,31 @@ void main() {
 
       expect(engines.started, hasLength(2));
       expect(engineFailed(), findsOneWidget);
+    });
+
+    testWidgets('restarts one that ran 10 min, even after the system clock '
+        'was set back an hour', (tester) async {
+      final fakeTime = clock;
+      var shift = Duration.zero;
+      images = ImageFiles(tempFolder());
+      engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+      // The App reads the shifted clock; its stopwatch, like a real one,
+      // doesn't follow clock changes.
+      await withClock(
+        Clock(() => fakeTime.now().add(shift)),
+        () =>
+            pumpApp(tester, engines.start, engineStopwatch: fakeTime.stopwatch),
+      );
+      engines.current.crash();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(minutes: 10));
+
+      shift = const Duration(hours: -1);
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(engines.started, hasLength(3));
+      expect(engineFailed(), findsNothing);
     });
 
     testWidgets('gives up on one that stops idle within 30 s', (tester) async {

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:clock/clock.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -62,6 +63,9 @@ const minimumWindowSize = Size(900, 600);
 /// is [windowsVersion]. Job outputs go to [workingFolder], a new temporary
 /// folder by default.
 ///
+/// The Engine's running time is timed with [engineStopwatch], by default one
+/// that follows the test's fake clock.
+///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
 Future<SettingsCubit> pumpApp(
@@ -75,13 +79,16 @@ Future<SettingsCubit> pumpApp(
   String windowsVersion = testWindowsVersion,
   bool settle = true,
   Size windowSize = defaultWindowSize,
+  Stopwatch Function()? engineStopwatch,
 }) async {
   tester.view.physicalSize = windowSize;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final service = SettingsService(settingsFile ?? tempSettingsFile());
   final settings = (await tester.runAsync(() => SettingsCubit.load(service)))!;
-  final engine = EngineCubit(EngineService(start));
+  final engine = EngineCubit(
+    EngineService(start, stopwatch: engineStopwatch ?? clock.stopwatch),
+  );
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),
     homeFolder: homeFolder,

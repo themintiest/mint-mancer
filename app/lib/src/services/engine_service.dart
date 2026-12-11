@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'package:clock/clock.dart';
-
 import 'package:mintmancer/src/engine_client/engine_connection.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
@@ -58,9 +56,13 @@ const cancelTimeout = Duration(seconds: 5);
 /// Each [connect] starts the Engine with the same starter, so a restart uses
 /// the same command, packages folder and import path, read afresh.
 class EngineService {
-  EngineService(this._start);
+  /// [stopwatch] times how long each Engine has run; tests pass one that
+  /// follows their fake clock.
+  EngineService(this._start, {Stopwatch Function() stopwatch = Stopwatch.new})
+    : _newStopwatch = stopwatch;
 
   final EngineStarter _start;
+  final Stopwatch Function() _newStopwatch;
   EngineConnection? _connection;
   EngineLaunch? _launch;
   final _stopped = StreamController<Future<EngineStartFailure>>.broadcast(
@@ -70,11 +72,12 @@ class EngineService {
   /// Whether a Job was sent to the Engine started by the last [connect].
   var _ranJob = false;
 
-  DateTime? _readyAt;
+  Stopwatch? _sinceReady;
 
-  /// When the Engine started by the last [connect] completed its handshake.
-  /// Set before [stopped] can report that Engine's stop.
-  DateTime? get readyAt => _readyAt;
+  /// How long ago the Engine started by the last [connect] completed its
+  /// handshake, unaffected by changes to the system clock. Set before
+  /// [stopped] can report that Engine's stop.
+  Duration? get sinceReady => _sinceReady?.elapsed;
 
   /// The Job [runJob] is running, or null.
   String? _runningJobId;
@@ -126,7 +129,7 @@ class EngineService {
         expected: protocolVersion,
       );
     }
-    _readyAt = clock.now();
+    _sinceReady = _newStopwatch()..start();
     unawaited(
       connection.ended.then((_) {
         if (_connection != connection) return; // [stop] ended it.

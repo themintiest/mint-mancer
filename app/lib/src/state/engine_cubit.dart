@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
@@ -124,12 +123,12 @@ class EngineCubit extends Cubit<EngineState> {
   Future<void> _restart(Future<EngineStartFailure> exited) async {
     _stopCount++;
     if (_closing) return;
-    final readyAt = _service.readyAt;
+    final sinceReady = _service.sinceReady;
     final giveUp =
         _restarted &&
         !_service.ranJob &&
-        readyAt != null &&
-        clock.now().difference(readyAt) < quickStop;
+        sinceReady != null &&
+        sinceReady < quickStop;
     emit(const EngineStarting());
     final stopped = await exited;
     if (_closing) return;
