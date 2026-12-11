@@ -37,19 +37,29 @@ String? _askWindows(String function, String path) {
   try {
     final ask = DynamicLibrary.open('kernel32.dll')
         .lookupFunction<_PathFormNative, _PathForm>(function);
-    return using((arena) {
-      final given = path.toNativeUtf16(allocator: arena);
-      final size = ask(given, nullptr, 0);
-      if (size == 0) return null;
-      final buffer = arena<Uint16>(size).cast<Utf16>();
-      final length = ask(given, buffer, size);
-      // A length of size or more means the answer grew between the calls.
-      if (length == 0 || length >= size) return null;
-      final answer = buffer.toDartString(length: length);
-      return answer == path ? null : answer;
-    });
+    // Past Windows' path limit of 260 characters, a path gets through only
+    // with the `\\?\` prefix, which takes a full path with backslashes, such
+    // as Windows gives.
+    final found =
+        _answer(ask, path) ??
+        _answer(ask, '$_noPathLimit$path')?.replaceFirst(_noPathLimit, '');
+    return found == path ? null : found;
   } on ArgumentError {
     // kernel32 or the function couldn't be loaded, or memory not allocated.
     return null;
   }
 }
+
+/// What [ask] gives for [path], or null when the call fails.
+String? _answer(_PathForm ask, String path) => using((arena) {
+  final given = path.toNativeUtf16(allocator: arena);
+  final size = ask(given, nullptr, 0);
+  if (size == 0) return null;
+  final buffer = arena<Uint16>(size).cast<Utf16>();
+  final length = ask(given, buffer, size);
+  // A length of size or more means the answer grew between the calls.
+  if (length == 0 || length >= size) return null;
+  return buffer.toDartString(length: length);
+});
+
+const _noPathLimit = r'\\?\';

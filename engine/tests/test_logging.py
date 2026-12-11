@@ -165,18 +165,20 @@ def home_past_the_path_limit(tmp_path: Path) -> Iterator[Path]:
     shutil.rmtree(f"\\\\?\\{top}", ignore_errors=True)
 
 
-def test_the_given_short_form_is_replaced_when_windows_cannot_shorten_the_long_form(
+def test_the_home_folder_s_short_form_is_replaced_when_its_long_form_is_past_the_path_limit(
     start_engine_with_fake: StartEngine, tmp_path: Path, home_past_the_path_limit: Path
 ):
-    # Without long paths turned on, Windows gives the long form of a short path past its
-    # path limit, then can't shorten that long form again.
+    # %USERPROFILE% names the home folder in a mix of short parent folders and its long
+    # last part. Its long form is past Windows' path limit, which only the \\?\ prefix
+    # lifts unless long paths are turned on.
     home = home_past_the_path_limit
     short_form = windows_short_form(Path(f"\\\\?\\{home}"))
     if short_form is None:
         pytest.skip("Windows gives the folder no short form")
     short_home = Path(short_form.removeprefix("\\\\?\\"))
+    mixed_home = short_home.parent / home.name
     engine = start_engine_with_fake(
-        env={"USERPROFILE": str(short_home), "HOME": str(short_home)},
+        env={"USERPROFILE": str(mixed_home), "HOME": str(mixed_home)},
         fail=f"could not read {short_home / 'holiday.png'}",
         stderr=f"native library loaded from {short_home.as_posix().upper()}/lib.dll",
     )
@@ -187,7 +189,7 @@ def test_the_given_short_form_is_replaced_when_windows_cannot_shorten_the_long_f
 
     log = engine.log()
     assert "Traceback" in log
-    for spelling in (home, short_home):
+    for spelling in (home, short_home, mixed_home):
         assert str(spelling).lower() not in log.lower()
         assert spelling.as_posix().lower() not in log.lower()
     assert f"could not read ~{os.sep}holiday.png" in log

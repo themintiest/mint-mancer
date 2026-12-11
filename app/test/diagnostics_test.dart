@@ -386,23 +386,26 @@ void main() {
     }
   });
 
-  testWidgets('never contains the home folder in the short form '
-      '%USERPROFILE% names it by when Windows cannot shorten its long form', (
-    tester,
-  ) async {
-    // Without long paths turned on, Windows gives the long form of a short
-    // path past its path limit of 260 characters, then can't shorten that
-    // long form again. The `\\?\` prefix lifts the limit.
+  testWidgets('never contains the home folder in its short form when its '
+      'long form is past the path limit', (tester) async {
+    // %USERPROFILE% names the home folder in a mix of short parent folders
+    // and its long last part. Its long form is past Windows' path limit of
+    // 260 characters, which only the `\\?\` prefix lifts unless long paths
+    // are turned on.
+    const lastPart = 'Long Folder Name 8 Of The Home';
     final top = '${tempFolder().path}\\Long Folder Name 0 Of The Home';
     final longForm = [
       top,
-      for (var n = 1; n <= 8; n++) 'Long Folder Name $n Of The Home',
+      for (var n = 1; n <= 7; n++) 'Long Folder Name $n Of The Home',
+      lastPart,
     ].join('\\');
     Directory('\\\\?\\$longForm').createSync(recursive: true);
     addTearDown(() => Directory('\\\\?\\$top').delete(recursive: true));
     final shortForm = windowsShortForm('\\\\?\\$longForm')!
         .replaceFirst('\\\\?\\', '');
-    final environment = {'USERPROFILE': shortForm};
+    final mixedForm =
+        '${shortForm.substring(0, shortForm.lastIndexOf('\\'))}\\$lastPart';
+    final environment = {'USERPROFILE': mixedForm};
 
     final copied = await copyFromAbout(
       tester,

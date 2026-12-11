@@ -118,19 +118,30 @@ def _ask_windows(
     import ctypes
 
     ask = getattr(ctypes.windll.kernel32, function)
-    given = str(folder)
-    try:
-        size = ask(given, None, 0)
-        if size == 0:
+
+    def answer(path: str) -> str | None:
+        try:
+            size = ask(path, None, 0)
+            if size == 0:
+                return None
+            buffer = ctypes.create_unicode_buffer(size)
+            length = ask(path, buffer, size)
+        except (OSError, ctypes.ArgumentError):
             return None
-        buffer = ctypes.create_unicode_buffer(size)
-        length = ask(given, buffer, size)
-    except (OSError, ctypes.ArgumentError):
-        return None
-    # A length of `size` or more means the answer grew between the two calls.
-    if not 0 < length < size or buffer.value == given:
-        return None
-    return buffer.value
+        # A length of `size` or more means the answer grew between the two calls.
+        return buffer.value if 0 < length < size else None
+
+    given = str(folder)
+    found = answer(given)
+    if found is None:
+        # Past Windows' path limit of 260 characters, a path gets through only with the
+        # \\?\ prefix, which takes a full path with backslashes, such as Windows gives.
+        prefixed = answer(_NO_PATH_LIMIT + given)
+        found = prefixed.removeprefix(_NO_PATH_LIMIT) if prefixed else None
+    return None if found == given else found
+
+
+_NO_PATH_LIMIT = "\\\\?\\"
 
 
 class _OutputCapture:
