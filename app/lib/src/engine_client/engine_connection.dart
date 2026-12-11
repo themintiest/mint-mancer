@@ -46,7 +46,21 @@ class EngineConnection {
       onError: (Object _) {},
       cancelOnError: false,
     );
+    // A child process can hold stdout open after the Engine has exited, so
+    // the exit ends the connection too, after [_exitGrace] for stdout to
+    // deliver what the Engine wrote last.
+    unawaited(
+      _process.exitCode.then((_) {
+        if (!_closed) _exitGraceTimer = Timer(_exitGrace, _onDone);
+      }),
+    );
   }
+
+  /// How long after the process exits stdout may still deliver its last
+  /// messages before the connection ends.
+  static const _exitGrace = Duration(seconds: 1);
+
+  Timer? _exitGraceTimer;
 
   /// Starts an Engine with [start] and connects to it.
   static Future<EngineConnection> start(EngineStarter start) async =>
@@ -164,6 +178,7 @@ class EngineConnection {
     if (_closed) return;
     _closed = true;
     _endReason = reason;
+    _exitGraceTimer?.cancel();
     _ended.complete();
     // Not awaited, so stopping the Engine never waits on its stdout.
     unawaited(_subscription.cancel());
@@ -233,12 +248,13 @@ class EngineConnection {
     if (_stderr.length < stderrCaptureBytes) _stderr.add(bytes);
   }
 
-  /// Stdout ended, or broke, for example on bytes that aren't UTF-8. The
-  /// process may still be running, so it is killed; stderr is left to drain
-  /// for [startFailure].
+  /// Stdout ended, or broke, for example on bytes that aren't UTF-8, or the
+  /// process exited. The process may still be running, so it is killed;
+  /// stderr is left to drain for [startFailure].
   void _onDone() {
     if (_closed) return;
     _closed = true;
+    _exitGraceTimer?.cancel();
     _ended.complete();
     _process.kill();
     _failPending('the Engine stopped');

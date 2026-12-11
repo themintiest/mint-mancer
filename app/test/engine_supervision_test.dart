@@ -140,6 +140,23 @@ void main() {
     });
   });
 
+  testWidgets('notices an Engine that exits while its stdout stays open', (
+    tester,
+  ) async {
+    await pumpEnglishApp(tester);
+    await startJob(tester);
+    final exited = engines.current;
+
+    exited.exitLeavingPipesOpen();
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+
+    expect(find.text(engineStopped), findsOneWidget);
+    expect(find.text('Upscaling…'), findsNothing);
+    expect(engines.started, hasLength(2));
+    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+  });
+
   group('the Engine stops between Jobs', () {
     testWidgets('restarts it, and the next Job runs on it', (tester) async {
       await pumpEnglishApp(tester);

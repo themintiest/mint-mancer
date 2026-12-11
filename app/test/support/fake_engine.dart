@@ -345,6 +345,12 @@ class FakeEngine implements EngineProcess {
   }
 
   /// The Engine process dies.
+  /// The process exits, while its stdout and stderr stay open, as when a
+  /// child process it started holds on to them.
+  void exitLeavingPipesOpen() {
+    if (!_exit.isCompleted) _exit.complete(1);
+  }
+
   /// With an [exitDelay], its stdout closes at once, while the process and
   /// its stderr end only after the delay.
   void crash() {
