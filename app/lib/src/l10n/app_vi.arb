@@ -111,5 +111,7 @@
   "zoomOut": "Thu nhỏ",
   "zoomPercent": "{percent}%",
   "fullResolution": "Độ phân giải đầy đủ",
-  "exportBusy": "MintMancer vẫn đang xuất ảnh. Hãy thử lại khi đã xong."
+  "exportBusy": "MintMancer vẫn đang xuất ảnh. Hãy thử lại khi đã xong.",
+  "replaceFileTitle": "Thay thế {name}?",
+  "replaceFileBody": "{name} đã có trong thư mục này. Nếu thay thế, tệp đó sẽ bị ghi đè."
 }

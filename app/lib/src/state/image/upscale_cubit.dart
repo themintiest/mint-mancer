@@ -170,6 +170,19 @@ class UpscaleCubit extends Cubit<UpscaleState> {
 
   Future<void>? _exportDone;
 
+  /// Where [export] puts the result for the [chosen] path, and whether that
+  /// replaces a file the Save dialog didn't ask about: one whose name only
+  /// the added extension makes. Null before a result.
+  ({String target, bool replacesUnasked})? exportTarget(String chosen) {
+    final extension = state.resultExtension;
+    if (extension == null) return null;
+    final target = _withExtension(chosen, extension);
+    return (
+      target: target,
+      replacesUnasked: target != chosen && File(target).existsSync(),
+    );
+  }
+
   /// Completes once the Export under way, if any, has finished.
   Future<void> exportFinished() => _exportDone ?? Future<void>.value();
 

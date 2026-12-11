@@ -80,8 +80,11 @@ class ResultPreviewState extends State<ResultPreview> {
 
   double get _currentZoom {
     final fit = _fitZoom;
-    return _fitting ? fit : _zoom.clamp(fit, math.max(fit, _mostZoom));
+    return _fitting ? fit : _zoom.clamp(_leastZoom, math.max(fit, _mostZoom));
   }
+
+  /// The least zoom: Fit, or 1:1 when Fit enlarges a small result.
+  double get _leastZoom => math.min(_fitZoom, _actual);
 
   /// Screen pixels per logical pixel.
   double get _pixelRatio => MediaQuery.devicePixelRatioOf(context);
@@ -136,7 +139,7 @@ class ResultPreviewState extends State<ResultPreview> {
   /// it is.
   void _zoomAt(double target, Offset focal) {
     final fit = _fitZoom;
-    final zoom = target.clamp(fit, math.max(fit, _mostZoom)).toDouble();
+    final zoom = target.clamp(_leastZoom, math.max(fit, _mostZoom)).toDouble();
     final from = _imageRect(_currentZoom, _pan);
     final x = (focal.dx - from.left) / from.width;
     final y = (focal.dy - from.top) / from.height;
@@ -147,7 +150,7 @@ class ResultPreviewState extends State<ResultPreview> {
       focal.dy - y * height - (_view.height - height) / 2,
     );
     setState(() {
-      _fitting = zoom <= fit;
+      _fitting = zoom == fit;
       _zoom = zoom;
       _pan = _fitting ? Offset.zero : _clampPan(pan, zoom);
     });
@@ -179,7 +182,7 @@ class ResultPreviewState extends State<ResultPreview> {
   }
 
   void _onDoubleTap() {
-    if (_currentZoom > _fitZoom * 1.01) {
+    if ((_currentZoom / _fitZoom - 1).abs() > 0.01) {
       fit();
     } else {
       _zoomAt(_actual, _doubleTapAt ?? _center);

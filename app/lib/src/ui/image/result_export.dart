@@ -1,10 +1,12 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/image/upscale_cubit.dart';
+import 'package:mintmancer/src/ui/image/file_names.dart';
+import 'package:mintmancer/src/ui/shell/dialogs.dart';
 import 'package:mintmancer/src/ui/shell/toast.dart';
 
 /// Opens the Windows "Save as" dialog in the original image's folder, with
@@ -36,13 +38,48 @@ Future<bool> exportResult(BuildContext context) async {
     ],
   );
   if (location == null || !context.mounted) return false;
+  final planned = upscale.exportTarget(location.path);
+  if (planned == null) return false;
+  if (planned.replacesUnasked) {
+    final replace = await showAppDialog<bool>(
+      context: context,
+      builder: (context) => _ReplaceFileDialog(fileNameOf(planned.target)),
+    );
+    if (!(replace ?? false) || !context.mounted) return false;
+  }
   try {
-    final target = await upscale.export(location.path);
+    final target = await upscale.export(planned.target);
     if (target == null) return false;
     if (context.mounted) showToast(context, l10n.exportedTo(target));
     return true;
   } on FileSystemException {
     if (context.mounted) showToast(context, l10n.exportFailed);
     return false;
+  }
+}
+
+/// Asks before Export replaces a file the Save dialog didn't ask about.
+class _ReplaceFileDialog extends StatelessWidget {
+  const _ReplaceFileDialog(this.name);
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    return AlertDialog(
+      title: Text(l10n.replaceFileTitle(name)),
+      content: Text(l10n.replaceFileBody(name)),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(false),
+          child: Text(l10n.cancelAction),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(true),
+          child: Text(l10n.replaceAction),
+        ),
+      ],
+    );
   }
 }

@@ -165,6 +165,39 @@ void main() {
       expect(zoomPercent(tester), fit);
     });
 
+    testWidgets('1:1 works on a result smaller than the canvas', (
+      tester,
+    ) async {
+      await pumpEnglishApp(tester);
+      // A 400 × 320 result, which Fit enlarges.
+      await finishJob(tester, path: images.png('small.png', 100, 80));
+      final fit = zoomPercent(tester);
+      expect(int.parse(fit.replaceAll('%', '')), greaterThan(100));
+
+      await tapText(tester, '1:1');
+      expect(zoomPercent(tester), '100%');
+
+      // 1:1 is as far out as it goes.
+      await tester.tap(find.byTooltip('Zoom out'));
+      await tester.pumpAndSettle();
+      expect(zoomPercent(tester), '100%');
+
+      final spot =
+          tester.getCenter(find.byKey(const ValueKey('preview'))) +
+          const Offset(80, 40);
+      Future<void> doubleClick() async {
+        await tester.tapAt(spot);
+        await tester.pump(kDoubleTapMinTime);
+        await tester.tapAt(spot);
+        await tester.pumpAndSettle();
+      }
+
+      await doubleClick();
+      expect(zoomPercent(tester), fit);
+      await doubleClick();
+      expect(zoomPercent(tester), '100%');
+    });
+
     testWidgets('zooms no further than 800%', (tester) async {
       await pumpEnglishApp(tester);
       await finishJob(tester);
@@ -405,6 +438,34 @@ void main() {
       await settleFiles(tester);
       expect(await exit, ui.AppExitResponse.exit);
       expect(File(destination).lengthSync(), 1 << 20);
+    });
+
+    testWidgets('asks before the added extension replaces a file', (
+      tester,
+    ) async {
+      await pumpEnglishApp(tester);
+      final sep = Platform.pathSeparator;
+      final original = File(images.png('beach.png', 1200, 800));
+      // The user types the original's name without its extension.
+      answerFileDialogs(tester, save: '${images.folder.path}${sep}beach');
+      await finishJob(tester, path: original.path, output: [9, 9]);
+      final before = original.readAsBytesSync();
+
+      await tapText(tester, 'Export…');
+      await settleFiles(tester);
+      expect(find.text('Replace beach.png?'), findsOneWidget);
+
+      await tapText(tester, 'Cancel');
+      await settleFiles(tester);
+      expect(original.readAsBytesSync(), before);
+      expect(find.text('Exported'), findsNothing);
+
+      await tapText(tester, 'Export…');
+      await settleFiles(tester);
+      await tester.tap(find.widgetWithText(FilledButton, 'Replace'));
+      await settleFiles(tester);
+      expect(original.readAsBytesSync(), [9, 9]);
+      expect(find.text('Exported'), findsOneWidget);
     });
 
     testWidgets('Ctrl+S Exports', (tester) async {

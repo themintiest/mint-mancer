@@ -589,5 +589,25 @@
   "exportBusy": "MintMancer is still Exporting. Try again once it has finished.",
   "@exportBusy": {
     "description": "Toast when an image is dropped or chosen while the result is still being Exported."
+  },
+  "replaceFileTitle": "Replace {name}?",
+  "@replaceFileTitle": {
+    "description": "Title of the dialog shown when Export would replace a file the Save dialog didn't ask about.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "beach.png"
+      }
+    }
+  },
+  "replaceFileBody": "{name} already exists in this folder. Replacing it overwrites that file.",
+  "@replaceFileBody": {
+    "description": "Body of the dialog shown when Export would replace a file.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "beach.png"
+      }
+    }
   }
 }
