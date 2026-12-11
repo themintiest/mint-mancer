@@ -23,9 +23,14 @@ const cancelledCode = 'cancelled';
 /// [engineCrashedCode], or a code from a newer Engine that this App doesn't
 /// know: callers treat unknown codes as a generic failure.
 class JobFailedException implements Exception {
-  const JobFailedException(this.code);
+  const JobFailedException(this.code, {this.engineExited});
 
   final String code;
+
+  /// When the Engine stopped partway through the Job: completes once its
+  /// process has exited, which may be after the Job failed. Null when the
+  /// Engine itself reported the failure.
+  final Future<void>? engineExited;
 
   @override
   String toString() => 'JobFailedException($code)';
@@ -234,10 +239,13 @@ class EngineService {
       });
     } on EngineConnectionException {
       final cancelling = _cancelling;
-      // The Job ends once the process has exited, so that nothing writes
-      // its files any more.
+      // The Job ends once the process has exited, or [connection.done] has
+      // given up waiting for it.
       await connection.done;
-      throw JobFailedException(cancelling ? cancelledCode : engineCrashedCode);
+      throw JobFailedException(
+        cancelling ? cancelledCode : engineCrashedCode,
+        engineExited: connection.exited,
+      );
     } finally {
       unawaited(progress.cancel());
       _runningJobId = null;

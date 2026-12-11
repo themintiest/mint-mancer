@@ -473,6 +473,40 @@ void main() {
         expect(File(path).existsSync(), isFalse, reason: path);
       }
     });
+
+    testWidgets('the App gives up waiting for it to exit, restarts, and '
+        'deletes them again once it has', (tester) async {
+      await pumpEnglishApp(
+        tester,
+        make: () => FakeEngine(
+          hello: helloResult(),
+          hangsOnCancel: true,
+          exitDelay: engines.started.isEmpty
+              ? const Duration(seconds: 8)
+              : Duration.zero,
+        ),
+      );
+      await startJob(tester);
+      final stuck = engines.current;
+      final paths = stuck.writePartialOutput();
+
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(milliseconds: 5100));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      expect(stuck.exited, isFalse);
+      expect(engines.started, hasLength(2));
+      expect(find.text('Upscaling cancelled.'), findsOneWidget);
+
+      await tester.pump(const Duration(seconds: 3));
+      await tester.pumpAndSettle();
+
+      expect(stuck.exited, isTrue);
+      for (final path in paths) {
+        expect(File(path).existsSync(), isFalse, reason: path);
+      }
+    });
   });
 
   testWidgets('restarts the Engine with the packages folder and import path '

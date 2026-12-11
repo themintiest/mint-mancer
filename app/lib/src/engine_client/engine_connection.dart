@@ -70,6 +70,10 @@ class EngineConnection {
   /// sent. The process may still be running; see [done].
   Future<void> get ended => _ended.future;
 
+  /// Completes when the process has exited, however long that takes; never,
+  /// if it doesn't.
+  Future<void> get exited => _process.exitCode.then<void>((_) {});
+
   /// Whether requests can still be sent.
   bool get isOpen => !_closed;
 
