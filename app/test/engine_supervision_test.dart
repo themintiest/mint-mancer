@@ -333,6 +333,32 @@ void main() {
     expect(find.text('Upscaling cancelled.'), findsOneWidget);
   });
 
+  testWidgets('starts the next Engine 5 s after a crash whose process '
+      'won’t exit', (tester) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        exitDelay: engines.started.isEmpty
+            ? const Duration(seconds: 20)
+            : Duration.zero,
+      ),
+    );
+    final stuck = engines.current;
+
+    stuck.crash();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 5100));
+    await tester.pump();
+
+    expect(stuck.exited, isFalse);
+    expect(engines.started, hasLength(2));
+
+    await tester.pump(const Duration(seconds: 15));
+    await tester.pumpAndSettle();
+    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+  });
+
   testWidgets('shows the Engine as starting from the moment it stops', (
     tester,
   ) async {

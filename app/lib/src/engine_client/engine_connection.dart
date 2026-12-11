@@ -57,7 +57,6 @@ class EngineConnection {
   late final StreamSubscription<List<int>> _stderrSubscription;
   final _stderr = BytesBuilder(copy: false);
   final _stderrDone = Completer<void>();
-  var _stdoutEnded = false;
   final _pending = <int, Completer<Map<String, Object?>>>{};
   final _notifications = StreamController<Map<String, Object?>>.broadcast();
   var _nextId = 1;
@@ -113,14 +112,13 @@ class EngineConnection {
   /// Why the Engine failed before its handshake completed, where [error] is
   /// what went wrong. When the Engine has stopped, the record holds its exit
   /// code instead of [error]; either way it holds the start of its stderr.
+  ///
+  /// When the connection has ended, it first waits for [done], and so never
+  /// waits longer than that does. The exit code is then null when the
+  /// process hadn't exited by then.
   Future<EngineStartFailure> startFailure(String error) async {
-    int? exitCode;
-    if (_stdoutEnded) {
-      exitCode = await _process.exitCode
-          .then<int?>((code) => code)
-          .timeout(_exitWait, onTimeout: () => null);
-      await _stderrDone.future.timeout(_exitWait, onTimeout: () {});
-    }
+    if (_closed) await done;
+    final exitCode = _exitCode;
     final bytes = _stderr.toBytes();
     return EngineStartFailure(
       launch: _process.launch,
@@ -135,9 +133,12 @@ class EngineConnection {
     );
   }
 
-  /// How long [startFailure] waits for a stopping Engine's exit code and the
-  /// rest of its stderr.
+  /// How long [done] waits for a stopping Engine to exit and, when its stdout
+  /// ended on its own, for the rest of its stderr.
   static const _exitWait = Duration(seconds: 5);
+
+  /// The process's exit code, once [done] has seen it.
+  int? _exitCode;
 
   /// Ends the Engine process.
   Future<void> close() async => _end('the Engine was stopped');
@@ -154,13 +155,19 @@ class EngineConnection {
     _process.kill();
     _failPending(reason);
     unawaited(_notifications.close());
-    unawaited(_completeDoneOnExit());
+    // Stderr's subscription is cancelled, so only the exit is waited for.
+    unawaited(_completeDoneOnExit(drainStderr: false));
   }
 
-  Future<void> _completeDoneOnExit() async {
-    await _process.exitCode
-        .then<void>((_) {})
-        .timeout(_exitWait, onTimeout: () {});
+  /// Completes [done] once the process has exited and, with [drainStderr],
+  /// its stderr has closed; or once [_exitWait] has passed, whichever comes
+  /// first. One wait covers both, so that a stopped Engine is replaced
+  /// within [_exitWait].
+  Future<void> _completeDoneOnExit({required bool drainStderr}) async {
+    await Future.wait([
+      _process.exitCode.then<void>((code) => _exitCode = code),
+      if (drainStderr) _stderrDone.future,
+    ]).timeout(_exitWait, onTimeout: () => const []);
     _done.complete();
   }
 
@@ -212,14 +219,13 @@ class EngineConnection {
   /// process may still be running, so it is killed; stderr is left to drain
   /// for [startFailure].
   void _onDone() {
-    _stdoutEnded = true;
     if (_closed) return;
     _closed = true;
     _ended.complete();
     _process.kill();
     _failPending('the Engine stopped');
     unawaited(_notifications.close());
-    unawaited(_completeDoneOnExit());
+    unawaited(_completeDoneOnExit(drainStderr: true));
   }
 
   void _failPending(String reason) {

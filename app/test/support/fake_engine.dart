@@ -259,10 +259,17 @@ class FakeEngine implements EngineProcess {
   void kill() {
     if (killed) return;
     killed = true;
+    _exitAfterDelay();
+  }
+
+  Timer? _exitTimer;
+
+  void _exitAfterDelay() {
+    if (_exitTimer != null) return;
     if (exitDelay == Duration.zero) {
       _end(1);
     } else {
-      Timer(exitDelay, () => _end(1));
+      _exitTimer = Timer(exitDelay, () => _end(1));
     }
   }
 
@@ -334,7 +341,12 @@ class FakeEngine implements EngineProcess {
   }
 
   /// The Engine process dies.
-  void crash() => _end(1);
+  /// With an [exitDelay], its stdout closes at once, while the process and
+  /// its stderr end only after the delay.
+  void crash() {
+    if (exitDelay != Duration.zero) unawaited(_stdout.close());
+    _exitAfterDelay();
+  }
 
   Map<String, Object?> get _runningParams {
     final job = runningJob;

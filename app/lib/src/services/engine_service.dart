@@ -124,7 +124,10 @@ class EngineService {
         _connection = null;
         _stopped.add(
           connection.done.then(
-            (_) => connection.startFailure('the Engine stopped'),
+            (_) => connection.startFailure(
+              'the Engine stopped, and its process had not exited 5 s after '
+              'it was killed',
+            ),
           ),
         );
       }),
