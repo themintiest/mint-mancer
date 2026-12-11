@@ -55,10 +55,11 @@ class DiagnosticsService {
   }
 
   /// `%USERPROFILE%` in [environment], the App's own by default, without the
-  /// `\\?\` prefix it can carry, which the paths in the log don't.
+  /// `\\?\` prefix and `..` parts it can carry, which the paths in the log
+  /// don't.
   static String? _givenHomeFolder(Map<String, String>? environment) =>
       switch ((environment ?? Platform.environment)['USERPROFILE']) {
-        final home? => withoutPathLimitPrefix(home),
+        final home? => normalizedWindowsPath(home),
         null => null,
       };
 
@@ -274,6 +275,9 @@ class DiagnosticsService {
     if (parts.length < 2) return null;
     final shortParts = shortForm == null ? parts : _pathParts(shortForm);
     const separator = r'[\\/]+';
+    // A home folder on a share, \\server\share\..., starts with the slashes
+    // before it.
+    final start = home!.startsWith(RegExp(r'[\\/]{2}')) ? r'[\\/]*' : '';
     final String body;
     if (shortParts.length == parts.length) {
       body = [
@@ -287,7 +291,7 @@ class DiagnosticsService {
           form.map(RegExp.escape).join(separator);
       body = '(?:${whole(parts)}|${whole(shortParts)})';
     }
-    return RegExp('$body(?![\\w.-])', caseSensitive: false);
+    return RegExp('$start$body(?![\\w.-])', caseSensitive: false);
   }
 
   static List<String> _pathParts(String? path) => (path ?? '')

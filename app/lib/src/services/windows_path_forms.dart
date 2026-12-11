@@ -45,18 +45,57 @@ String? _askWindows(String function, String path) {
   }
 }
 
+/// [path] as Windows reads it, in the spelling Windows gives its forms in:
+/// without the `\\?\` prefix, and with backslashes and no `.` or `..` parts
+/// when [path] is absolute. Windows keeps a `..` part in the forms it gives.
+///
+/// `\\?\C:\Users\x\..\ann` is `C:\Users\ann`, and `//?/UNC/server/share` is
+/// `\\server\share`. A `..` part never climbs past the drive or the share.
+String normalizedWindowsPath(String path) {
+  final given = _withoutPathLimitPrefix(path);
+  final root = RegExp(
+    r'^(?:[A-Za-z]:|[\\/]{2}[^\\/?]+[\\/]+[^\\/]+)(?=[\\/]|$)',
+  ).firstMatch(given)?[0];
+  if (root == null) return given;
+  final parts = <String>[];
+  for (final part in given.substring(root.length).split(RegExp(r'[\\/]+'))) {
+    switch (part) {
+      case '' || '.':
+        break;
+      case '..':
+        if (parts.isNotEmpty) parts.removeLast();
+      default:
+        parts.add(part);
+    }
+  }
+  return [root.replaceAll('/', r'\'), ...parts].join(r'\');
+}
+
 /// What [ask] gives for [path] with the `\\?\` prefix, without the prefix.
 /// Past Windows' path limit of 260 characters, a path gets through only with
 /// the prefix, which takes only backslashes.
 String? _answerPastPathLimit(_PathForm ask, String path) {
-  final answer = _answer(ask, '$_noPathLimit${path.replaceAll('/', r'\')}');
-  return answer == null ? null : withoutPathLimitPrefix(answer);
+  final answer = _answer(ask, _withPathLimitPrefix(path.replaceAll('/', r'\')));
+  return answer == null ? null : _withoutPathLimitPrefix(answer);
 }
 
-/// [path] without the `\\?\` prefix, for a path on a drive: `\\?\C:\Users`
-/// is `C:\Users`.
-String withoutPathLimitPrefix(String path) =>
-    path.replaceFirst(RegExp(r'^\\\\\?\\(?=[A-Za-z]:)'), '');
+/// [path] with the `\\?\` prefix: `C:\Users` is `\\?\C:\Users`, and a path
+/// on a share, `\\server\share`, is `\\?\UNC\server\share`.
+String _withPathLimitPrefix(String path) => path.startsWith(r'\\')
+    ? '${_noPathLimit}UNC\\${path.substring(2)}'
+    : '$_noPathLimit$path';
+
+/// [path] without the `\\?\` prefix, with either slash: `\\?\C:\Users` is
+/// `C:\Users`, and `\\?\UNC\server\share` is `\\server\share`. A path that
+/// names its volume another way keeps the prefix.
+String _withoutPathLimitPrefix(String path) {
+  final share = RegExp(
+    r'^[\\/]{2}\?[\\/]UNC[\\/]',
+    caseSensitive: false,
+  ).firstMatch(path);
+  if (share != null) return '\\\\${path.substring(share.end)}';
+  return path.replaceFirst(RegExp(r'^[\\/]{2}\?[\\/](?=[A-Za-z]:)'), '');
+}
 
 /// What [ask] gives for [path], or null when the call fails.
 String? _answer(_PathForm ask, String path) => using((arena) {

@@ -386,9 +386,28 @@ void main() {
     }
   });
 
-  for (final slash in [r'\', '/']) {
+  /// [path], on a drive of this machine, through the drive's administrative
+  /// share: `C:\Users` is `\\localhost\C$\Users`.
+  String throughTheShare(String path) =>
+      '\\\\localhost\\${path[0]}\$${path.substring(2)}';
+
+  /// Whether the drive of the temporary folder is shared on this machine.
+  final tempDriveShared = Directory(throughTheShare(Directory.systemTemp.path))
+      .existsSync();
+
+  /// [path] with the `\\?\` prefix, which is `\\?\UNC\` on a share.
+  String withThePathLimitPrefix(String path) => path.startsWith(r'\\')
+      ? '\\\\?\\UNC\\${path.substring(2)}'
+      : '\\\\?\\$path';
+
+  for (final spelling in [
+    r'with \',
+    'with /',
+    'with a .. part',
+    'on a share',
+  ]) {
     testWidgets('never contains the home folder in its short form when its '
-        'long form is past the path limit, with $slash in %USERPROFILE%', (
+        'long form is past the path limit, %USERPROFILE% $spelling', (
       tester,
     ) async {
       // %USERPROFILE% names the home folder in a mix of short parent folders
@@ -404,11 +423,19 @@ void main() {
       ].join('\\');
       Directory('\\\\?\\$longForm').createSync(recursive: true);
       addTearDown(() => Directory('\\\\?\\$top').delete(recursive: true));
-      final shortForm = windowsShortForm('\\\\?\\$longForm')!
+      var shortForm = windowsShortForm('\\\\?\\$longForm')!
           .replaceFirst('\\\\?\\', '');
-      final mixedForm =
-          '${shortForm.substring(0, shortForm.lastIndexOf('\\'))}\\$lastPart';
-      final environment = {'USERPROFILE': mixedForm.replaceAll(r'\', slash)};
+      if (spelling == 'on a share') shortForm = throughTheShare(shortForm);
+      final parent = shortForm.substring(0, shortForm.lastIndexOf('\\'));
+      final grandparent = parent.substring(0, parent.lastIndexOf('\\'));
+      final parentName = parent.substring(grandparent.length + 1);
+      final given = switch (spelling) {
+        'with /' => '$parent\\$lastPart'.replaceAll(r'\', '/'),
+        'with a .. part' =>
+          '$grandparent\\Elsewhere\\..\\$parentName\\$lastPart',
+        _ => '$parent\\$lastPart',
+      };
+      final environment = {'USERPROFILE': given};
 
       final copied = await copyFromAbout(
         tester,
@@ -426,34 +453,45 @@ void main() {
 
       expect(copied, contains(r'Job: ~\a.png'));
       expect(copied, contains('Native: ~/b.png'));
-    });
+    }, skip: spelling == 'on a share' && !tempDriveShared);
   }
 
-  testWidgets('never contains the home folder when %USERPROFILE% carries the '
-      r'\\?\ prefix', (tester) async {
-    final folder = Directory('${tempFolder().path}\\Home Of Test User')
-      ..createSync();
-    final longForm = folder.resolveSymbolicLinksSync();
-    final shortForm = windowsShortForm(folder.path)!;
-    final environment = {'USERPROFILE': '\\\\?\\$longForm'};
+  for (final onAShare in [false, true]) {
+    for (final slash in [r'\', '/']) {
+      testWidgets(r'never contains the home folder when %USERPROFILE% carries '
+          r'the \\?\ prefix, '
+          '${onAShare ? 'on a share' : 'on a drive'}, with $slash', (
+        tester,
+      ) async {
+        final folder = Directory('${tempFolder().path}\\Home Of Test User')
+          ..createSync();
+        var longForm = folder.resolveSymbolicLinksSync();
+        if (onAShare) longForm = throughTheShare(longForm);
+        final shortForm = windowsShortForm(longForm)!;
+        final environment = {
+          'USERPROFILE': withThePathLimitPrefix(longForm)
+              .replaceAll(r'\', slash),
+        };
 
-    final copied = await copyFromAbout(
-      tester,
-      homeFolder: DiagnosticsService.defaultHomeFolder(
-        environment: environment,
-      )!,
-      homeFolderShortForm: DiagnosticsService.defaultHomeFolderShortForm(
-        environment: environment,
-      ),
-      logFolder: logFolderWith(
-        'Job: $longForm\\a.png\n'
-        'Native: ${shortForm.toLowerCase().replaceAll(r'\', '/')}/b.png\n',
-      ),
-    );
+        final copied = await copyFromAbout(
+          tester,
+          homeFolder: DiagnosticsService.defaultHomeFolder(
+            environment: environment,
+          )!,
+          homeFolderShortForm: DiagnosticsService.defaultHomeFolderShortForm(
+            environment: environment,
+          ),
+          logFolder: logFolderWith(
+            'Job: $longForm\\a.png\n'
+            'Native: ${shortForm.toLowerCase().replaceAll(r'\', '/')}/b.png\n',
+          ),
+        );
 
-    expect(copied, contains(r'Job: ~\a.png'));
-    expect(copied, contains('Native: ~/b.png'));
-  });
+        expect(copied, contains(r'Job: ~\a.png'));
+        expect(copied, contains('Native: ~/b.png'));
+      }, skip: onAShare && !tempDriveShared);
+    }
+  }
 
   group('the short form Windows gives a folder', () {
     test('names a folder with a long name, in other words', () {

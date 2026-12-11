@@ -54,8 +54,11 @@ class HomeFolderRedactingFormatter(logging.Formatter):
 
     def __init__(self, fmt: str, home: Path) -> None:
         super().__init__(fmt)
-        # %USERPROFILE% can carry the \\?\ prefix, which the paths in log lines don't.
+        # %USERPROFILE% can carry the \\?\ prefix and .. parts, which the paths in log
+        # lines don't, and which Windows keeps in the forms it gives.
         given = _without_path_limit_prefix(str(home))
+        if os.path.isabs(given):
+            given = os.path.normpath(given)
         # %USERPROFILE% can name the home folder by its short form: start from the long one.
         long_form = _ask_windows("GetLongPathNameW", Path(given)) or given
         # Windows can give no short form of a long form it gave: then keep the spelling
@@ -80,6 +83,8 @@ def _home_pattern(home: str, short_form: str | None) -> re.Pattern[str] | None:
         return None
     short_parts = _path_parts(short_form) if short_form else parts
     separator = r"[\\/]+"
+    # A home folder on a share, \\server\share\..., starts with the slashes before it.
+    start = r"[\\/]*" if re.match(r"[\\/]{2}", home) else ""
     if len(short_parts) == len(parts):
         body = separator.join(
             _either_spelling(long, short) for long, short in zip(parts, short_parts, strict=True)
@@ -89,7 +94,7 @@ def _home_pattern(home: str, short_form: str | None) -> re.Pattern[str] | None:
         forms = (separator.join(map(re.escape, form)) for form in (parts, short_parts))
         body = "(?:" + "|".join(forms) + ")"
     # Not followed by more of a name: C:\Users\ann must not match C:\Users\anna.
-    return re.compile(body + r"(?![\w.-])", re.IGNORECASE)
+    return re.compile(start + body + r"(?![\w.-])", re.IGNORECASE)
 
 
 def _path_parts(path: str) -> list[str]:
@@ -138,18 +143,26 @@ def _ask_windows(
     if found is None:
         # Past Windows' path limit of 260 characters, a path gets through only with the
         # \\?\ prefix, which takes a full path with backslashes, such as Windows gives.
-        prefixed = answer(_NO_PATH_LIMIT + given)
+        prefixed = answer(_with_path_limit_prefix(given))
         found = _without_path_limit_prefix(prefixed) if prefixed else None
     return None if found == given else found
 
 
-_NO_PATH_LIMIT = "\\\\?\\"
+def _with_path_limit_prefix(path: str) -> str:
+    """`path` with the ``\\\\?\\`` prefix: ``C:\\Users`` is ``\\\\?\\C:\\Users``, and a path
+    on a share, ``\\\\server\\share``, is ``\\\\?\\UNC\\server\\share``."""
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
 
 
 def _without_path_limit_prefix(path: str) -> str:
-    """`path` without the ``\\\\?\\`` prefix, for a path on a drive: ``\\\\?\\C:\\Users``
-    is ``C:\\Users``."""
-    return re.sub(r"^\\\\\?\\(?=[A-Za-z]:)", "", path)
+    """`path` without the ``\\\\?\\`` prefix, with either slash: ``\\\\?\\C:\\Users`` is
+    ``C:\\Users``, and ``\\\\?\\UNC\\server\\share`` is ``\\\\server\\share``. A path that
+    names its volume another way keeps the prefix."""
+    if share := re.match(r"[\\/]{2}\?[\\/]UNC[\\/]", path, re.IGNORECASE):
+        return "\\\\" + path[share.end() :]
+    return re.sub(r"^[\\/]{2}\?[\\/](?=[A-Za-z]:)", "", path)
 
 
 class _OutputCapture:
