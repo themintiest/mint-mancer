@@ -154,7 +154,8 @@ class FakeEngines {
 /// Engine stuck inside a Runtime would. With [exitsAfterHello] it exits as
 /// soon as it has answered `engine.hello`. It writes [stdoutBeforeHello],
 /// when given, to stdout before it answers, as an Engine whose library
-/// prints would. Once killed, it exits after
+/// prints would. Without [hello], it closes stdout at once and exits on its
+/// own [exitAfterStdoutCloses] later, as Python shutting down does. Once killed, it exits after
 /// [exitDelay], as a process stuck in a driver call takes a while to.
 ///
 /// Start it with [start] in place of the App's Engine starter, or with
@@ -174,6 +175,7 @@ class FakeEngine implements EngineProcess {
     this.exitsAfterHello = false,
     this.exitDelay = Duration.zero,
     this.stdoutBeforeHello,
+    this.exitAfterStdoutCloses = Duration.zero,
   }) {
     if (stderrText.isNotEmpty) _stderr.add(utf8.encode(stderrText));
     _stdin.stream
@@ -191,6 +193,7 @@ class FakeEngine implements EngineProcess {
   final bool exitsAfterHello;
   final Duration exitDelay;
   final String? stdoutBeforeHello;
+  final Duration exitAfterStdoutCloses;
   final _stdin = StreamController<List<int>>();
   final _stdout = StreamController<List<int>>();
   final _stderr = StreamController<List<int>>();
@@ -380,7 +383,12 @@ class FakeEngine implements EngineProcess {
         if (stdoutBeforeHello case final text?) sendRaw(utf8.encode(text));
         final result = hello;
         if (result == null) {
-          _end(exitCodeWithoutHello);
+          if (exitAfterStdoutCloses == Duration.zero) {
+            _end(exitCodeWithoutHello);
+          } else {
+            unawaited(_stdout.close());
+            Timer(exitAfterStdoutCloses, () => _end(exitCodeWithoutHello));
+          }
           return;
         }
         _send({

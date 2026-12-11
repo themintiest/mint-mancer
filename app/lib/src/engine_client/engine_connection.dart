@@ -36,7 +36,7 @@ class EngineConnection {
     _subscription = _process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
-        .listen(_onLine, onDone: _onDone, onError: (Object _) => _onDone());
+        .listen(_onLine, onDone: _onDone, onError: _onStdoutError);
     // Keeps the start of stderr for [startFailure] and drains the rest, so
     // that the Engine never blocks on a full pipe. The Engine's log holds
     // everything it writes there.
@@ -193,12 +193,13 @@ class EngineConnection {
   /// Completes [done] once the process has exited and, with [drainStderr],
   /// its stderr has closed; or once [_exitWait] has passed, whichever comes
   /// first. One wait covers both, so that a stopped Engine is replaced
-  /// within [_exitWait].
+  /// within [_exitWait]. A process still running by then is killed.
   Future<void> _completeDoneOnExit({required bool drainStderr}) async {
     await Future.wait([
       _process.exitCode.then<void>((code) => _exitCode = code),
       if (drainStderr) _stderrDone.future,
     ]).timeout(_exitWait, onTimeout: () => const []);
+    if (_exitCode == null) _process.kill();
     _done.complete();
   }
 
@@ -248,15 +249,27 @@ class EngineConnection {
     if (_stderr.length < stderrCaptureBytes) _stderr.add(bytes);
   }
 
-  /// Stdout ended, or broke, for example on bytes that aren't UTF-8, or the
-  /// process exited. The process may still be running, so it is killed;
-  /// stderr is left to drain for [startFailure].
-  void _onDone() {
+  /// Stdout ended, or the process exited. A process that is shutting down
+  /// is left to exit with its own exit code, for [startFailure]; one still
+  /// running after [_exitWait] is killed.
+  void _onDone() => _stop(kill: false);
+
+  /// Stdout broke, for example on bytes that aren't UTF-8. The process can't
+  /// be understood any more, so it is killed at once, and [startFailure]
+  /// says why.
+  void _onStdoutError(Object error) {
+    if (_closed) return;
+    _endReason = "the Engine's stdout broke ($error)";
+    _stop(kill: true);
+  }
+
+  /// Ends the connection, leaving stderr to drain for [startFailure].
+  void _stop({required bool kill}) {
     if (_closed) return;
     _closed = true;
     _exitGraceTimer?.cancel();
     _ended.complete();
-    _process.kill();
+    if (kill) _process.kill();
     _failPending('the Engine stopped');
     unawaited(_notifications.close());
     unawaited(_completeDoneOnExit(drainStderr: true));

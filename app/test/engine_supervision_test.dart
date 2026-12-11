@@ -494,6 +494,44 @@ void main() {
     expect(copied, contains('  Exit code: 1\n'));
   });
 
+  testWidgets('copies the exit code of an Engine that closes stdout before it '
+      'exits', (tester) async {
+    final clipboard = mockClipboard(tester);
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        exitCodeWithoutHello: 3,
+        exitAfterStdoutCloses: const Duration(seconds: 1),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(engineFailed(), findsOneWidget);
+
+    final copied = await copyDiagnostics(tester, clipboard);
+
+    expect(copied, contains('  Exit code: 3\n'));
+    expect(copied, isNot(contains('  Error:')));
+  });
+
+  testWidgets('copies that stdout broke when the App ended the Engine for it', (
+    tester,
+  ) async {
+    final clipboard = mockClipboard(tester);
+    await pumpEnglishApp(tester);
+    engines.current.crash();
+    await tester.pumpAndSettle();
+
+    engines.current.sendRaw([0xff, 0xfe, 0x0a]);
+    await tester.pumpAndSettle();
+    expect(engineFailed(), findsOneWidget);
+
+    final copied = await copyDiagnostics(tester, clipboard);
+
+    expect(copied, contains('stdout broke'));
+    expect(copied, contains('  Exit code: 1\n'));
+  });
+
   testWidgets('ignores what a broken stdout still delivers', (tester) async {
     await pumpEnglishApp(tester);
     await startJob(tester);
