@@ -26,7 +26,7 @@ from collections.abc import Iterator
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import TracebackType
-from typing import BinaryIO, TextIO
+from typing import BinaryIO, Literal, TextIO
 
 LOG_FILE_NAME = "engine.log"
 # engine.log and four rotated files of 5 MB each: at most 25 MB.
@@ -48,13 +48,23 @@ def log_folder() -> Path:
 class HomeFolderRedactingFormatter(logging.Formatter):
     """Formats records with the home folder replaced by ``~``, tracebacks included.
 
-    The home folder is replaced in its long form and in the short form (8.3 names) that
-    Windows gives it, which it asks for once, here.
+    The home folder is replaced in its long form and in its short form (8.3 names), both as
+    Windows gives them, whichever form `home` is in. It asks Windows once, here.
     """
 
     def __init__(self, fmt: str, home: Path) -> None:
         super().__init__(fmt)
-        self._home = _home_pattern(str(home), _short_form(home))
+        # %USERPROFILE% can carry the \\?\ prefix and .. parts, which the paths in log
+        # lines don't, and which Windows keeps in the forms it gives.
+        given = _without_path_limit_prefix(str(home))
+        if os.path.isabs(given):
+            given = os.path.normpath(given)
+        # %USERPROFILE% can name the home folder by its short form: start from the long one.
+        long_form = _ask_windows("GetLongPathNameW", Path(given)) or given
+        # Windows can give no short form of a long form it gave: then keep the spelling
+        # `home` came in.
+        short_form = _ask_windows("GetShortPathNameW", Path(long_form)) or given
+        self._home = _home_pattern(long_form, short_form)
 
     def format(self, record: logging.LogRecord) -> str:
         text = super().format(record)
@@ -73,6 +83,8 @@ def _home_pattern(home: str, short_form: str | None) -> re.Pattern[str] | None:
         return None
     short_parts = _path_parts(short_form) if short_form else parts
     separator = r"[\\/]+"
+    # A home folder on a share, \\server\share\..., starts with the slashes before it.
+    start = r"[\\/]*" if re.match(r"[\\/]{2}", home) else ""
     if len(short_parts) == len(parts):
         body = separator.join(
             _either_spelling(long, short) for long, short in zip(parts, short_parts, strict=True)
@@ -82,7 +94,7 @@ def _home_pattern(home: str, short_form: str | None) -> re.Pattern[str] | None:
         forms = (separator.join(map(re.escape, form)) for form in (parts, short_parts))
         body = "(?:" + "|".join(forms) + ")"
     # Not followed by more of a name: C:\Users\ann must not match C:\Users\anna.
-    return re.compile(body + r"(?![\w.-])", re.IGNORECASE)
+    return re.compile(start + body + r"(?![\w.-])", re.IGNORECASE)
 
 
 def _path_parts(path: str) -> list[str]:
@@ -99,30 +111,58 @@ def _either_spelling(long: str, short: str) -> str:
     return "(?:" + "|".join(map(re.escape, spellings)) + ")"
 
 
-def _short_form(folder: Path) -> str | None:
-    """The short form (8.3 names) Windows gives `folder`, or None when it gives none.
+def _ask_windows(
+    function: Literal["GetLongPathNameW", "GetShortPathNameW"], folder: Path
+) -> str | None:
+    """`folder` in its long form or its short form (8.3 names), as Windows' `function` gives
+    it, or None when Windows gives none or gives `folder` back unchanged.
 
-    Windows gives none when the folder doesn't exist, when its volume has 8.3 names turned
-    off, when no part of it is long, or when the call fails. Never raises.
+    Windows gives none when the folder doesn't exist, when the call fails, or for the short
+    form, when the folder's volume has 8.3 names turned off. Never raises.
     """
     if sys.platform != "win32":
         return None
     import ctypes
 
-    get_short_path_name = ctypes.windll.kernel32.GetShortPathNameW
-    long_form = str(folder)
-    try:
-        size = get_short_path_name(long_form, None, 0)
-        if size == 0:
+    ask = getattr(ctypes.windll.kernel32, function)
+
+    def answer(path: str) -> str | None:
+        try:
+            size = ask(path, None, 0)
+            if size == 0:
+                return None
+            buffer = ctypes.create_unicode_buffer(size)
+            length = ask(path, buffer, size)
+        except (OSError, ctypes.ArgumentError):
             return None
-        buffer = ctypes.create_unicode_buffer(size)
-        length = get_short_path_name(long_form, buffer, size)
-    except (OSError, ctypes.ArgumentError):
-        return None
-    # A length of `size` or more means the short form grew between the two calls.
-    if not 0 < length < size or buffer.value == long_form:
-        return None
-    return buffer.value
+        # A length of `size` or more means the answer grew between the two calls.
+        return buffer.value if 0 < length < size else None
+
+    given = str(folder)
+    found = answer(given)
+    if found is None:
+        # Past Windows' path limit of 260 characters, a path gets through only with the
+        # \\?\ prefix, which takes a full path with backslashes, such as Windows gives.
+        prefixed = answer(_with_path_limit_prefix(given))
+        found = _without_path_limit_prefix(prefixed) if prefixed else None
+    return None if found == given else found
+
+
+def _with_path_limit_prefix(path: str) -> str:
+    """`path` with the ``\\\\?\\`` prefix: ``C:\\Users`` is ``\\\\?\\C:\\Users``, and a path
+    on a share, ``\\\\server\\share``, is ``\\\\?\\UNC\\server\\share``."""
+    if path.startswith("\\\\"):
+        return "\\\\?\\UNC\\" + path[2:]
+    return "\\\\?\\" + path
+
+
+def _without_path_limit_prefix(path: str) -> str:
+    """`path` without the ``\\\\?\\`` prefix, with either slash: ``\\\\?\\C:\\Users`` is
+    ``C:\\Users``, and ``\\\\?\\UNC\\server\\share`` is ``\\\\server\\share``. A path that
+    names its volume another way keeps the prefix."""
+    if share := re.match(r"[\\/]{2}\?[\\/]UNC[\\/]", path, re.IGNORECASE):
+        return "\\\\" + path[share.end() :]
+    return re.sub(r"^[\\/]{2}\?[\\/](?=[A-Za-z]:)", "", path)
 
 
 class _OutputCapture:

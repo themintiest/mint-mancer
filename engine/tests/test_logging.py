@@ -2,7 +2,8 @@
 
 import ctypes
 import os
-from collections.abc import Callable
+import shutil
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -117,6 +118,136 @@ def test_log_lines_never_contain_the_home_folder_s_short_form(
     log = engine.log()
     assert "Traceback" in log
     for spelling in (home, short_home):
+        assert str(spelling).lower() not in log.lower()
+        assert spelling.as_posix().lower() not in log.lower()
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "native library loaded from ~/lib.dll" in log
+
+
+def test_log_lines_never_contain_the_home_folder_s_long_form_when_it_is_given_short(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    # %USERPROFILE% can be set to the home folder's short form, while the Job's files,
+    # tracebacks and native libraries still name it by its long form.
+    home = tmp_path / "Home Of Test User"
+    home.mkdir()
+    short_form = windows_short_form(home)
+    if short_form is None or short_form.lower() == str(home).lower():
+        pytest.skip("Windows gives the folder no short form")
+    short_home = Path(short_form)
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": short_form, "HOME": short_form},
+        fail=f"could not read {home / 'holiday.png'}",
+        stderr=f"native library loaded from {home.as_posix().upper()}/lib.dll",
+    )
+    write_image(home / "input.png", 8, 8)
+
+    run_job(engine, job_run(home))
+    stop(engine)
+
+    log = engine.log()
+    assert "Traceback" in log
+    for spelling in (home, short_home):
+        assert str(spelling).lower() not in log.lower()
+        assert spelling.as_posix().lower() not in log.lower()
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "native library loaded from ~/lib.dll" in log
+
+
+def through_the_share(path: Path) -> Path:
+    """`path`, on a drive of this machine, through the drive's administrative share:
+    ``C:\\Users`` is ``\\\\localhost\\C$\\Users``. Skips the test when it isn't shared."""
+    share = Path(f"\\\\localhost\\{path.drive[0]}$\\")
+    if not share.is_dir():
+        pytest.skip(f"{path.drive} isn't shared on this machine")
+    return share / path.relative_to(path.anchor)
+
+
+def with_the_path_limit_prefix(path: Path) -> str:
+    """`path` with the ``\\\\?\\`` prefix, which is ``\\\\?\\UNC\\`` on a share."""
+    text = str(path)
+    return f"\\\\?\\UNC\\{text[2:]}" if text.startswith("\\\\") else f"\\\\?\\{text}"
+
+
+@pytest.mark.parametrize("slash", ["\\", "/"], ids=["backslashes", "forward slashes"])
+@pytest.mark.parametrize("on_a_share", [False, True], ids=["on a drive", "on a share"])
+def test_log_lines_never_contain_the_home_folder_given_with_the_path_limit_prefix(
+    start_engine_with_fake: StartEngine, tmp_path: Path, on_a_share: bool, slash: str
+):
+    # %USERPROFILE% can carry the \\?\ prefix, which lifts Windows' path limit.
+    home = tmp_path / "Home Of Test User"
+    home.mkdir()
+    if on_a_share:
+        home = through_the_share(home)
+    short_form = windows_short_form(home)
+    if short_form is None or short_form.lower() == str(home).lower():
+        pytest.skip("Windows gives the folder no short form")
+    short_home = Path(short_form)
+    given = with_the_path_limit_prefix(home).replace("\\", slash)
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": given, "HOME": given},
+        fail=f"could not read {home / 'holiday.png'}",
+        stderr=f"native library loaded from {short_home.as_posix().upper()}/lib.dll",
+    )
+    write_image(tmp_path / "input.png", 8, 8)
+
+    run_job(engine, job_run(tmp_path))
+    stop(engine)
+
+    log = engine.log()
+    assert "Traceback" in log
+    for spelling in (home, short_home):
+        assert str(spelling).lower() not in log.lower()
+        assert spelling.as_posix().lower() not in log.lower()
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "native library loaded from ~/lib.dll" in log
+
+
+@pytest.fixture
+def home_past_the_path_limit(tmp_path: Path) -> Iterator[Path]:
+    """A folder whose long form is longer than Windows' path limit of 260 characters,
+    made and removed through the ``\\\\?\\`` prefix that lifts the limit."""
+    top = tmp_path / "Long Folder Name 0 Of The Home"
+    home = top.joinpath(*(f"Long Folder Name {n} Of The Home" for n in range(1, 9)))
+    os.makedirs(f"\\\\?\\{home}")
+    yield home
+    shutil.rmtree(f"\\\\?\\{top}", ignore_errors=True)
+
+
+@pytest.mark.parametrize("spelling", ["as it is", "with a .. part", "on a share"])
+def test_the_home_folder_s_short_form_is_replaced_when_its_long_form_is_past_the_path_limit(
+    start_engine_with_fake: StartEngine,
+    tmp_path: Path,
+    home_past_the_path_limit: Path,
+    spelling: str,
+):
+    # %USERPROFILE% names the home folder in a mix of short parent folders and its long
+    # last part. Its long form is past Windows' path limit, which only the \\?\ prefix
+    # lifts unless long paths are turned on.
+    home = home_past_the_path_limit
+    short_form = windows_short_form(Path(f"\\\\?\\{home}"))
+    if short_form is None:
+        pytest.skip("Windows gives the folder no short form")
+    short_home = Path(short_form.removeprefix("\\\\?\\"))
+    if spelling == "on a share":
+        home, short_home = through_the_share(home), through_the_share(short_home)
+    mixed_home = short_home.parent / home.name
+    if spelling == "with a .. part":
+        parent = short_home.parent
+        mixed_home = parent.parent / "Elsewhere" / ".." / parent.name / home.name
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": str(mixed_home), "HOME": str(mixed_home)},
+        fail=f"could not read {short_home / 'holiday.png'}",
+        stderr=f"native library loaded from {short_home.as_posix().upper()}/lib.dll",
+    )
+    write_image(tmp_path / "input.png", 8, 8)
+
+    run_job(engine, job_run(tmp_path))
+    stop(engine)
+
+    log = engine.log()
+    assert "Traceback" in log
+    for spelling in (home, short_home, mixed_home):
         assert str(spelling).lower() not in log.lower()
         assert spelling.as_posix().lower() not in log.lower()
     assert f"could not read ~{os.sep}holiday.png" in log

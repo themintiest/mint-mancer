@@ -4,7 +4,7 @@ import 'dart:math';
 
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
-import 'package:mintmancer/src/services/windows_short_form.dart';
+import 'package:mintmancer/src/services/windows_path_forms.dart';
 
 /// The App's version: the `version` in pubspec.yaml, without the build number.
 const appVersion = '1.0.0';
@@ -33,15 +33,35 @@ class DiagnosticsService {
     return Directory('$base${separator}MintMancer${separator}logs');
   }
 
-  /// The user's home folder, `%USERPROFILE%`.
-  static String? defaultHomeFolder() => Platform.environment['USERPROFILE'];
+  /// The user's home folder: `%USERPROFILE%` in [environment], the App's own
+  /// by default, in the long form Windows gives it. `%USERPROFILE%` can name
+  /// it by its short form.
+  static String? defaultHomeFolder({Map<String, String>? environment}) =>
+      switch (_givenHomeFolder(environment)) {
+        final home? => windowsLongForm(home) ?? home,
+        null => null,
+      };
 
   /// The short form (8.3 names) Windows gives the user's home folder, if it
-  /// gives one.
-  static String? defaultHomeFolderShortForm() => switch (defaultHomeFolder()) {
-    final home? => windowsShortForm(home),
-    null => null,
-  };
+  /// gives one. Windows can give no short form of a long form it gave: then
+  /// this is `%USERPROFILE%` as it is, when it differs from the home folder.
+  static String? defaultHomeFolderShortForm({
+    Map<String, String>? environment,
+  }) {
+    final given = _givenHomeFolder(environment);
+    final home = defaultHomeFolder(environment: environment);
+    if (home == null) return null;
+    return windowsShortForm(home) ?? (given == home ? null : given);
+  }
+
+  /// `%USERPROFILE%` in [environment], the App's own by default, without the
+  /// `\\?\` prefix and `..` parts it can carry, which the paths in the log
+  /// don't.
+  static String? _givenHomeFolder(Map<String, String>? environment) =>
+      switch ((environment ?? Platform.environment)['USERPROFILE']) {
+        final home? => normalizedWindowsPath(home),
+        null => null,
+      };
 
   /// The Windows version as Dart reports it, for example
   /// `"Windows 10 Pro" 10.0 (Build 19045)`.
@@ -255,6 +275,9 @@ class DiagnosticsService {
     if (parts.length < 2) return null;
     final shortParts = shortForm == null ? parts : _pathParts(shortForm);
     const separator = r'[\\/]+';
+    // A home folder on a share, \\server\share\..., starts with the slashes
+    // before it.
+    final start = home!.startsWith(RegExp(r'[\\/]{2}')) ? r'[\\/]*' : '';
     final String body;
     if (shortParts.length == parts.length) {
       body = [
@@ -268,7 +291,7 @@ class DiagnosticsService {
           form.map(RegExp.escape).join(separator);
       body = '(?:${whole(parts)}|${whole(shortParts)})';
     }
-    return RegExp('$body(?![\\w.-])', caseSensitive: false);
+    return RegExp('$start$body(?![\\w.-])', caseSensitive: false);
   }
 
   static List<String> _pathParts(String? path) => (path ?? '')
