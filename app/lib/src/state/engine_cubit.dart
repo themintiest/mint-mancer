@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
@@ -75,7 +76,8 @@ class EngineIncompatible extends EngineState {
 }
 
 /// The Engine couldn't be started, or stopped during the handshake, or a
-/// restarted Engine stopped again before it ran a Job.
+/// restarted Engine stopped again soon after it started, before it ran a Job
+/// (see [quickStop]).
 class EngineFailed extends EngineState {
   const EngineFailed([this.startFailure]);
 
@@ -89,9 +91,15 @@ class EngineFailed extends EngineState {
 /// Starts the Engine and holds what its handshake reported. Closing the Cubit
 /// stops the Engine.
 ///
+/// How soon after its handshake a restarted Engine that stops before it ran
+/// a Job counts as failing to start, rather than as stopping after it ran
+/// fine.
+const quickStop = Duration(seconds: 30);
+
 /// When the Engine stops on its own, or is ended because a cancelled Job
 /// didn't stop, the Cubit starts it again. A restarted Engine that stops
-/// again before it ran a Job isn't restarted: the Engine has failed.
+/// again within [quickStop] of its handshake, before it ran a Job, isn't
+/// restarted: the Engine has failed.
 class EngineCubit extends Cubit<EngineState> {
   EngineCubit(this._service) : super(const EngineStarting()) {
     _stops = _service.stopped.listen(_restart);
@@ -111,12 +119,20 @@ class EngineCubit extends Cubit<EngineState> {
   /// Whether the Engine running now was started by [_restart].
   var _restarted = false;
 
+  /// When the Engine running now completed its handshake.
+  DateTime? _readyAt;
+
   /// Shows the Engine as starting at once, so that no Job is sent to it,
   /// then, once its process has exited, starts it again or gives up.
   Future<void> _restart(Future<EngineStartFailure> exited) async {
     _stopCount++;
     if (_closing) return;
-    final giveUp = _restarted && !_service.ranJob;
+    final readyAt = _readyAt;
+    final giveUp =
+        _restarted &&
+        !_service.ranJob &&
+        readyAt != null &&
+        clock.now().difference(readyAt) < quickStop;
     emit(const EngineStarting());
     final stopped = await exited;
     if (_closing) return;
@@ -133,6 +149,7 @@ class EngineCubit extends Cubit<EngineState> {
     final stopCount = _stopCount;
     try {
       final info = await _service.connect();
+      _readyAt = clock.now();
       if (_closing) {
         // The App closed while the Engine was starting.
         await _service.stop();

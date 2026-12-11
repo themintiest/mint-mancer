@@ -459,6 +459,79 @@ void main() {
     expect(copied, contains('    Fatal Python error: Segmentation fault\n'));
   });
 
+  testWidgets('copies why the App ended an Engine that broke the protocol, '
+      'with its exit code', (tester) async {
+    final clipboard = mockClipboard(tester);
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        stdoutBeforeHello: 'Loading weights...\n',
+      ),
+    );
+    expect(engineFailed(), findsOneWidget);
+
+    final copied = await copyDiagnostics(tester, clipboard);
+
+    expect(copied, contains('the Engine sent a line that is not JSON'));
+    expect(copied, contains('  Exit code: 1\n'));
+  });
+
+  testWidgets('ignores what a broken stdout still delivers', (tester) async {
+    await pumpEnglishApp(tester);
+    await startJob(tester);
+    final broken = engines.current;
+    final jobId = broken.jobRuns.single['job_id'];
+
+    broken
+      ..sendRaw([0xff, 0xfe, 0x0a])
+      ..sendRaw(
+        utf8.encode(
+          '${jsonEncode({
+            'jsonrpc': '2.0',
+            'method': 'job.progress',
+            'params': {'job_id': jobId, 'done': 1, 'total': 4},
+          })}\n',
+        ),
+      );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(broken.killed, isTrue);
+    expect(find.text(engineStopped), findsOneWidget);
+  });
+
+  group('restarting after an Engine that ran fine stops', () {
+    testWidgets('restarts a restarted Engine that stops idle after 30 s', (
+      tester,
+    ) async {
+      await pumpEnglishApp(tester);
+      engines.current.crash();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 31));
+
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(engines.started, hasLength(3));
+      expect(engineFailed(), findsNothing);
+      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+    });
+
+    testWidgets('gives up on one that stops idle within 30 s', (tester) async {
+      await pumpEnglishApp(tester);
+      engines.current.crash();
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 29));
+
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(engines.started, hasLength(2));
+      expect(engineFailed(), findsOneWidget);
+    });
+  });
+
   group('a Job the Engine didn’t finish leaves no files behind', () {
     testWidgets('the Engine stops', (tester) async {
       await pumpEnglishApp(tester);

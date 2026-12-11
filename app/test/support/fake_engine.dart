@@ -152,7 +152,9 @@ class FakeEngines {
 /// as the real Engine does, unless [cancelStopsJob] is false. With
 /// [hangsOnCancel] it neither answers `job.cancel` nor stops the Job, as an
 /// Engine stuck inside a Runtime would. With [exitsAfterHello] it exits as
-/// soon as it has answered `engine.hello`. Once killed, it exits after
+/// soon as it has answered `engine.hello`. It writes [stdoutBeforeHello],
+/// when given, to stdout before it answers, as an Engine whose library
+/// prints would. Once killed, it exits after
 /// [exitDelay], as a process stuck in a driver call takes a while to.
 ///
 /// Start it with [start] in place of the App's Engine starter, or with
@@ -171,6 +173,7 @@ class FakeEngine implements EngineProcess {
     this.hangsOnCancel = false,
     this.exitsAfterHello = false,
     this.exitDelay = Duration.zero,
+    this.stdoutBeforeHello,
   }) {
     if (stderrText.isNotEmpty) _stderr.add(utf8.encode(stderrText));
     _stdin.stream
@@ -187,6 +190,7 @@ class FakeEngine implements EngineProcess {
   final bool hangsOnCancel;
   final bool exitsAfterHello;
   final Duration exitDelay;
+  final String? stdoutBeforeHello;
   final _stdin = StreamController<List<int>>();
   final _stdout = StreamController<List<int>>();
   final _stderr = StreamController<List<int>>();
@@ -367,6 +371,7 @@ class FakeEngine implements EngineProcess {
     switch (request['method']) {
       case 'engine.hello':
         expectValid(request, 'EngineHelloRequest');
+        if (stdoutBeforeHello case final text?) sendRaw(utf8.encode(text));
         final result = hello;
         if (result == null) {
           _end(exitCodeWithoutHello);

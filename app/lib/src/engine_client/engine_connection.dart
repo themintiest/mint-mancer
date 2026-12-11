@@ -110,8 +110,10 @@ class EngineConnection {
   }
 
   /// Why the Engine failed before its handshake completed, where [error] is
-  /// what went wrong. When the Engine has stopped, the record holds its exit
+  /// what went wrong. When the Engine has exited, the record holds its exit
   /// code instead of [error]; either way it holds the start of its stderr.
+  /// When the App ended the Engine, it holds why instead of [error], next to
+  /// the exit code.
   ///
   /// When the connection has ended, it first waits for [done], and so never
   /// waits longer than that does. The exit code is then null when the
@@ -119,10 +121,18 @@ class EngineConnection {
   Future<EngineStartFailure> startFailure(String error) async {
     if (_closed) await done;
     final exitCode = _exitCode;
+    final endReason = _endReason;
     final bytes = _stderr.toBytes();
     return EngineStartFailure(
       launch: _process.launch,
-      error: exitCode == null ? error : null,
+      error: switch ((endReason, exitCode)) {
+        (final String reason, null) =>
+          '$reason; the process had not exited ${_exitWait.inSeconds} s '
+              'after it was killed',
+        (final String reason, _) => reason,
+        (null, null) => error,
+        (null, _) => null,
+      },
       exitCode: exitCode,
       stderr: utf8.decode(
         bytes.length > stderrCaptureBytes
@@ -141,13 +151,19 @@ class EngineConnection {
   int? _exitCode;
 
   /// Ends the Engine process.
-  Future<void> close() async => _end('the Engine was stopped');
+  /// Ends the Engine process; [reason] says why, for [startFailure].
+  Future<void> close([String reason = 'the App stopped the Engine']) async =>
+      _end(reason);
+
+  /// Why the App ended the Engine; null when it didn't.
+  String? _endReason;
 
   /// Kills the process, fails every pending request with [reason], and
   /// completes [done] once the process has exited.
   void _end(String reason) {
     if (_closed) return;
     _closed = true;
+    _endReason = reason;
     _ended.complete();
     // Not awaited, so stopping the Engine never waits on its stdout.
     unawaited(_subscription.cancel());
@@ -172,7 +188,9 @@ class EngineConnection {
   }
 
   void _onLine(String line) {
-    if (line.trim().isEmpty) return;
+    // Stdout can still deliver lines after it broke and the connection
+    // ended; nothing reads them any more.
+    if (_closed || line.trim().isEmpty) return;
     final Object? message;
     try {
       message = jsonDecode(line);

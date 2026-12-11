@@ -125,8 +125,7 @@ class EngineService {
         _stopped.add(
           connection.done.then(
             (_) => connection.startFailure(
-              'the Engine stopped, and its process had not exited 5 s after '
-              'it was killed',
+              'the Engine stopped, and its process had not exited 5 s later',
             ),
           ),
         );
@@ -267,7 +266,15 @@ class EngineService {
     if (connection == null) return;
     if (_runningJobId == jobId && !_cancelling) {
       _cancelling = true;
-      _cancelTimer = Timer(cancelTimeout, () => unawaited(connection.close()));
+      _cancelTimer = Timer(
+        cancelTimeout,
+        () => unawaited(
+          connection.close(
+            'a cancelled Job had not stopped ${cancelTimeout.inSeconds} s '
+            'later',
+          ),
+        ),
+      );
     }
     try {
       await connection.call('job.cancel', {'job_id': jobId});
