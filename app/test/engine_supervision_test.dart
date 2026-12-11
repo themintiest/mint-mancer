@@ -518,6 +518,24 @@ void main() {
       expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
     });
 
+    testWidgets('gives up on a restarted Engine that exits right after its '
+        'handshake, long after the first one started', (tester) async {
+      await pumpEnglishApp(
+        tester,
+        make: () => FakeEngine(
+          hello: helloResult(),
+          exitsAfterHello: engines.started.isNotEmpty,
+        ),
+      );
+      await tester.pump(const Duration(minutes: 10));
+
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(engines.started, hasLength(2));
+      expect(engineFailed(), findsOneWidget);
+    });
+
     testWidgets('gives up on one that stops idle within 30 s', (tester) async {
       await pumpEnglishApp(tester);
       engines.current.crash();

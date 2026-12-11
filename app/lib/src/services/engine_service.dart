@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:clock/clock.dart';
+
 import 'package:mintmancer/src/engine_client/engine_connection.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
@@ -68,6 +70,12 @@ class EngineService {
   /// Whether a Job was sent to the Engine started by the last [connect].
   var _ranJob = false;
 
+  DateTime? _readyAt;
+
+  /// When the Engine started by the last [connect] completed its handshake.
+  /// Set before [stopped] can report that Engine's stop.
+  DateTime? get readyAt => _readyAt;
+
   /// The Job [runJob] is running, or null.
   String? _runningJobId;
 
@@ -118,6 +126,7 @@ class EngineService {
         expected: protocolVersion,
       );
     }
+    _readyAt = clock.now();
     unawaited(
       connection.ended.then((_) {
         if (_connection != connection) return; // [stop] ended it.

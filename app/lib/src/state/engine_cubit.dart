@@ -119,15 +119,12 @@ class EngineCubit extends Cubit<EngineState> {
   /// Whether the Engine running now was started by [_restart].
   var _restarted = false;
 
-  /// When the Engine running now completed its handshake.
-  DateTime? _readyAt;
-
   /// Shows the Engine as starting at once, so that no Job is sent to it,
   /// then, once its process has exited, starts it again or gives up.
   Future<void> _restart(Future<EngineStartFailure> exited) async {
     _stopCount++;
     if (_closing) return;
-    final readyAt = _readyAt;
+    final readyAt = _service.readyAt;
     final giveUp =
         _restarted &&
         !_service.ranJob &&
@@ -149,7 +146,6 @@ class EngineCubit extends Cubit<EngineState> {
     final stopCount = _stopCount;
     try {
       final info = await _service.connect();
-      _readyAt = clock.now();
       if (_closing) {
         // The App closed while the Engine was starting.
         await _service.stop();
