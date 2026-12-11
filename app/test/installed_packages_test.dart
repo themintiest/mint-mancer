@@ -259,6 +259,14 @@ void main() {
             'executable': 'LICENSE.txt',
           },
         }),
+        'import paths and an executable that is null': jsonEncode({
+          ...runtime,
+          'runtime': {
+            'id': 'torch',
+            'import_paths': ['Lib/site-packages'],
+            'executable': null,
+          },
+        }),
         'neither import paths nor an executable': jsonEncode({
           ...runtime,
           'runtime': {'id': 'torch'},
@@ -364,6 +372,42 @@ void main() {
           ]),
         );
       });
+
+      const controlCharacters = {
+        'a NUL': 'Lib/site-packages\u0000x',
+        'a tab': 'Lib/site-packages\tx',
+        'a line break': 'Lib\nsite-packages',
+        'a unit separator': 'Lib/site-packages\u001fx',
+      };
+      for (final MapEntry(key: what, value: path)
+          in controlCharacters.entries) {
+        testWidgets('$what, which the rule allows but no folder name can hold, '
+            'and which must not cut off the folders after it', (tester) async {
+          final packages = tempFolder();
+          final manifest = runtimeManifest(
+            'onnxruntime-dml',
+            '1.20.0',
+            importPaths: [path],
+          );
+          expect(packageSchema.validate(manifest).isValid, isTrue);
+          installManifestText(
+            packages,
+            'onnxruntime-dml',
+            '1.20.0',
+            jsonEncode(manifest),
+          );
+          installPackage(packages, runtimeManifest('torch-cuda', '2.5.1'));
+
+          final engine = await startWith(tester, packages);
+
+          expect(
+            engine.environment,
+            importPathOf([
+              importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
+            ]),
+          );
+        });
+      }
 
       testWidgets('an older version that keeps the rule is used instead', (
         tester,

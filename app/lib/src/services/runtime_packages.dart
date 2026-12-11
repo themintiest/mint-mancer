@@ -15,10 +15,12 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 /// in its order. A Model package, or a Runtime package with an `executable`,
 /// puts nothing on the import path and isn't listed. A version it skipped on
 /// the way is listed with why: a manifest it can't read, a runtime with both
-/// import paths and an executable, or an import path that breaks the
-/// `RelativePath` rule of `protocol/package.schema.json` or holds the
-/// [importPathSeparator], which the rule allows on Windows (`;`) but which
-/// would split the path in two on the Engine's import path.
+/// `import_paths` and `executable`, or an import path that breaks the
+/// `RelativePath` rule of `protocol/package.schema.json`. The App is stricter
+/// than the rule in two ways: an import path may not hold the
+/// [importPathSeparator] (`;` on Windows), which would split it in two, or a
+/// control character, which no folder name can hold and which, as a NUL,
+/// would cut the import path off.
 ///
 /// A missing or unreadable folder means no Runtime packages. Whether a folder
 /// leads elsewhere through a link or junction is for the Engine to check.
@@ -44,6 +46,9 @@ final _packageId = RegExp(r'^[a-z0-9][a-z0-9._-]{0,99}$');
 
 /// The `Version` rule of the Package schema.
 final _version = RegExp(r'^[0-9]+(\.[0-9]+)*$');
+
+/// Characters no folder name can hold.
+final _controlCharacter = RegExp(r'[\x00-\x1f]');
 
 /// The `RelativePath` rule of the Package schema: a path inside the Package's
 /// folder, with forward slashes: not absolute, no drive, no backslash, no `.`
@@ -140,12 +145,14 @@ Future<RuntimePackage?> _read(Directory folder) async {
       return skipped('the kind is unknown');
   }
   final runtime = manifest['runtime'];
+  if (runtime is Map<String, Object?> &&
+      runtime.containsKey('import_paths') &&
+      runtime.containsKey('executable')) {
+    return skipped('the runtime has both import_paths and executable');
+  }
   final (paths, executable) = runtime is Map<String, Object?>
       ? (runtime['import_paths'], runtime['executable'])
       : (null, null);
-  if (paths != null && executable != null) {
-    return skipped('the runtime has both import paths and an executable');
-  }
   if (executable is String) return null;
   if (paths is! List<Object?> || paths.isEmpty) {
     return skipped('the runtime has no import paths or executable');
@@ -154,6 +161,11 @@ Future<RuntimePackage?> _read(Directory folder) async {
     if (path is! String || !_relativePath.hasMatch(path)) {
       return skipped(
         'an import path breaks the RelativePath rule: ${jsonEncode(path)}',
+      );
+    }
+    if (path.contains(_controlCharacter)) {
+      return skipped(
+        'an import path holds a control character: ${jsonEncode(path)}',
       );
     }
     if (path.contains(importPathSeparator)) {
