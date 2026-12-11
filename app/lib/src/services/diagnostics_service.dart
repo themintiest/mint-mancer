@@ -37,23 +37,30 @@ class DiagnosticsService {
   /// by default, in the long form Windows gives it. `%USERPROFILE%` can name
   /// it by its short form.
   static String? defaultHomeFolder({Map<String, String>? environment}) =>
-      switch ((environment ?? Platform.environment)['USERPROFILE']) {
+      switch (_givenHomeFolder(environment)) {
         final home? => windowsLongForm(home) ?? home,
         null => null,
       };
 
   /// The short form (8.3 names) Windows gives the user's home folder, if it
-  /// gives one. Windows can give no short form of a long form it gave, such
-  /// as one past its path limit: then this is `%USERPROFILE%` as it is, when
-  /// it differs from the home folder.
+  /// gives one. Windows can give no short form of a long form it gave: then
+  /// this is `%USERPROFILE%` as it is, when it differs from the home folder.
   static String? defaultHomeFolderShortForm({
     Map<String, String>? environment,
   }) {
-    final given = (environment ?? Platform.environment)['USERPROFILE'];
+    final given = _givenHomeFolder(environment);
     final home = defaultHomeFolder(environment: environment);
     if (home == null) return null;
     return windowsShortForm(home) ?? (given == home ? null : given);
   }
+
+  /// `%USERPROFILE%` in [environment], the App's own by default, without the
+  /// `\\?\` prefix it can carry, which the paths in the log don't.
+  static String? _givenHomeFolder(Map<String, String>? environment) =>
+      switch ((environment ?? Platform.environment)['USERPROFILE']) {
+        final home? => withoutPathLimitPrefix(home),
+        null => null,
+      };
 
   /// The Windows version as Dart reports it, for example
   /// `"Windows 10 Pro" 10.0 (Build 19045)`.

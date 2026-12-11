@@ -54,11 +54,13 @@ class HomeFolderRedactingFormatter(logging.Formatter):
 
     def __init__(self, fmt: str, home: Path) -> None:
         super().__init__(fmt)
+        # %USERPROFILE% can carry the \\?\ prefix, which the paths in log lines don't.
+        given = _without_path_limit_prefix(str(home))
         # %USERPROFILE% can name the home folder by its short form: start from the long one.
-        long_form = _ask_windows("GetLongPathNameW", home) or str(home)
-        # Windows can give no short form of a long form it gave, such as one past its path
-        # limit: then keep the spelling `home` came in.
-        short_form = _ask_windows("GetShortPathNameW", Path(long_form)) or str(home)
+        long_form = _ask_windows("GetLongPathNameW", Path(given)) or given
+        # Windows can give no short form of a long form it gave: then keep the spelling
+        # `home` came in.
+        short_form = _ask_windows("GetShortPathNameW", Path(long_form)) or given
         self._home = _home_pattern(long_form, short_form)
 
     def format(self, record: logging.LogRecord) -> str:
@@ -137,11 +139,17 @@ def _ask_windows(
         # Past Windows' path limit of 260 characters, a path gets through only with the
         # \\?\ prefix, which takes a full path with backslashes, such as Windows gives.
         prefixed = answer(_NO_PATH_LIMIT + given)
-        found = prefixed.removeprefix(_NO_PATH_LIMIT) if prefixed else None
+        found = _without_path_limit_prefix(prefixed) if prefixed else None
     return None if found == given else found
 
 
 _NO_PATH_LIMIT = "\\\\?\\"
+
+
+def _without_path_limit_prefix(path: str) -> str:
+    """`path` without the ``\\\\?\\`` prefix, for a path on a drive: ``\\\\?\\C:\\Users``
+    is ``C:\\Users``."""
+    return re.sub(r"^\\\\\?\\(?=[A-Za-z]:)", "", path)
 
 
 class _OutputCapture:

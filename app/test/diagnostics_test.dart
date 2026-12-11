@@ -386,26 +386,56 @@ void main() {
     }
   });
 
-  testWidgets('never contains the home folder in its short form when its '
-      'long form is past the path limit', (tester) async {
-    // %USERPROFILE% names the home folder in a mix of short parent folders
-    // and its long last part. Its long form is past Windows' path limit of
-    // 260 characters, which only the `\\?\` prefix lifts unless long paths
-    // are turned on.
-    const lastPart = 'Long Folder Name 8 Of The Home';
-    final top = '${tempFolder().path}\\Long Folder Name 0 Of The Home';
-    final longForm = [
-      top,
-      for (var n = 1; n <= 7; n++) 'Long Folder Name $n Of The Home',
-      lastPart,
-    ].join('\\');
-    Directory('\\\\?\\$longForm').createSync(recursive: true);
-    addTearDown(() => Directory('\\\\?\\$top').delete(recursive: true));
-    final shortForm = windowsShortForm('\\\\?\\$longForm')!
-        .replaceFirst('\\\\?\\', '');
-    final mixedForm =
-        '${shortForm.substring(0, shortForm.lastIndexOf('\\'))}\\$lastPart';
-    final environment = {'USERPROFILE': mixedForm};
+  for (final slash in [r'\', '/']) {
+    testWidgets('never contains the home folder in its short form when its '
+        'long form is past the path limit, with $slash in %USERPROFILE%', (
+      tester,
+    ) async {
+      // %USERPROFILE% names the home folder in a mix of short parent folders
+      // and its long last part. Its long form is past Windows' path limit of
+      // 260 characters, which only the `\\?\` prefix lifts unless long paths
+      // are turned on.
+      const lastPart = 'Long Folder Name 8 Of The Home';
+      final top = '${tempFolder().path}\\Long Folder Name 0 Of The Home';
+      final longForm = [
+        top,
+        for (var n = 1; n <= 7; n++) 'Long Folder Name $n Of The Home',
+        lastPart,
+      ].join('\\');
+      Directory('\\\\?\\$longForm').createSync(recursive: true);
+      addTearDown(() => Directory('\\\\?\\$top').delete(recursive: true));
+      final shortForm = windowsShortForm('\\\\?\\$longForm')!
+          .replaceFirst('\\\\?\\', '');
+      final mixedForm =
+          '${shortForm.substring(0, shortForm.lastIndexOf('\\'))}\\$lastPart';
+      final environment = {'USERPROFILE': mixedForm.replaceAll(r'\', slash)};
+
+      final copied = await copyFromAbout(
+        tester,
+        homeFolder: DiagnosticsService.defaultHomeFolder(
+          environment: environment,
+        )!,
+        homeFolderShortForm: DiagnosticsService.defaultHomeFolderShortForm(
+          environment: environment,
+        ),
+        logFolder: logFolderWith(
+          'Job: $shortForm\\a.png\n'
+          'Native: ${shortForm.toLowerCase().replaceAll(r'\', '/')}/b.png\n',
+        ),
+      );
+
+      expect(copied, contains(r'Job: ~\a.png'));
+      expect(copied, contains('Native: ~/b.png'));
+    });
+  }
+
+  testWidgets('never contains the home folder when %USERPROFILE% carries the '
+      r'\\?\ prefix', (tester) async {
+    final folder = Directory('${tempFolder().path}\\Home Of Test User')
+      ..createSync();
+    final longForm = folder.resolveSymbolicLinksSync();
+    final shortForm = windowsShortForm(folder.path)!;
+    final environment = {'USERPROFILE': '\\\\?\\$longForm'};
 
     final copied = await copyFromAbout(
       tester,
@@ -416,7 +446,7 @@ void main() {
         environment: environment,
       ),
       logFolder: logFolderWith(
-        'Job: $shortForm\\a.png\n'
+        'Job: $longForm\\a.png\n'
         'Native: ${shortForm.toLowerCase().replaceAll(r'\', '/')}/b.png\n',
       ),
     );

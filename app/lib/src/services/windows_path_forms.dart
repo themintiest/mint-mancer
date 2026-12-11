@@ -37,18 +37,26 @@ String? _askWindows(String function, String path) {
   try {
     final ask = DynamicLibrary.open('kernel32.dll')
         .lookupFunction<_PathFormNative, _PathForm>(function);
-    // Past Windows' path limit of 260 characters, a path gets through only
-    // with the `\\?\` prefix, which takes a full path with backslashes, such
-    // as Windows gives.
-    final found =
-        _answer(ask, path) ??
-        _answer(ask, '$_noPathLimit$path')?.replaceFirst(_noPathLimit, '');
+    final found = _answer(ask, path) ?? _answerPastPathLimit(ask, path);
     return found == path ? null : found;
   } on ArgumentError {
     // kernel32 or the function couldn't be loaded, or memory not allocated.
     return null;
   }
 }
+
+/// What [ask] gives for [path] with the `\\?\` prefix, without the prefix.
+/// Past Windows' path limit of 260 characters, a path gets through only with
+/// the prefix, which takes only backslashes.
+String? _answerPastPathLimit(_PathForm ask, String path) {
+  final answer = _answer(ask, '$_noPathLimit${path.replaceAll('/', r'\')}');
+  return answer == null ? null : withoutPathLimitPrefix(answer);
+}
+
+/// [path] without the `\\?\` prefix, for a path on a drive: `\\?\C:\Users`
+/// is `C:\Users`.
+String withoutPathLimitPrefix(String path) =>
+    path.replaceFirst(RegExp(r'^\\\\\?\\(?=[A-Za-z]:)'), '');
 
 /// What [ask] gives for [path], or null when the call fails.
 String? _answer(_PathForm ask, String path) => using((arena) {

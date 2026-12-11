@@ -154,6 +154,35 @@ def test_log_lines_never_contain_the_home_folder_s_long_form_when_it_is_given_sh
     assert "native library loaded from ~/lib.dll" in log
 
 
+def test_log_lines_never_contain_the_home_folder_given_with_the_path_limit_prefix(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    # %USERPROFILE% can carry the \\?\ prefix, which lifts Windows' path limit.
+    home = tmp_path / "Home Of Test User"
+    home.mkdir()
+    short_form = windows_short_form(home)
+    if short_form is None or short_form.lower() == str(home).lower():
+        pytest.skip("Windows gives the folder no short form")
+    short_home = Path(short_form)
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": f"\\\\?\\{home}", "HOME": f"\\\\?\\{home}"},
+        fail=f"could not read {home / 'holiday.png'}",
+        stderr=f"native library loaded from {short_home.as_posix().upper()}/lib.dll",
+    )
+    write_image(tmp_path / "input.png", 8, 8)
+
+    run_job(engine, job_run(tmp_path))
+    stop(engine)
+
+    log = engine.log()
+    assert "Traceback" in log
+    for spelling in (home, short_home):
+        assert str(spelling).lower() not in log.lower()
+        assert spelling.as_posix().lower() not in log.lower()
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "native library loaded from ~/lib.dll" in log
+
+
 @pytest.fixture
 def home_past_the_path_limit(tmp_path: Path) -> Iterator[Path]:
     """A folder whose long form is longer than Windows' path limit of 260 characters,
