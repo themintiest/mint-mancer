@@ -15,8 +15,8 @@ import 'support/image_files.dart';
 import 'support/packages.dart';
 
 const engineStopped =
-    'MintMancer’s processing engine stopped unexpectedly. It has restarted, '
-    'so you can try again.';
+    'MintMancer’s processing engine stopped unexpectedly. MintMancer is '
+    'restarting it, so you can try again once it’s ready.';
 
 void main() {
   late FakeEngines engines;
