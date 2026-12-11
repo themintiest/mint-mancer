@@ -56,7 +56,9 @@ class HomeFolderRedactingFormatter(logging.Formatter):
         super().__init__(fmt)
         # %USERPROFILE% can name the home folder by its short form: start from the long one.
         long_form = _ask_windows("GetLongPathNameW", home) or str(home)
-        short_form = _ask_windows("GetShortPathNameW", Path(long_form))
+        # Windows can give no short form of a long form it gave, such as one past its path
+        # limit: then keep the spelling `home` came in.
+        short_form = _ask_windows("GetShortPathNameW", Path(long_form)) or str(home)
         self._home = _home_pattern(long_form, short_form)
 
     def format(self, record: logging.LogRecord) -> str:

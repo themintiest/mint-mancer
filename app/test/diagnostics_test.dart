@@ -386,6 +386,42 @@ void main() {
     }
   });
 
+  testWidgets('never contains the home folder in the short form '
+      '%USERPROFILE% names it by when Windows cannot shorten its long form', (
+    tester,
+  ) async {
+    // Without long paths turned on, Windows gives the long form of a short
+    // path past its path limit of 260 characters, then can't shorten that
+    // long form again. The `\\?\` prefix lifts the limit.
+    final top = '${tempFolder().path}\\Long Folder Name 0 Of The Home';
+    final longForm = [
+      top,
+      for (var n = 1; n <= 8; n++) 'Long Folder Name $n Of The Home',
+    ].join('\\');
+    Directory('\\\\?\\$longForm').createSync(recursive: true);
+    addTearDown(() => Directory('\\\\?\\$top').delete(recursive: true));
+    final shortForm = windowsShortForm('\\\\?\\$longForm')!
+        .replaceFirst('\\\\?\\', '');
+    final environment = {'USERPROFILE': shortForm};
+
+    final copied = await copyFromAbout(
+      tester,
+      homeFolder: DiagnosticsService.defaultHomeFolder(
+        environment: environment,
+      )!,
+      homeFolderShortForm: DiagnosticsService.defaultHomeFolderShortForm(
+        environment: environment,
+      ),
+      logFolder: logFolderWith(
+        'Job: $shortForm\\a.png\n'
+        'Native: ${shortForm.toLowerCase().replaceAll(r'\', '/')}/b.png\n',
+      ),
+    );
+
+    expect(copied, contains(r'Job: ~\a.png'));
+    expect(copied, contains('Native: ~/b.png'));
+  });
+
   group('the short form Windows gives a folder', () {
     test('names a folder with a long name, in other words', () {
       final folder = Directory('${tempFolder().path}\\Home Of Test User')

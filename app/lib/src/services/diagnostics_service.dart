@@ -43,13 +43,17 @@ class DiagnosticsService {
       };
 
   /// The short form (8.3 names) Windows gives the user's home folder, if it
-  /// gives one.
+  /// gives one. Windows can give no short form of a long form it gave, such
+  /// as one past its path limit: then this is `%USERPROFILE%` as it is, when
+  /// it differs from the home folder.
   static String? defaultHomeFolderShortForm({
     Map<String, String>? environment,
-  }) => switch (defaultHomeFolder(environment: environment)) {
-    final home? => windowsShortForm(home),
-    null => null,
-  };
+  }) {
+    final given = (environment ?? Platform.environment)['USERPROFILE'];
+    final home = defaultHomeFolder(environment: environment);
+    if (home == null) return null;
+    return windowsShortForm(home) ?? (given == home ? null : given);
+  }
 
   /// The Windows version as Dart reports it, for example
   /// `"Windows 10 Pro" 10.0 (Build 19045)`.

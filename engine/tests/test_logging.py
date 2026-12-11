@@ -2,7 +2,8 @@
 
 import ctypes
 import os
-from collections.abc import Callable
+import shutil
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
@@ -142,6 +143,46 @@ def test_log_lines_never_contain_the_home_folder_s_long_form_when_it_is_given_sh
     write_image(home / "input.png", 8, 8)
 
     run_job(engine, job_run(home))
+    stop(engine)
+
+    log = engine.log()
+    assert "Traceback" in log
+    for spelling in (home, short_home):
+        assert str(spelling).lower() not in log.lower()
+        assert spelling.as_posix().lower() not in log.lower()
+    assert f"could not read ~{os.sep}holiday.png" in log
+    assert "native library loaded from ~/lib.dll" in log
+
+
+@pytest.fixture
+def home_past_the_path_limit(tmp_path: Path) -> Iterator[Path]:
+    """A folder whose long form is longer than Windows' path limit of 260 characters,
+    made and removed through the ``\\\\?\\`` prefix that lifts the limit."""
+    top = tmp_path / "Long Folder Name 0 Of The Home"
+    home = top.joinpath(*(f"Long Folder Name {n} Of The Home" for n in range(1, 9)))
+    os.makedirs(f"\\\\?\\{home}")
+    yield home
+    shutil.rmtree(f"\\\\?\\{top}", ignore_errors=True)
+
+
+def test_the_given_short_form_is_replaced_when_windows_cannot_shorten_the_long_form(
+    start_engine_with_fake: StartEngine, tmp_path: Path, home_past_the_path_limit: Path
+):
+    # Without long paths turned on, Windows gives the long form of a short path past its
+    # path limit, then can't shorten that long form again.
+    home = home_past_the_path_limit
+    short_form = windows_short_form(Path(f"\\\\?\\{home}"))
+    if short_form is None:
+        pytest.skip("Windows gives the folder no short form")
+    short_home = Path(short_form.removeprefix("\\\\?\\"))
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": str(short_home), "HOME": str(short_home)},
+        fail=f"could not read {short_home / 'holiday.png'}",
+        stderr=f"native library loaded from {short_home.as_posix().upper()}/lib.dll",
+    )
+    write_image(tmp_path / "input.png", 8, 8)
+
+    run_job(engine, job_run(tmp_path))
     stop(engine)
 
     log = engine.log()
