@@ -275,15 +275,22 @@ class FakeEngine implements EngineProcess {
 
   /// Writes the start of the running Job's output and its Preview, as the
   /// Engine has when it stops partway through writing them. Returns their
-  /// paths.
+  /// paths. It goes on writing them until the process exits, as a killed
+  /// process does until Windows has ended it.
   List<String> writePartialOutput() {
     final output = _runningParams['output_path']! as String;
     final dot = output.lastIndexOf('.');
-    final paths = [output, '${output.substring(0, dot)}.preview.png'];
-    for (final path in paths) {
+    _partialOutput = [output, '${output.substring(0, dot)}.preview.png'];
+    _writePartialOutput();
+    return _partialOutput;
+  }
+
+  var _partialOutput = const <String>[];
+
+  void _writePartialOutput() {
+    for (final path in _partialOutput) {
       File(path).writeAsBytesSync([0x89, 0x50, 0x4e, 0x47]);
     }
-    return paths;
   }
 
   /// Reports progress of the running Job.
@@ -392,6 +399,7 @@ class FakeEngine implements EngineProcess {
 
   void _end(int code) {
     if (_exit.isCompleted) return;
+    _writePartialOutput();
     _exit.complete(code);
     unawaited(_stdout.close());
     unawaited(_stderr.close());

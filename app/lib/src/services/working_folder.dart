@@ -37,7 +37,7 @@ class WorkingFolder {
           try {
             entity.deleteSync();
           } on FileSystemException {
-            // In use; left for the next session.
+            // In use by another program; left behind.
           }
         }
       }

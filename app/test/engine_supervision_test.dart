@@ -333,6 +333,61 @@ void main() {
     expect(find.text('Upscaling cancelled.'), findsOneWidget);
   });
 
+  testWidgets('shows the Engine as starting from the moment it stops', (
+    tester,
+  ) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        hangsOnCancel: true,
+        exitDelay: engines.started.isEmpty
+            ? const Duration(seconds: 3)
+            : Duration.zero,
+      ),
+    );
+    await startJob(tester);
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 5100));
+    await tester.pump();
+
+    expect(engines.current.killed, isTrue);
+    expect(engines.current.exited, isFalse);
+    expect(find.text('Starting MintMancer…'), findsOneWidget);
+    expect(find.text('NVIDIA GeForce RTX 5070'), findsNothing);
+
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(engines.started, hasLength(2));
+    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+  });
+
+  testWidgets('gives up on a restarted Engine that stops before any Job, '
+      'even when Upscale is pressed while it stops', (tester) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        exitDelay: const Duration(seconds: 3),
+      ),
+    );
+    engines.current.crash();
+    await tester.pumpAndSettle();
+    final restarted = engines.current;
+    await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+
+    restarted.sendRaw(utf8.encode('Loading weights...\n'));
+    await tester.pump();
+    await tester.tap(upscaleButton(), warnIfMissed: false);
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+
+    expect(restarted.jobRuns, isEmpty);
+    expect(engines.started, hasLength(2));
+    expect(engineFailed(), findsOneWidget);
+  });
+
   testWidgets('ends an Engine that finishes starting after the App closed', (
     tester,
   ) async {
@@ -393,16 +448,24 @@ void main() {
       }
     });
 
-    testWidgets('the App ends it after a cancel', (tester) async {
+    testWidgets('the App ends it after a cancel, and it takes a while to '
+        'exit', (tester) async {
       await pumpEnglishApp(
         tester,
-        make: () => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+        make: () => FakeEngine(
+          hello: helloResult(),
+          hangsOnCancel: true,
+          exitDelay: engines.started.isEmpty
+              ? const Duration(seconds: 3)
+              : Duration.zero,
+        ),
       );
       await startJob(tester);
       final paths = engines.current.writePartialOutput();
 
       await tester.tap(find.text('Cancel'));
       await tester.pump(const Duration(milliseconds: 5100));
+      await tester.pump(const Duration(seconds: 3));
       await tester.pumpAndSettle();
 
       expect(find.text('Upscaling cancelled.'), findsOneWidget);

@@ -56,7 +56,12 @@ class EngineService {
   final EngineStarter _start;
   EngineConnection? _connection;
   EngineLaunch? _launch;
-  final _stopped = StreamController<EngineStartFailure>.broadcast(sync: true);
+  final _stopped = StreamController<Future<EngineStartFailure>>.broadcast(
+    sync: true,
+  );
+
+  /// Whether a Job was sent to the Engine started by the last [connect].
+  var _ranJob = false;
 
   /// The Job [runJob] is running, or null.
   String? _runningJobId;
@@ -67,12 +72,17 @@ class EngineService {
   /// Ends the Engine when the cancelled Job doesn't stop in time.
   Timer? _cancelTimer;
 
-  /// An event each time the Engine stops after its handshake other than
+  /// An event the moment the Engine stops after its handshake other than
   /// through [stop]: it crashed, broke the protocol, or the App ended it
-  /// because a cancelled Job didn't stop within [cancelTimeout]. Each event
-  /// says why, for diagnostics, and comes once the process has exited.
-  /// [connect] starts the Engine again.
-  Stream<EngineStartFailure> get stopped => _stopped.stream;
+  /// because a cancelled Job didn't stop within [cancelTimeout]. It comes
+  /// before the running Job's [runJob] fails. Its future completes, once the
+  /// process has exited, with why it stopped, for diagnostics; start the
+  /// next Engine with [connect] only then.
+  Stream<Future<EngineStartFailure>> get stopped => _stopped.stream;
+
+  /// Whether a Job was sent to the Engine started by the last [connect]
+  /// while it was running.
+  bool get ranJob => _ranJob;
 
   /// What the Engine was started with by the last [connect], once that has
   /// started it; null before. It stays after the Engine stops.
@@ -85,6 +95,7 @@ class EngineService {
   /// misbehaves before answering.
   Future<EngineInfo> connect() async {
     _launch = null;
+    _ranJob = false;
     final connection = await EngineConnection.start(_start);
     _connection = connection;
     _launch = connection.launch;
@@ -103,10 +114,14 @@ class EngineService {
       );
     }
     unawaited(
-      connection.done.then((_) async {
+      connection.ended.then((_) {
         if (_connection != connection) return; // [stop] ended it.
         _connection = null;
-        _stopped.add(await connection.startFailure('the Engine stopped'));
+        _stopped.add(
+          connection.done.then(
+            (_) => connection.startFailure('the Engine stopped'),
+          ),
+        );
       }),
     );
     return EngineInfo(
@@ -176,7 +191,10 @@ class EngineService {
     void Function(int done, int total)? onProgress,
   }) async {
     final connection = _connection;
-    if (connection == null) throw const JobFailedException(engineCrashedCode);
+    if (connection == null || !connection.isOpen) {
+      throw const JobFailedException(engineCrashedCode);
+    }
+    _ranJob = true;
     _runningJobId = job.jobId;
     _cancelling = false;
     final progress = connection.notifications.listen((message) {
@@ -215,7 +233,11 @@ class EngineService {
         _ => 'internal',
       });
     } on EngineConnectionException {
-      throw JobFailedException(_cancelling ? cancelledCode : engineCrashedCode);
+      final cancelling = _cancelling;
+      // The Job ends once the process has exited, so that nothing writes
+      // its files any more.
+      await connection.done;
+      throw JobFailedException(cancelling ? cancelledCode : engineCrashedCode);
     } finally {
       unawaited(progress.cancel());
       _runningJobId = null;

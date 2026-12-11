@@ -62,7 +62,16 @@ class EngineConnection {
   final _notifications = StreamController<Map<String, Object?>>.broadcast();
   var _nextId = 1;
   var _closed = false;
+  final _ended = Completer<void>.sync();
   final _done = Completer<void>();
+
+  /// Completes the moment the connection ends, before any pending request
+  /// fails, and calls its listeners at once: from then on no request can be
+  /// sent. The process may still be running; see [done].
+  Future<void> get ended => _ended.future;
+
+  /// Whether requests can still be sent.
+  bool get isOpen => !_closed;
 
   /// Completes once the Engine has stopped: it exited, its stdout broke, it
   /// broke the protocol, or [close] ended it. The process has exited by then,
@@ -134,6 +143,7 @@ class EngineConnection {
   void _end(String reason) {
     if (_closed) return;
     _closed = true;
+    _ended.complete();
     // Not awaited, so stopping the Engine never waits on its stdout.
     unawaited(_subscription.cancel());
     unawaited(_stderrSubscription.cancel());
@@ -201,6 +211,7 @@ class EngineConnection {
     _stdoutEnded = true;
     if (_closed) return;
     _closed = true;
+    _ended.complete();
     _process.kill();
     _failPending('the Engine stopped');
     unawaited(_notifications.close());

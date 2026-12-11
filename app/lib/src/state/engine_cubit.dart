@@ -98,7 +98,7 @@ class EngineCubit extends Cubit<EngineState> {
   }
 
   final EngineService _service;
-  late final StreamSubscription<EngineStartFailure> _stops;
+  late final StreamSubscription<Future<EngineStartFailure>> _stops;
 
   /// Whether [close] has been called. Set before it waits on anything, so
   /// that a [start] that finishes meanwhile sees it.
@@ -111,19 +111,20 @@ class EngineCubit extends Cubit<EngineState> {
   /// Whether the Engine running now was started by [_restart].
   var _restarted = false;
 
-  /// Whether a Job ran on the Engine running now.
-  var _ranJob = false;
-
-  Future<void> _restart(EngineStartFailure stopped) async {
+  /// Shows the Engine as starting at once, so that no Job is sent to it,
+  /// then, once its process has exited, starts it again or gives up.
+  Future<void> _restart(Future<EngineStartFailure> exited) async {
     _stopCount++;
     if (_closing) return;
-    if (_restarted && !_ranJob) {
+    final giveUp = _restarted && !_service.ranJob;
+    emit(const EngineStarting());
+    final stopped = await exited;
+    if (_closing) return;
+    if (giveUp) {
       emit(EngineFailed(stopped));
       return;
     }
     _restarted = true;
-    _ranJob = false;
-    emit(const EngineStarting());
     await start();
   }
 
@@ -172,10 +173,7 @@ class EngineCubit extends Cubit<EngineState> {
   Future<JobOutput> runJob(
     JobRequest job, {
     void Function(int done, int total)? onProgress,
-  }) {
-    _ranJob = true;
-    return _service.runJob(job, onProgress: onProgress);
-  }
+  }) => _service.runJob(job, onProgress: onProgress);
 
   /// Asks the Engine to stop a Job. See [EngineService.cancelJob].
   Future<void> cancelJob(String jobId) => _service.cancelJob(jobId);

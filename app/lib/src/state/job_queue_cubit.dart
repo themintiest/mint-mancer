@@ -111,7 +111,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
       outcome = const JobFailed('internal');
     }
     // The Engine removes what it wrote when it stops a Job itself, but not
-    // when it stops partway.
+    // when it stops partway. By now its process has exited.
     if (outcome is! JobSucceeded) _workingFolder.discard(job.id);
     if (isClosed) return;
     _update(job.id, (job) => job.withStatus(outcome, finishedAt: clock.now()));
