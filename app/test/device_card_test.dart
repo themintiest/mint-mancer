@@ -1,0 +1,417 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/app.dart';
+import 'support/fake_engine.dart';
+import 'support/image_files.dart';
+
+const cpuName = 'Processor (CPU)';
+const gpuName = 'NVIDIA GeForce RTX 5070 · 12 GB';
+const chosenInSettings = 'Chosen in Settings';
+const overrideUnavailable =
+    'The device chosen in Settings isn’t available, so MintMancer chose '
+    'automatically.';
+const genericCpuWarning =
+    'Your graphics card can’t be used, so MintMancer will use the processor '
+    '(CPU). Upscaling will be much slower, often several minutes per image.';
+
+/// The Engine's entry for an NVIDIA GPU that can't be used for [code].
+Map<String, Object?> unusableGpu(
+  String code, [
+  Map<String, Object?> params = const {},
+]) => {
+  ...usableGpu,
+  'status': 'unusable',
+  'reason': {'code': code, 'params': params},
+};
+
+/// The Engine's entry for the absence of a usable NVIDIA GPU, for [code].
+Map<String, Object?> noGpu(String code) => {
+  'id': 'cuda',
+  'kind': 'cuda',
+  'status': 'unusable',
+  'reason': {'code': code, 'params': <String, Object?>{}},
+};
+
+void useEnglish(WidgetTester tester) {
+  tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+  addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+}
+
+/// The Device card at the top of the Image Workspace's side panel.
+Finder deviceCard() => find.byKey(const ValueKey('device-card'));
+
+Finder inCard(String text) =>
+    find.descendant(of: deviceCard(), matching: find.text(text));
+
+Finder railEntry(String label) => find.descendant(
+  of: find.byKey(const ValueKey('navigation-rail')),
+  matching: find.text(label),
+);
+
+Finder deviceDropdown() => find.byKey(const ValueKey('device-override'));
+
+Future<void> openSettings(WidgetTester tester) async {
+  await tester.tap(railEntry('Settings'));
+  await tester.pumpAndSettle();
+}
+
+Future<void> openImageWorkspace(WidgetTester tester) async {
+  await tester.tap(railEntry('Image'));
+  await tester.pumpAndSettle();
+}
+
+/// Chooses [label] in the Settings page's Processing device dropdown.
+Future<void> chooseDevice(WidgetTester tester, String label) async {
+  await tester.tap(deviceDropdown());
+  await tester.pumpAndSettle();
+  await tester.tap(find.text(label).last);
+  await tester.pumpAndSettle();
+}
+
+/// Waits until the settings file saves [device] as the Device choice (null
+/// for Automatic), and fails if it never does. Saving is real I/O, outside
+/// the test's fake clock.
+Future<void> expectSavedDevice(
+  WidgetTester tester,
+  File file,
+  String? device,
+) async {
+  Object? saved;
+  for (var i = 0; i < 200; i++) {
+    saved = await tester.runAsync<Object?>(() async {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+      return file.existsSync() ? jsonDecode(await file.readAsString()) : null;
+    });
+    if (saved is Map<String, Object?> &&
+        saved.containsKey('device') &&
+        saved['device'] == device) {
+      return;
+    }
+    await tester.pump();
+  }
+  fail('the settings file never saved the Device $device: $saved');
+}
+
+/// The Device each `job.run` named, after starting one Job on [engine].
+Future<String> runJobDevice(WidgetTester tester, FakeEngine engine) async {
+  final images = ImageFiles(tempFolder());
+  await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+  final upscale = find.widgetWithText(FilledButton, 'Upscale');
+  expect(tester.widget<FilledButton>(upscale).onPressed, isNotNull);
+  await tester.tap(upscale);
+  await tester.pumpAndSettle();
+  return engine.jobRuns.single['device']! as String;
+}
+
+void main() {
+  group('the Device card', () {
+    testWidgets('shows a usable GPU by name and memory', (tester) async {
+      useEnglish(tester);
+      await pumpApp(tester, FakeEngine(hello: helloResult()).start);
+
+      expect(inCard('Processing on'), findsOneWidget);
+      expect(inCard(gpuName), findsOneWidget);
+      expect(inCard(cpuName), findsNothing);
+    });
+
+    testWidgets('says the Engine is getting ready while it starts', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      await pumpApp(tester, silentEngine, settle: false);
+
+      expect(inCard('Getting ready…'), findsOneWidget);
+    });
+
+    for (final (code, device, message) in [
+      (
+        'no_nvidia_gpu',
+        noGpu('no_nvidia_gpu'),
+        'No NVIDIA graphics card was found, so MintMancer will use the '
+            'processor (CPU). Upscaling will be much slower, often several '
+            'minutes per image.',
+      ),
+      (
+        'driver_too_old',
+        unusableGpu('driver_too_old', {
+          'found': '531.18',
+          'required': '570.65',
+        }),
+        'Your NVIDIA driver (version 531.18) is too old. Update it to version '
+            '570.65 or newer to use your graphics card. Until then, '
+            'MintMancer uses the processor (CPU), which is much slower.',
+      ),
+      (
+        'detection_failed',
+        noGpu('detection_failed'),
+        'MintMancer couldn’t check your NVIDIA graphics card, so it will use '
+            'the processor (CPU). Upscaling will be much slower, often several '
+            'minutes per image.',
+      ),
+    ]) {
+      testWidgets('explains $code and warns that the CPU is slow', (
+        tester,
+      ) async {
+        useEnglish(tester);
+        final engine = FakeEngine(hello: helloResult(devices: [device, cpu]));
+        await pumpApp(tester, engine.start);
+
+        expect(inCard(cpuName), findsOneWidget);
+        expect(inCard(message), findsOneWidget);
+      });
+    }
+
+    testWidgets('explains a reason code it does not know generically', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(devices: [unusableGpu('gpu_on_fire'), cpu]),
+        validateResponses: false,
+      );
+      await pumpApp(tester, engine.start);
+
+      expect(inCard(cpuName), findsOneWidget);
+      expect(inCard(genericCpuWarning), findsOneWidget);
+    });
+
+    testWidgets('explains each reason code in Vietnamese', (tester) async {
+      tester.platformDispatcher.localesTestValue = [const Locale('vi', 'VN')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      final engine = FakeEngine(
+        hello: helloResult(
+          devices: [
+            unusableGpu('driver_too_old', {
+              'found': '531.18',
+              'required': '570.65',
+            }),
+            cpu,
+          ],
+        ),
+      );
+      await pumpApp(tester, engine.start);
+
+      expect(inCard('Xử lý bằng'), findsOneWidget);
+      expect(inCard('Bộ xử lý (CPU)'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: deviceCard(),
+          matching: find.textContaining('531.18'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: deviceCard(),
+          matching: find.textContaining('570.65'),
+        ),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('lets the Job run on the CPU despite the warning', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(devices: [noGpu('no_nvidia_gpu'), cpu]),
+      );
+      await pumpApp(tester, engine.start);
+
+      expect(await runJobDevice(tester, engine), 'cpu');
+    });
+  });
+
+  group('the Advanced Device override', () {
+    testWidgets('lists Automatic, each detected Device and the CPU', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      await pumpApp(tester, FakeEngine(hello: helloResult()).start);
+      await openSettings(tester);
+
+      expect(find.text('Advanced'), findsOneWidget);
+      expect(find.text('Processing device'), findsOneWidget);
+      expect(
+        find.text(
+          'MintMancer picks the fastest device it can use. Change this only '
+          'if you have a reason to.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: deviceDropdown(),
+          matching: find.text('Automatic (recommended)'),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(deviceDropdown());
+      await tester.pumpAndSettle();
+      expect(find.text(gpuName), findsOneWidget);
+      expect(find.text(cpuName), findsOneWidget);
+    });
+
+    testWidgets('lists an unusable GPU, disabled', (tester) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(
+          devices: [
+            unusableGpu('driver_too_old', {
+              'found': '531.18',
+              'required': '570.65',
+            }),
+            cpu,
+          ],
+        ),
+      );
+      await pumpApp(tester, engine.start);
+      await openSettings(tester);
+      await tester.tap(deviceDropdown());
+      await tester.pumpAndSettle();
+
+      final item = find.ancestor(
+        of: find.text('$gpuName (can’t be used)'),
+        matching: find.byType(DropdownMenuItem<String>),
+      );
+      expect(tester.widget<DropdownMenuItem<String>>(item).enabled, isFalse);
+    });
+
+    testWidgets('runs Jobs on the chosen Device and says so on the card', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start);
+      await openSettings(tester);
+
+      await chooseDevice(tester, cpuName);
+      await openImageWorkspace(tester);
+
+      expect(inCard(cpuName), findsOneWidget);
+      expect(inCard(chosenInSettings), findsOneWidget);
+      expect(await runJobDevice(tester, engine), 'cpu');
+    });
+
+    testWidgets('persists across an App restart', (tester) async {
+      useEnglish(tester);
+      final file = tempSettingsFile();
+      await pumpApp(
+        tester,
+        FakeEngine(hello: helloResult()).start,
+        settingsFile: file,
+      );
+      await openSettings(tester);
+      await chooseDevice(tester, cpuName);
+      await expectSavedDevice(tester, file, 'cpu');
+      await closeApp(tester);
+
+      final engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, settingsFile: file);
+
+      expect(inCard(cpuName), findsOneWidget);
+      expect(inCard(chosenInSettings), findsOneWidget);
+      expect(await runJobDevice(tester, engine), 'cpu');
+      await openSettings(tester);
+      expect(
+        find.descendant(of: deviceDropdown(), matching: find.text(cpuName)),
+        findsOneWidget,
+      );
+    });
+
+    testWidgets('choosing Automatic again forgets the choice', (tester) async {
+      useEnglish(tester);
+      final file = tempSettingsFile();
+      final engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, settingsFile: file);
+      await openSettings(tester);
+      await chooseDevice(tester, cpuName);
+      await chooseDevice(tester, 'Automatic (recommended)');
+      await openImageWorkspace(tester);
+
+      expect(inCard(gpuName), findsOneWidget);
+      expect(inCard(chosenInSettings), findsNothing);
+      await expectSavedDevice(tester, file, null);
+    });
+
+    for (final (situation, devices) in [
+      ('missing', [noGpu('no_nvidia_gpu'), cpu]),
+      (
+        'unusable',
+        [
+          unusableGpu('driver_too_old', {
+            'found': '531.18',
+            'required': '570.65',
+          }),
+          cpu,
+        ],
+      ),
+    ]) {
+      testWidgets('chooses automatically when the chosen Device is $situation, '
+          'keeping the saved choice', (tester) async {
+        useEnglish(tester);
+        final file = tempSettingsFile();
+        await tester.runAsync(() async {
+          await file.parent.create(recursive: true);
+          await file.writeAsString(jsonEncode({'device': 'cuda:0'}));
+        });
+        final engine = FakeEngine(hello: helloResult(devices: devices));
+        final settings = await pumpApp(
+          tester,
+          engine.start,
+          settingsFile: file,
+        );
+
+        expect(inCard(cpuName), findsOneWidget);
+        expect(inCard(overrideUnavailable), findsOneWidget);
+        expect(await runJobDevice(tester, engine), 'cpu');
+        expect(settings.state.device, 'cuda:0');
+      });
+    }
+
+    testWidgets('a GPU chosen and usable needs no note', (tester) async {
+      useEnglish(tester);
+      final file = tempSettingsFile();
+      await tester.runAsync(() async {
+        await file.parent.create(recursive: true);
+        await file.writeAsString(jsonEncode({'device': 'cuda:0'}));
+      });
+      final engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, settingsFile: file);
+
+      expect(inCard(gpuName), findsOneWidget);
+      expect(inCard(overrideUnavailable), findsNothing);
+      expect(await runJobDevice(tester, engine), 'cuda:0');
+    });
+
+    for (final (name, content) in [
+      ('of the wrong type', '{"device": 7}'),
+      ('empty', '{"device": ""}'),
+    ]) {
+      testWidgets('a saved choice that is $name means Automatic', (
+        tester,
+      ) async {
+        useEnglish(tester);
+        final file = tempSettingsFile();
+        await tester.runAsync(() async {
+          await file.parent.create(recursive: true);
+          await file.writeAsString(content);
+        });
+        final settings = await pumpApp(
+          tester,
+          FakeEngine(hello: helloResult()).start,
+          settingsFile: file,
+        );
+
+        expect(settings.state.device, isNull);
+        expect(inCard(gpuName), findsOneWidget);
+        expect(inCard(overrideUnavailable), findsNothing);
+      });
+    }
+  });
+}

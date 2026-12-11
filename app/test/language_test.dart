@@ -16,8 +16,7 @@ void main() {
     setWindowsLanguage(tester, const Locale('vi', 'VN'));
     await pumpApp(tester, FakeEngine(hello: helloResult()).start);
 
-    expect(find.text('Thiết bị'), findsOneWidget);
-    expect(find.text('Sẵn sàng · 12,0 GB'), findsOneWidget);
+    expect(find.text('Xử lý bằng'), findsOneWidget);
   });
 
   testWidgets('falls back to English for a language it does not offer', (
@@ -26,7 +25,7 @@ void main() {
     setWindowsLanguage(tester, const Locale('fr', 'FR'));
     await pumpApp(tester, FakeEngine(hello: helloResult()).start);
 
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Processing on'), findsOneWidget);
   });
 
   testWidgets('switches language at once', (tester) async {
@@ -35,13 +34,13 @@ void main() {
       tester,
       FakeEngine(hello: helloResult()).start,
     );
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Processing on'), findsOneWidget);
 
     await setLanguage(tester, settings, LanguagePreference.vietnamese);
-    expect(find.text('Thiết bị'), findsOneWidget);
+    expect(find.text('Xử lý bằng'), findsOneWidget);
 
     await setLanguage(tester, settings, LanguagePreference.english);
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Processing on'), findsOneWidget);
   });
 
   testWidgets('a chosen language overrides Windows', (tester) async {
@@ -52,10 +51,10 @@ void main() {
     );
 
     await setLanguage(tester, settings, LanguagePreference.english);
-    expect(find.text('Devices'), findsOneWidget);
+    expect(find.text('Processing on'), findsOneWidget);
 
     await setLanguage(tester, settings, LanguagePreference.system);
-    expect(find.text('Thiết bị'), findsOneWidget);
+    expect(find.text('Xử lý bằng'), findsOneWidget);
   });
 
   testWidgets('remembers the language after a restart', (tester) async {
@@ -75,7 +74,7 @@ void main() {
       settingsFile: file,
     );
 
-    expect(find.text('Thiết bị'), findsOneWidget);
+    expect(find.text('Xử lý bằng'), findsOneWidget);
   });
 
   for (final (name, content) in [
@@ -100,7 +99,7 @@ void main() {
         settingsFile: file,
       );
 
-      expect(find.text('Devices'), findsOneWidget);
+      expect(find.text('Processing on'), findsOneWidget);
     });
   }
 
@@ -127,6 +126,6 @@ void main() {
       settingsFile: file,
     );
 
-    expect(find.text('Thiết bị'), findsOneWidget);
+    expect(find.text('Xử lý bằng'), findsOneWidget);
   });
 }

@@ -50,7 +50,7 @@ void main() {
   ) async {
     await pumpEnglishApp(tester);
 
-    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     expect(find.text('Drop an image here'), findsOneWidget);
   });
 

@@ -8,19 +8,22 @@ import 'package:mintmancer/src/services/protocol_types.dart';
 import 'package:mintmancer/src/services/working_folder.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/job_queue_state.dart';
+import 'package:mintmancer/src/state/settings_cubit.dart';
 
 /// The App's Job queue. Workspaces submit Jobs; the queue hands them to the
 /// Engine one at a time, in order, as soon as the Engine is ready.
 ///
-/// The queue chooses the Model and the Device for each Job when it starts.
+/// The queue chooses the Model and the Device for each Job when it starts,
+/// the Device as chosen in [SettingsCubit]'s settings when it is usable.
 class JobQueueCubit extends Cubit<JobQueueState> {
-  JobQueueCubit(this._engine, this._workingFolder)
+  JobQueueCubit(this._engine, this._workingFolder, this._settings)
     : super(const JobQueueState()) {
     _engineChanges = _engine.stream.listen((_) => _runNext());
   }
 
   final EngineCubit _engine;
   final WorkingFolder _workingFolder;
+  final SettingsCubit _settings;
   late final StreamSubscription<EngineState> _engineChanges;
 
   /// Makes Job ids unique across App sessions, so a new Job's output never
@@ -73,7 +76,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
     Future<void>? engineExited;
     try {
       final model = engine.jobModel;
-      final device = preferredDevice(engine.devices);
+      final device = engine.deviceChoice(_settings.state.device).device;
       if (model == null || device == null) {
         throw const JobFailedException('internal');
       }

@@ -117,7 +117,7 @@ void main() {
     // The rest settle; the spinner above never does.
     'Image Workspace, empty, usable GPU': () =>
         FakeEngine(hello: helloResult()).start,
-    'Devices: NVIDIA driver too old': () => FakeEngine(
+    'Device card: NVIDIA driver too old': () => FakeEngine(
       hello: helloResult(
         devices: [
           {
@@ -132,7 +132,7 @@ void main() {
         ],
       ),
     ).start,
-    'Devices: no NVIDIA GPU, unnamed CPU': () => FakeEngine(
+    'Device card: no NVIDIA GPU, unnamed CPU': () => FakeEngine(
       hello: helloResult(
         devices: [
           {
@@ -144,6 +144,35 @@ void main() {
           {'id': 'cpu', 'kind': 'cpu', 'status': 'usable'},
         ],
       ),
+    ).start,
+    'Device card: NVIDIA GPU not checked': () => FakeEngine(
+      hello: helloResult(
+        devices: [
+          {
+            'id': 'cuda',
+            'kind': 'cuda',
+            'status': 'unusable',
+            'reason': {
+              'code': 'detection_failed',
+              'params': <String, Object?>{},
+            },
+          },
+          cpu,
+        ],
+      ),
+    ).start,
+    'Device card: a reason the App does not know': () => FakeEngine(
+      hello: helloResult(
+        devices: [
+          {
+            ...usableGpu,
+            'status': 'unusable',
+            'reason': {'code': 'gpu_on_fire', 'params': <String, Object?>{}},
+          },
+          cpu,
+        ],
+      ),
+      validateResponses: false,
     ).start,
     'Reinstall needed': () => FakeEngine(
       hello: helloResult(protocolVersion: 0),
@@ -221,6 +250,75 @@ void main() {
 
     expect(find.byKey(const ValueKey('no-model-card')), findsOneWidget);
     expect(find.byKey(const ValueKey('size-card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  for (final (situation, chosen, devices) in [
+    ('Device chosen in Settings', 'cpu', [usableGpu, cpu]),
+    (
+      'Device chosen in Settings unavailable, driver too old',
+      'cuda:0',
+      [
+        {
+          ...usableGpu,
+          'status': 'unusable',
+          'reason': {
+            'code': 'driver_too_old',
+            'params': {'found': '531.18', 'required': '570.65'},
+          },
+        },
+        cpu,
+      ],
+    ),
+  ]) {
+    testWidgets('$situation, image chosen fits in Vietnamese at the minimum '
+        'size', (tester) async {
+      setVietnamese(tester);
+      final file = tempSettingsFile();
+      await tester.runAsync(() async {
+        await file.parent.create(recursive: true);
+        await file.writeAsString('{"device": "$chosen"}');
+      });
+      final engine = FakeEngine(hello: helloResult(devices: devices));
+      await pumpApp(
+        tester,
+        engine.start,
+        settingsFile: file,
+        windowSize: minimumWindowSize,
+      );
+
+      await dropFiles(tester, [longNamedImage(5000, 3000)]);
+
+      expect(find.byKey(const ValueKey('size-card')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Processing device choices fit in Vietnamese at the minimum '
+      'size', (tester) async {
+    setVietnamese(tester);
+    final engine = FakeEngine(
+      hello: helloResult(
+        devices: [
+          {
+            ...usableGpu,
+            'status': 'unusable',
+            'reason': {
+              'code': 'driver_too_old',
+              'params': {'found': '531.18', 'required': '570.65'},
+            },
+          },
+          cpu,
+        ],
+      ),
+    );
+    await pumpApp(tester, engine.start, windowSize: minimumWindowSize);
+    await openRailEntry(tester, 'Cài đặt');
+
+    await tester.tap(find.byKey(const ValueKey('device-override')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Tự động (khuyến nghị)'), findsWidgets);
     expect(tester.takeException(), isNull);
   });
 }

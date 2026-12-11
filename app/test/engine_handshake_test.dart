@@ -12,93 +12,6 @@ void main() {
     expect(protocolVersion, protocolSchema['x-protocol-version']);
   });
 
-  testWidgets('shows the detected Devices after the handshake', (tester) async {
-    final engine = FakeEngine(hello: helloResult());
-    await pumpApp(tester, engine.start);
-
-    expect(engine.requests, hasLength(1));
-    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
-    expect(find.text('Ready · 12.0 GB'), findsOneWidget);
-    expect(
-      find.text('CPU: AMD Ryzen 5 7500F 6-Core Processor'),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('explains that there is no NVIDIA GPU', (tester) async {
-    final engine = FakeEngine(
-      hello: helloResult(
-        devices: [
-          {
-            'id': 'cuda',
-            'kind': 'cuda',
-            'status': 'unusable',
-            'reason': {'code': 'no_nvidia_gpu', 'params': <String, Object?>{}},
-          },
-          cpu,
-        ],
-      ),
-    );
-    await pumpApp(tester, engine.start);
-
-    expect(find.text('No NVIDIA graphics card found'), findsOneWidget);
-    expect(find.text('Ready · slow'), findsOneWidget);
-  });
-
-  testWidgets('explains that the NVIDIA driver is too old', (tester) async {
-    final engine = FakeEngine(
-      hello: helloResult(
-        devices: [
-          {
-            ...usableGpu,
-            'driver_version': '531.18',
-            'status': 'unusable',
-            'reason': {
-              'code': 'driver_too_old',
-              'params': {'found': '531.18', 'required': '570.65'},
-            },
-          },
-          cpu,
-        ],
-      ),
-    );
-    await pumpApp(tester, engine.start);
-
-    expect(
-      find.text(
-        'NVIDIA driver 531.18 is too old; version 570.65 or newer is needed',
-      ),
-      findsOneWidget,
-    );
-  });
-
-  testWidgets('explains that the NVIDIA GPU could not be checked', (
-    tester,
-  ) async {
-    final engine = FakeEngine(
-      hello: helloResult(
-        devices: [
-          {
-            'id': 'cuda',
-            'kind': 'cuda',
-            'status': 'unusable',
-            'reason': {
-              'code': 'detection_failed',
-              'params': <String, Object?>{},
-            },
-          },
-          cpu,
-        ],
-      ),
-    );
-    await pumpApp(tester, engine.start);
-
-    expect(
-      find.text('The NVIDIA graphics card could not be checked'),
-      findsOneWidget,
-    );
-  });
-
   testWidgets('tells the user to reinstall on a protocol version mismatch', (
     tester,
   ) async {
@@ -119,7 +32,7 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Close'), findsOneWidget);
     expect(find.byKey(const ValueKey('navigation-rail')), findsNothing);
     expect(find.text('Drop an image here'), findsNothing);
-    expect(find.text('NVIDIA GeForce RTX 5070'), findsNothing);
+    expect(find.byKey(const ValueKey('device-card')), findsNothing);
     expect(engine.killed, isTrue);
   });
 

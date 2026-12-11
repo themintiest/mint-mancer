@@ -101,6 +101,7 @@ Future<SettingsCubit> pumpApp(
       jobQueueCubit: JobQueueCubit(
         engine,
         WorkingFolder(workingFolder ?? tempFolder()),
+        settings,
       ),
       settingsCubit: settings,
       diagnosticsCubit: DiagnosticsCubit(diagnostics, engine),

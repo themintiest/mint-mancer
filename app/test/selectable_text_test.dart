@@ -37,9 +37,11 @@ void main() {
     );
     await pumpApp(tester, engine.start);
 
-    const name = 'NVIDIA GeForce RTX 5070';
+    const name = 'Processor (CPU)';
     const reason =
-        'NVIDIA driver 531.18 is too old; version 570.65 or newer is needed';
+        'Your NVIDIA driver (version 531.18) is too old. Update it to version '
+        '570.65 or newer to use your graphics card. Until then, MintMancer '
+        'uses the processor (CPU), which is much slower.';
     await _drag(tester, _start(tester, name), _end(tester, reason));
     await _pressCtrlC(tester);
 
@@ -107,7 +109,7 @@ void main() {
       );
       await setLanguage(tester, settings, language);
 
-      const name = 'NVIDIA GeForce RTX 5070';
+      const name = 'NVIDIA GeForce RTX 5070 · 12 GB';
       await _drag(tester, _start(tester, name), _end(tester, name));
       // Windows opens the menu when the button is released.
       final rightClick = await tester.startGesture(
@@ -147,7 +149,7 @@ void main() {
     final openCalls = answerOpenDialog(tester, null);
     await pumpApp(tester, FakeEngine(hello: helloResult()).start);
 
-    const name = 'NVIDIA GeForce RTX 5070';
+    const name = 'NVIDIA GeForce RTX 5070 · 12 GB';
     await _drag(tester, _start(tester, name), _end(tester, name));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyO);
@@ -164,7 +166,10 @@ void main() {
     final openCalls = answerOpenDialog(tester, null);
     await pumpApp(tester, FakeEngine(hello: helloResult()).start);
 
-    Future<void> dragAndCopy(Finder target, {String near = 'Devices'}) async {
+    Future<void> dragAndCopy(
+      Finder target, {
+      String near = 'Processing on',
+    }) async {
       // Clicking readable text first gives its selectable area focus, so
       // Ctrl+C would copy whatever the drag selected.
       await tester.tapAt(_start(tester, near), kind: PointerDeviceKind.mouse);

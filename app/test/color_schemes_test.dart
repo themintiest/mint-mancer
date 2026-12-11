@@ -287,7 +287,7 @@ void main() {
       settingsFile: file,
     );
 
-    expect(find.text('Thiết bị'), findsOneWidget);
+    expect(find.text('Xử lý bằng'), findsOneWidget);
     expect(argb(rolesOnScreen(tester)), expected(Brightness.dark));
   });
 
@@ -314,7 +314,7 @@ void main() {
       );
 
       expect(argb(rolesOnScreen(tester)), expected(Brightness.dark));
-      expect(find.text('Thiết bị'), findsOneWidget);
+      expect(find.text('Xử lý bằng'), findsOneWidget);
     });
   }
 }

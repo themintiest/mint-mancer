@@ -146,7 +146,7 @@ void main() {
     final engine = FakeEngine(
       hello: helloResult(
         devices: [
-          {...usableGpu, 'name': name},
+          {...usableGpu, 'name': name}..remove('memory_bytes'),
           cpu,
         ],
       ),
@@ -159,7 +159,7 @@ void main() {
     );
     expect(paragraph.text.style?.fontFamily, family);
     await expectLater(
-      find.ancestor(of: find.text(name), matching: find.byType(ListTile)),
+      find.text(name),
       matchesGoldenFile('goldens/stacked_diacritics.png'),
     );
   });

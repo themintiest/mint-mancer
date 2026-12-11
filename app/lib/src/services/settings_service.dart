@@ -28,12 +28,13 @@ enum WorkspaceId {
 ///
 /// To add a preference: add a field with its default, read it in [fromJson]
 /// (falling back to the default on its own, so one bad value doesn't reset the
-/// others), write it in [toJson], and add it to [copyWith].
+/// others), write it in [toJson], and add it to [copyWith] and [==].
 class Settings {
   const Settings({
     this.language = LanguagePreference.system,
     this.colorScheme = ColorSchemePreference.system,
     this.lastWorkspace = WorkspaceId.image,
+    this.device,
   });
 
   /// Reads settings from the file's JSON. A missing or invalid value falls
@@ -54,6 +55,10 @@ class Settings {
       WorkspaceId.values,
       const Settings().lastWorkspace,
     ),
+    device: switch (json['device']) {
+      final String id when id.isNotEmpty => id,
+      _ => null,
+    },
   );
 
   final LanguagePreference language;
@@ -62,20 +67,28 @@ class Settings {
   /// The Workspace the App opens in.
   final WorkspaceId lastWorkspace;
 
+  /// The id of the Device the user chose to run Jobs on, as the Engine
+  /// reported it; null for Automatic. It is kept when that Device is missing
+  /// or unusable, in which case the App chooses automatically.
+  final String? device;
+
   Map<String, Object?> toJson() => {
     'language': language.name,
     'color_scheme': colorScheme.name,
     'last_workspace': lastWorkspace.name,
+    'device': device,
   };
 
   Settings copyWith({
     LanguagePreference? language,
     ColorSchemePreference? colorScheme,
     WorkspaceId? lastWorkspace,
+    String? Function()? device,
   }) => Settings(
     language: language ?? this.language,
     colorScheme: colorScheme ?? this.colorScheme,
     lastWorkspace: lastWorkspace ?? this.lastWorkspace,
+    device: device == null ? this.device : device(),
   );
 
   @override
@@ -83,10 +96,11 @@ class Settings {
       other is Settings &&
       other.language == language &&
       other.colorScheme == colorScheme &&
-      other.lastWorkspace == lastWorkspace;
+      other.lastWorkspace == lastWorkspace &&
+      other.device == device;
 
   @override
-  int get hashCode => Object.hash(language, colorScheme, lastWorkspace);
+  int get hashCode => Object.hash(language, colorScheme, lastWorkspace, device);
 }
 
 T _enumByName<T extends Enum>(Object? value, List<T> values, T fallback) {

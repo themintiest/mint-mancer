@@ -1,9 +1,12 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:mintmancer/src/services/device_choice.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 
+export 'package:mintmancer/src/services/device_choice.dart'
+    show CpuFallback, DeviceChoice;
 export 'package:mintmancer/src/services/protocol_types.dart'
     show
         Device,
@@ -55,8 +58,12 @@ class EngineReady extends EngineState {
   /// The Model a Job runs with: the first usable one. Null when none is.
   Model? get jobModel => models.where((model) => model.usable).firstOrNull;
 
+  /// The Device Jobs run on, given the id of the Device the user [chosen] in
+  /// Settings (null for Automatic). See [chooseDevice].
+  DeviceChoice deviceChoice(String? chosen) => chooseDevice(devices, chosen);
+
   @override
-  bool get canRunJobs => jobModel != null && preferredDevice(devices) != null;
+  bool get canRunJobs => jobModel != null && deviceChoice(null).device != null;
 }
 
 /// The Engine speaks another protocol version: the installation is broken.

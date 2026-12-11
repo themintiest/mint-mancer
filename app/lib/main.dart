@@ -32,6 +32,7 @@ Future<void> main() async {
       jobQueueCubit: JobQueueCubit(
         engineCubit,
         WorkingFolder(WorkingFolder.defaultDirectory()),
+        settingsCubit,
       ),
       settingsCubit: settingsCubit,
       diagnosticsCubit: DiagnosticsCubit(diagnostics, engineCubit),
