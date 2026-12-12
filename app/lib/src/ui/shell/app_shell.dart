@@ -87,22 +87,32 @@ class _AppShellState extends State<AppShell> {
           onDragDone: (details) => deliverFiles(context, [
             for (final file in details.files) file.path,
           ]),
-          child: Scaffold(
-            body: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const AppNavigationRail(),
-                // Toasts appear at the bottom of the content area, beside the
-                // rail, unless a Workspace keeps them to its canvas.
-                Expanded(
-                  child: ScaffoldMessenger(
-                    key: _contentMessages,
-                    child: Scaffold(
-                      body: _CurrentPage(contentMessages: _contentMessages),
+          // A content-area toast would cover the Workspace's side panel, so
+          // it goes the moment the Workspace is shown again; the Workspace's
+          // own toasts show on its canvas.
+          child: BlocListener<NavigationCubit, Destination>(
+            listenWhen: (previous, current) =>
+                current is WorkspaceDestination &&
+                previous is! WorkspaceDestination,
+            listener: (_, _) =>
+                _contentMessages.currentState?.removeCurrentSnackBar(),
+            child: Scaffold(
+              body: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const AppNavigationRail(),
+                  // Toasts appear at the bottom of the content area, beside the
+                  // rail, unless a Workspace keeps them to its canvas.
+                  Expanded(
+                    child: ScaffoldMessenger(
+                      key: _contentMessages,
+                      child: Scaffold(
+                        body: _CurrentPage(contentMessages: _contentMessages),
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

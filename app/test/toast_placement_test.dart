@@ -48,7 +48,7 @@ void main() {
   }
 
   testWidgets('a toast the Workspace shows while Settings is open shows on '
-      'Settings', (tester) async {
+      'Settings, and is gone once the Workspace is back', (tester) async {
     tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     images = ImageFiles(tempFolder());
@@ -71,6 +71,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Upscaling cancelled.'), findsOneWidget);
+
+    await tester.tap(find.text('Image'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Upscaling cancelled.'), findsNothing);
+    await tester.tap(upscaleButton());
+    await tester.pumpAndSettle();
+
+    expect(engines.current.jobRuns, hasLength(1));
   });
 
   for (final (name, size) in [
