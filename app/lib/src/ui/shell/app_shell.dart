@@ -38,9 +38,12 @@ class _AppShellState extends State<AppShell> {
   /// The reinstall screen's toasts, and the hidden main window's.
   final _reinstallMessages = GlobalKey<ScaffoldMessengerState>();
 
-  /// The content area's toasts, and those of a Workspace hidden behind
-  /// Settings or About.
+  /// The toasts shown while Settings or About is on screen, at the bottom of
+  /// the content area.
   final _contentMessages = GlobalKey<ScaffoldMessengerState>();
+
+  /// The toasts shown while the Image Workspace is on screen, on its canvas.
+  final _workspaceMessages = GlobalKey<ScaffoldMessengerState>();
 
   @override
   Widget build(BuildContext context) {
@@ -92,8 +95,7 @@ class _AppShellState extends State<AppShell> {
           ]),
           // A content-area toast would cover the Workspace's side panel, so
           // it goes, with any queued behind it, the moment the Workspace is
-          // shown again; the Workspace's
-          // own toasts show on its canvas.
+          // shown again.
           child: BlocListener<NavigationCubit, Destination>(
             listenWhen: (previous, current) =>
                 current is WorkspaceDestination &&
@@ -109,12 +111,15 @@ class _AppShellState extends State<AppShell> {
                 children: [
                   const AppNavigationRail(),
                   // Toasts appear at the bottom of the content area, beside the
-                  // rail, unless a Workspace keeps them to its canvas.
+                  // rail, except on the Workspace's canvas.
                   Expanded(
                     child: ScaffoldMessenger(
                       key: _contentMessages,
                       child: Scaffold(
-                        body: _CurrentPage(contentMessages: _contentMessages),
+                        body: _CurrentPage(
+                          contentMessages: _contentMessages,
+                          workspaceMessages: _workspaceMessages,
+                        ),
                       ),
                     ),
                   ),
@@ -129,9 +134,13 @@ class _AppShellState extends State<AppShell> {
 }
 
 class _CurrentPage extends StatelessWidget {
-  const _CurrentPage({required this.contentMessages});
+  const _CurrentPage({
+    required this.contentMessages,
+    required this.workspaceMessages,
+  });
 
   final GlobalKey<ScaffoldMessengerState> contentMessages;
+  final GlobalKey<ScaffoldMessengerState> workspaceMessages;
 
   @override
   Widget build(BuildContext context) {
@@ -141,29 +150,34 @@ class _CurrentPage extends StatelessWidget {
     // around the stack would also select the hidden pages' text. The Image
     // Workspace makes its own areas, which leave out the toasts it shows over
     // its canvas.
-    return IndexedStack(
-      index: switch (destination) {
-        WorkspaceDestination() => 0,
-        SettingsDestination() => 1,
-        AboutDestination() => 2,
-      },
-      children: [
-        // While Settings or About covers the Workspace, its toasts show in
-        // the content area instead of on its hidden canvas. A redirect from
-        // above, for the hidden main window, comes first.
-        ToastRedirect(
-          target: () =>
-              context
-                  .getInheritedWidgetOfExactType<ToastRedirect>()
-                  ?.target() ??
-              (context.read<NavigationCubit>().state is WorkspaceDestination
-                  ? null
-                  : contentMessages.currentState),
-          child: const ImageWorkspace(),
-        ),
-        for (final page in const [SettingsPage(), AboutPage()])
-          SelectionArea(child: page),
-      ],
+    //
+    // Every page's toasts show on the page on screen when each toast is
+    // shown, whichever page it comes from: on the Workspace's canvas, where
+    // they never cover its side panel, or else at the bottom of the content
+    // area. A redirect from above, for the hidden main window, comes first.
+    return ToastRedirect(
+      target: () =>
+          context.getInheritedWidgetOfExactType<ToastRedirect>()?.target() ??
+          (context.read<NavigationCubit>().state is WorkspaceDestination
+                  ? workspaceMessages
+                  : contentMessages)
+              .currentState,
+      child: IndexedStack(
+        index: switch (destination) {
+          WorkspaceDestination() => 0,
+          SettingsDestination() => 1,
+          AboutDestination() => 2,
+        },
+        children: [
+          // The Workspace's canvas is the one scaffold below this messenger.
+          ScaffoldMessenger(
+            key: workspaceMessages,
+            child: const ImageWorkspace(),
+          ),
+          for (final page in const [SettingsPage(), AboutPage()])
+            SelectionArea(child: page),
+        ],
+      ),
     );
   }
 }

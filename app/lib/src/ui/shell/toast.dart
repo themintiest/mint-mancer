@@ -1,12 +1,9 @@
 import 'package:flutter/material.dart';
 
 /// Shows [message] as a toast for about four seconds, in place of any toast
-/// already shown: at the bottom of the nearest [ScaffoldMessenger]'s area,
-/// which is the content area, or a Workspace's canvas when the Workspace has
-/// its own messenger so that toasts never cover its side panel.
-///
-/// Below a [ToastRedirect] whose target is set when the toast is shown, the
-/// toast goes there instead.
+/// already shown, through the messenger the nearest [ToastRedirect] names
+/// when the toast is shown: the one of the page on screen. Without a
+/// redirect, or when it names none, through the nearest [ScaffoldMessenger].
 void showToast(BuildContext context, String message) =>
     toastSender(context)(message);
 

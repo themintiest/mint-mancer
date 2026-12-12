@@ -201,6 +201,38 @@ void main() {
     expect(engines.current.jobRuns, hasLength(1));
   });
 
+  testWidgets('a toast from About that ends after the Workspace is back '
+      'shows on the canvas', (tester) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final clipboard = mockClipboard(tester);
+    images = ImageFiles(tempFolder());
+    engine = FakeEngine(hello: helloResult());
+    await pumpApp(tester, engine.start);
+    await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Copy diagnostics'));
+    await tester.pump();
+    await tester.tap(find.text('Image'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    for (var i = 0; i < 100 && clipboard.text == null; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.text('Diagnostics copied to the clipboard.'), findsOneWidget);
+    expect(
+      toastRect(tester).right,
+      lessThan(tester.getRect(upscaleButton()).left),
+    );
+  });
+
   for (final (name, size) in [
     ('default', defaultWindowSize),
     ('minimum', minimumWindowSize),
