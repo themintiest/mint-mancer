@@ -43,8 +43,23 @@ def log_folder() -> Path:
     """``%LOCALAPPDATA%\\MintMancer\\logs``, or ``MintMancer\\logs`` in the temporary
     folder when %LOCALAPPDATA% is missing, empty or relative, as the App reads it."""
     local_app_data = os.environ.get("LOCALAPPDATA", "")
-    base = local_app_data if os.path.isabs(local_app_data) else tempfile.gettempdir()
+    base = local_app_data if os.path.isabs(local_app_data) else _temporary_folder()
     return Path(base) / "MintMancer" / "logs"
+
+
+def _temporary_folder() -> str:
+    """The temporary folder as Windows gives it (``GetTempPathW``: %TMP%, then %TEMP%, then
+    the home folder), which is the one the App reads the log from. Python's own choice
+    differs: it prefers %TEMP%, and falls back to the working directory."""
+    if sys.platform == "win32":
+        import ctypes
+
+        get_temp_path = ctypes.windll.kernel32.GetTempPathW
+        buffer = ctypes.create_unicode_buffer(32767)
+        length = get_temp_path(len(buffer), buffer)
+        if 0 < length < len(buffer):
+            return buffer.value
+    return tempfile.gettempdir()
 
 
 class HomeFolderRedactingFormatter(logging.Formatter):

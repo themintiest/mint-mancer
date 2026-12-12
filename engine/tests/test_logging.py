@@ -310,7 +310,11 @@ def test_the_log_is_in_the_temporary_folder_when_local_app_data_is_relative(tmp_
     temporary.mkdir()
     working_directory = tmp_path / "cwd"
     working_directory.mkdir()
-    env = {**os.environ, **{name: str(temporary) for name in ("TMPDIR", "TEMP", "TMP")}}
+    # The App's temporary folder is the one Windows gives (GetTempPath): TMP before TEMP.
+    other = tmp_path / "other-temp"
+    other.mkdir()
+    env = {k: v for k, v in os.environ.items() if k.upper() != "TMPDIR"}
+    env |= {"TMP": str(temporary), "TEMP": str(other)}
     engine = EngineProcess(Path("MintMancer"), env, cwd=working_directory)
     try:
         engine.request({"jsonrpc": "2.0", "id": 1, "method": "engine.hello"})
@@ -321,3 +325,4 @@ def test_the_log_is_in_the_temporary_folder_when_local_app_data_is_relative(tmp_
     assert exit_code == 0
     assert (temporary / "MintMancer" / "logs" / "engine.log").is_file()
     assert list(working_directory.iterdir()) == []
+    assert list(other.iterdir()) == []
