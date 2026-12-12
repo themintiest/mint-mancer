@@ -23,6 +23,10 @@ import 'package:mintmancer/src/ui/shell/exit_guard.dart';
 import 'package:mintmancer/src/ui/shell/toast.dart';
 
 /// The Image Workspace: the canvas, and the side panel beside it.
+///
+/// Toasts shown while it is on screen, including those of the side panel,
+/// appear at the bottom of the canvas, the one scaffold of the messenger the
+/// shell puts around it, so that they never cover the side panel's buttons.
 class ImageWorkspace extends StatelessWidget {
   const ImageWorkspace({super.key});
 
@@ -219,7 +223,15 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
               return Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: _Canvas(preview: _preview)),
+                  // Toasts show on the canvas's scaffold. The canvas is a
+                  // selectable area of its own, inside the scaffold, so that
+                  // a drag over a toast selects nothing beneath it.
+                  Expanded(
+                    child: Scaffold(
+                      backgroundColor: Colors.transparent,
+                      body: SelectionArea(child: _Canvas(preview: _preview)),
+                    ),
+                  ),
                   // A pane beside another is its own selectable area: in one
                   // area spanning both, a drag that starts above the canvas's
                   // text would select nothing.

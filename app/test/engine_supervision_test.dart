@@ -4,7 +4,6 @@ import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/runtime_packages.dart';
@@ -158,6 +157,76 @@ void main() {
     expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
   });
 
+  testWidgets('replaces an Engine that exits with its pipes held open '
+      'within about a second, and stops reading them', (tester) async {
+    await pumpEnglishApp(tester);
+    final exited = engines.current;
+    expect(exited.pipesRead, isTrue);
+
+    exited.exitLeavingPipesOpen();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1300));
+    await tester.pump();
+
+    expect(engines.started, hasLength(2));
+    expect(exited.pipesRead, isFalse);
+    await tester.pumpAndSettle();
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
+  });
+
+  testWidgets('copies the stderr of a restarted Engine that exited with its '
+      'pipes held open', (tester) async {
+    final clipboard = mockClipboard(tester);
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        stderrText: 'Fatal Python error: Segmentation fault\n',
+      ),
+    );
+    engines.current.crash();
+    await tester.pumpAndSettle();
+    engines.current.exitLeavingPipesOpen();
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(engineFailed(), findsOneWidget);
+
+    final copied = await copyDiagnostics(tester, clipboard);
+
+    expect(copied, contains('  Exit code: 1\n'));
+    expect(copied, contains('    Fatal Python error: Segmentation fault\n'));
+  });
+
+  testWidgets('copies stderr that keeps arriving for a while after the '
+      'Engine exits', (tester) async {
+    final clipboard = mockClipboard(tester);
+    await pumpEnglishApp(tester);
+    engines.current.crash();
+    await tester.pumpAndSettle();
+    final restarted = engines.current..exitLeavingPipesOpen();
+
+    // The traceback reaches the App in chunks, each within 150 ms of the
+    // last, past the 1 s the App gives stdout after the exit.
+    await tester.pump(const Duration(milliseconds: 1100));
+    for (final line in [
+      'Fatal Python error: Segmentation fault\n',
+      'Current thread 0x1 (most recent call first):\n',
+      '  File "upscale.py", line 1 in run\n',
+    ]) {
+      restarted.writeStderr(line);
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(engineFailed(), findsOneWidget);
+    expect(restarted.pipesRead, isFalse);
+
+    final copied = await copyDiagnostics(tester, clipboard);
+
+    expect(copied, contains('    Fatal Python error: Segmentation fault\n'));
+    expect(copied, contains('in run\n'));
+  });
+
   testWidgets('sends nothing to an Engine that has exited, even while its '
       'stdout stays open', (tester) async {
     await pumpEnglishApp(tester);
@@ -298,7 +367,7 @@ void main() {
         expect(engines.started, hasLength(2));
         expect(upscaleEnabled(tester), isTrue);
 
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.tap(upscaleButton());
         await tester.pumpAndSettle();
         expect(engines.current.runningJob, isNotNull);
       });
@@ -430,8 +499,39 @@ void main() {
     expect(find.text('Upscaling cancelled.'), findsOneWidget);
   });
 
-  testWidgets('starts the next Engine 5 s after a crash whose process '
-      'won’t exit', (tester) async {
+  testWidgets('waits for an Engine that stopped on its own and was killed '
+      'to exit before starting the next', (tester) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        // Only the first: it exits 2 s after the App kills it at 5 s.
+        exitDelay: engines.started.isEmpty
+            ? const Duration(seconds: 7)
+            : Duration.zero,
+      ),
+    );
+    final stuck = engines.current;
+
+    stuck.crash();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 5100));
+    await tester.pump();
+
+    expect(stuck.killed, isTrue);
+    expect(stuck.exited, isFalse);
+    expect(engines.started, hasLength(1));
+
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+
+    expect(stuck.exited, isTrue);
+    expect(engines.started, hasLength(2));
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
+  });
+
+  testWidgets('starts the next Engine 10 s after a crash whose process '
+      'won’t exit even when killed', (tester) async {
     await pumpEnglishApp(
       tester,
       make: () => FakeEngine(
@@ -445,7 +545,13 @@ void main() {
 
     stuck.crash();
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 5100));
+    await tester.pump(const Duration(milliseconds: 9900));
+    await tester.pump();
+
+    expect(stuck.killed, isTrue);
+    expect(engines.started, hasLength(1));
+
+    await tester.pump(const Duration(milliseconds: 200));
     await tester.pump();
 
     expect(stuck.exited, isFalse);
@@ -570,7 +676,7 @@ void main() {
       );
       final hung = engines.current..crash();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 5100));
+      await tester.pump(const Duration(milliseconds: 10100));
       await tester.pumpAndSettle();
       expect(hung.killCount, 1);
       expect(hung.exited, isFalse);

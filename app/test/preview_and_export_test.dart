@@ -57,12 +57,6 @@ void main() {
     await settleFiles(tester);
   }
 
-  /// Waits until the toast has gone: it sits over the footer.
-  Future<void> waitOutToast(WidgetTester tester) async {
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-  }
-
   String outputPath() => engine.jobRuns.last['output_path']! as String;
 
   /// The files in the working folder, at any depth, except the lock a
@@ -719,7 +713,6 @@ void main() {
       expect(failed, findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await waitOutToast(tester);
       await dropFiles(tester, [images.png('next.png', 600, 400)]);
       expect(find.text('Discard the result?'), findsOneWidget);
     });
@@ -835,7 +828,6 @@ void main() {
       await finishJob(tester);
       await tapText(tester, 'Export…');
       await settleFiles(tester);
-      await waitOutToast(tester);
 
       await tapText(tester, 'Change settings');
 
