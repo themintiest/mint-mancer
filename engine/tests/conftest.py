@@ -144,3 +144,20 @@ def start_engine_with_fake(
     yield start
     for process in started:
         process.stop()
+
+
+@pytest.fixture
+def start_engine(local_app_data: Path) -> Iterator[Callable[..., EngineProcess]]:
+    """Start the real Engine, without the fake upscaler, on a packages folder. `env` sets
+    environment variables on top of this process's own."""
+    started: list[EngineProcess] = []
+
+    def start(packages: Path, env: dict[str, str] | None = None) -> EngineProcess:
+        full_env = None if env is None else {**os.environ, **env}
+        process = EngineProcess(local_app_data, full_env, packages)
+        started.append(process)
+        return process
+
+    yield start
+    for process in started:
+        process.stop()

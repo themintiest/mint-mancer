@@ -4,12 +4,10 @@ Marked `gpu`: run with `uv run pytest -m gpu` on a machine with an NVIDIA GPU, P
 (`uv sync --group torch-cuda`) and the development Model package
 (`uv run python scripts/build_dev_model_package.py`). Each test installs that Model package
 into its own temporary packages folder, and is skipped when PyTorch or the package is
-missing.
+missing (see real_models.py).
 """
 
-import json
-import os
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -19,14 +17,14 @@ from conftest import EngineProcess, assert_valid
 from gpu_memory import cuda_device, memory_used, require_torch
 from job_requests import HELLO, job_run, read_image, run_job
 from package_folders import LICENSE_TEXT, model_manifest, write_package
-from PIL import Image, ImageDraw, ImageFilter
+from PIL import Image
+from real_models import assert_upscaled, install_dev_package, write_sample
 
 pytestmark = pytest.mark.gpu
 
 type StartEngine = Callable[..., EngineProcess]
 
 MODEL = "RealESRGAN_x4plus"
-DEV_PACKAGE = Path(__file__).resolve().parents[1] / ".dev-packages" / "realesrgan-x4plus"
 # PyTorch's own setting: the share of the GPU's memory the Engine's PyTorch may allocate.
 # Above it PyTorch raises the same out-of-memory error as a full GPU.
 SMALL_MEMORY_SHARE = {"PYTORCH_CUDA_ALLOC_CONF": "per_process_memory_fraction:0.1"}
@@ -35,58 +33,7 @@ SMALL_MEMORY_SHARE = {"PYTORCH_CUDA_ALLOC_CONF": "per_process_memory_fraction:0.
 @pytest.fixture
 def realesrgan_packages(packages_dir: Path) -> Path:
     """A packages folder with the development Model package of RealESRGAN_x4plus installed."""
-    require_torch()
-    manifests = sorted(DEV_PACKAGE.glob("*/package.json"))
-    if not manifests:
-        pytest.skip("No development Model package: scripts/build_dev_model_package.py")
-    source = manifests[-1].parent
-    manifest = json.loads(manifests[-1].read_text(encoding="utf-8"))
-    files = {entry["path"]: (source / entry["path"]).read_bytes() for entry in manifest["files"]}
-    write_package(packages_dir, manifest, files)
-    return packages_dir
-
-
-@pytest.fixture
-def start_engine(local_app_data: Path) -> Iterator[StartEngine]:
-    """Start the real Engine, without the fake upscaler, on a packages folder."""
-    started: list[EngineProcess] = []
-
-    def start(packages: Path, env: dict[str, str] | None = None) -> EngineProcess:
-        full_env = None if env is None else {**os.environ, **env}
-        process = EngineProcess(local_app_data, full_env, packages)
-        started.append(process)
-        return process
-
-    yield start
-    for process in started:
-        process.stop()
-
-
-def write_sample(path: Path, width: int, height: int) -> np.ndarray:
-    """A photo-like image of smooth gradients and soft-edged shapes, which Real-ESRGAN keeps,
-    unlike noise."""
-    y, x = np.mgrid[0:height, 0:width].astype(np.float32)
-    gradient = np.stack(
-        [x / width * 220 + 20, y / height * 200 + 30, (1 - x / width) * 160 + 60], axis=2
-    )
-    image = Image.fromarray(gradient.astype(np.uint8))
-    draw = ImageDraw.Draw(image)
-    draw.ellipse((width * 0.15, height * 0.2, width * 0.45, height * 0.8), fill=(240, 210, 40))
-    draw.rectangle((width * 0.55, height * 0.3, width * 0.85, height * 0.7), fill=(30, 50, 150))
-    draw.line((0, height - 1, width - 1, 0), fill=(250, 250, 250), width=3)
-    image = image.filter(ImageFilter.GaussianBlur(1))
-    image.save(path)
-    return np.asarray(image)
-
-
-def assert_upscaled(output: np.ndarray, source: np.ndarray, scale: int) -> None:
-    """`output` is `source` at `scale` times its size, and looks like it when scaled back down."""
-    height, width = source.shape[:2]
-    assert output.shape == (height * scale, width * scale, 3)
-    down = Image.fromarray(output).resize((width, height), Image.Resampling.BOX)
-    # Measured: about 5 for this sample (0-255 scale); noise, which the Model can't keep,
-    # comes out at about 65, and a network with its channels swapped far above 12.
-    assert np.abs(np.asarray(down, dtype=int) - source).mean() < 12
+    return install_dev_package(packages_dir, "realesrgan-x4plus")
 
 
 def run(engine: EngineProcess, tmp_path: Path, request_id: int, device: str, **kw: Any) -> Any:

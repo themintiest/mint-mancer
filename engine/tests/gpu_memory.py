@@ -1,5 +1,5 @@
 """A GPU's memory, as tests see and take it: the first usable CUDA Device, nvidia-smi's
-reading of the memory in use, and a separate process that holds memory, as another program
+readings of its memory, and a separate process that holds memory, as another program
 on the machine would.
 """
 
@@ -46,14 +46,28 @@ def cuda_device(engine: EngineProcess) -> str:
 
 def memory_used(device: str) -> int:
     """The bytes of GPU memory in use on `device` (`cuda:<index>`), by every process."""
+    return _memory(device, "used")
+
+
+def memory_free(device: str) -> int:
+    """The bytes of GPU memory free on `device`, as the Engine's Device detection reads it."""
+    return _memory(device, "free")
+
+
+def memory_total(device: str) -> int:
+    """The bytes of GPU memory on `device`."""
+    return _memory(device, "total")
+
+
+def _memory(device: str, reading: str) -> int:
     result = subprocess.run(
-        [str(NVIDIA_SMI), "--query-gpu=index,memory.used", "--format=csv,noheader,nounits"],
+        [str(NVIDIA_SMI), f"--query-gpu=index,memory.{reading}", "--format=csv,noheader,nounits"],
         capture_output=True,
         text=True,
         check=True,
     )
-    used = dict(line.split(", ") for line in result.stdout.splitlines() if line.strip())
-    return int(used[device.removeprefix("cuda:")]) * 1024 * 1024
+    mib = dict(line.split(", ") for line in result.stdout.splitlines() if line.strip())
+    return int(mib[device.removeprefix("cuda:")]) * 1024 * 1024
 
 
 @contextmanager
