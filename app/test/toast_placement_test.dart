@@ -47,6 +47,32 @@ void main() {
     expect(find.textContaining('Exported to'), findsOneWidget);
   }
 
+  testWidgets('a toast the Workspace shows while Settings is open shows on '
+      'Settings', (tester) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    images = ImageFiles(tempFolder());
+    final engines = FakeEngines(
+      () => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+    );
+    await pumpApp(tester, engines.start);
+    await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+    await tester.tap(upscaleButton());
+    await tester.pumpAndSettle();
+
+    // The Engine doesn't answer the cancel; the App ends it after 5 s.
+    await tester.tap(find.text('Cancel'));
+    await tester.pump();
+    await tester.tap(find.text('Settings'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Language'), findsOneWidget);
+    await tester.pump(const Duration(milliseconds: 4600));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Upscaling cancelled.'), findsOneWidget);
+  });
+
   for (final (name, size) in [
     ('default', defaultWindowSize),
     ('minimum', minimumWindowSize),

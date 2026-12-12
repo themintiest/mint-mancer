@@ -38,6 +38,10 @@ class _AppShellState extends State<AppShell> {
   /// The reinstall screen's toasts, and the hidden main window's.
   final _reinstallMessages = GlobalKey<ScaffoldMessengerState>();
 
+  /// The content area's toasts, and those of a Workspace hidden behind
+  /// Settings or About.
+  final _contentMessages = GlobalKey<ScaffoldMessengerState>();
+
   @override
   Widget build(BuildContext context) {
     final incompatible =
@@ -92,7 +96,10 @@ class _AppShellState extends State<AppShell> {
                 // rail, unless a Workspace keeps them to its canvas.
                 Expanded(
                   child: ScaffoldMessenger(
-                    child: Scaffold(body: _CurrentPage()),
+                    key: _contentMessages,
+                    child: Scaffold(
+                      body: _CurrentPage(contentMessages: _contentMessages),
+                    ),
                   ),
                 ),
               ],
@@ -105,9 +112,17 @@ class _AppShellState extends State<AppShell> {
 }
 
 class _CurrentPage extends StatelessWidget {
+  const _CurrentPage({required this.contentMessages});
+
+  final GlobalKey<ScaffoldMessengerState> contentMessages;
+
   @override
   Widget build(BuildContext context) {
     final destination = context.watch<NavigationCubit>().state;
+    // A redirect from above, for the hidden main window, comes first.
+    final redirect = context
+        .dependOnInheritedWidgetOfExactType<ToastRedirect>()
+        ?.messenger;
     // The Workspace stays alive behind Settings and About, so its image and
     // settings are kept. Each page is its own selectable area: one area
     // around the stack would also select the hidden pages' text. The Image
@@ -120,7 +135,14 @@ class _CurrentPage extends StatelessWidget {
         AboutDestination() => 2,
       },
       children: [
-        const ImageWorkspace(),
+        // While Settings or About covers the Workspace, its toasts show in
+        // the content area instead of on its hidden canvas.
+        ToastRedirect(
+          messenger:
+              redirect ??
+              (destination is WorkspaceDestination ? null : contentMessages),
+          child: const ImageWorkspace(),
+        ),
         for (final page in const [SettingsPage(), AboutPage()])
           SelectionArea(child: page),
       ],
