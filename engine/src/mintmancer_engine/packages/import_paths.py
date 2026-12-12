@@ -37,8 +37,10 @@ def sound_import_paths(
 def _sound_folders(installed: Sequence[InstalledPackage]) -> set[str]:
     """The import-path folders of the sound Runtime packages, with links followed.
 
-    Each is checked again to lead nowhere outside its Package and the packages folder: a
-    folder could have been replaced by a junction since discovery checked it."""
+    Each folder, and its Package's folder, is resolved again here and kept only if it still
+    leads nowhere outside its Package and the packages folder, so that the folder appended
+    is the one compared. What is inside the folder isn't checked again: whoever can swap
+    anything there after discovery can also change the Package's files."""
     folders: set[str] = set()
     for package in installed:
         manifest = package.manifest
