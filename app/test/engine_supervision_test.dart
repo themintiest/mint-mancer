@@ -176,6 +176,31 @@ void main() {
     expect(engines.started, hasLength(2));
   });
 
+  testWidgets('a Cancel pressed while a crashed Engine exits reports the Job '
+      'cancelled', (tester) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        exitDelay: engines.started.isEmpty
+            ? const Duration(seconds: 3)
+            : Duration.zero,
+      ),
+    );
+    await startJob(tester);
+
+    engines.current.crash();
+    await tester.pump();
+    await tester.pump();
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(seconds: 4));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Upscaling cancelled.'), findsOneWidget);
+    expect(find.text(engineStopped), findsNothing);
+    expect(engines.started, hasLength(2));
+  });
+
   group('the Engine stops between Jobs', () {
     testWidgets('restarts it, and the next Job runs on it', (tester) async {
       await pumpEnglishApp(tester);

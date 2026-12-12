@@ -252,12 +252,11 @@ class EngineService {
         _ => 'internal',
       });
     } on EngineConnectionException {
-      final cancelling = _cancelling;
       // The Job ends once the process has exited, or [connection.done] has
-      // given up waiting for it.
+      // given up waiting for it. A Cancel pressed meanwhile counts.
       await connection.done;
       throw JobFailedException(
-        cancelling ? cancelledCode : engineCrashedCode,
+        _cancelling ? cancelledCode : engineCrashedCode,
         engineExited: connection.exited,
       );
     } finally {
@@ -275,19 +274,23 @@ class EngineService {
   /// it.
   Future<void> cancelJob(String jobId) async {
     final connection = _connection;
-    if (connection == null) return;
     if (_runningJobId == jobId && !_cancelling) {
+      // Even when the Engine has already stopped and its process is still
+      // exiting: the Job then ends as cancelled, as the user asked.
       _cancelling = true;
-      _cancelTimer = Timer(
-        cancelTimeout,
-        () => unawaited(
-          connection.close(
-            'a cancelled Job had not stopped ${cancelTimeout.inSeconds} s '
-            'later',
+      if (connection != null) {
+        _cancelTimer = Timer(
+          cancelTimeout,
+          () => unawaited(
+            connection.close(
+              'a cancelled Job had not stopped ${cancelTimeout.inSeconds} s '
+              'later',
+            ),
           ),
-        ),
-      );
+        );
+      }
     }
+    if (connection == null) return;
     try {
       await connection.call('job.cancel', {'job_id': jobId});
     } on Exception {
