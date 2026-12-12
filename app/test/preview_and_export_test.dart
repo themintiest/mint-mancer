@@ -819,6 +819,34 @@ void main() {
     });
   });
 
+  /// Finishes a Job, then has the Engine crash and come back as one that
+  /// doesn't match the App, so the reinstall screen shows.
+  Future<void> finishJobThenNeedReinstall(WidgetTester tester) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    images = ImageFiles(tempFolder());
+    workingFolder = tempFolder();
+    // The Engine that replaces a crashed one doesn't match the App.
+    final engines = FakeEngines(
+      () => FakeEngine(
+        hello: helloResult(protocolVersion: protocolVersion + 1),
+        validateResponses: false,
+      ),
+    );
+    var started = false;
+    await pumpApp(tester, () async {
+      if (started) return engines.start();
+      started = true;
+      return engine = FakeEngine(hello: helloResult());
+    }, workingFolder: workingFolder);
+    await finishJob(tester);
+
+    engine.crash();
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(find.text('MintMancer needs to be reinstalled'), findsOneWidget);
+  }
+
   group('closing the window', () {
     testWidgets('asks before discarding a result; Cancel keeps the window', (
       tester,
@@ -837,29 +865,7 @@ void main() {
     });
 
     testWidgets('asks while the reinstall screen is shown', (tester) async {
-      tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
-      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
-      images = ImageFiles(tempFolder());
-      workingFolder = tempFolder();
-      // The Engine that replaces a crashed one doesn't match the App.
-      final engines = FakeEngines(
-        () => FakeEngine(
-          hello: helloResult(protocolVersion: protocolVersion + 1),
-          validateResponses: false,
-        ),
-      );
-      var started = false;
-      await pumpApp(tester, () async {
-        if (started) return engines.start();
-        started = true;
-        return engine = FakeEngine(hello: helloResult());
-      }, workingFolder: workingFolder);
-      await finishJob(tester);
-
-      engine.crash();
-      await tester.pump(const Duration(seconds: 1));
-      await tester.pumpAndSettle();
-      expect(find.text('MintMancer needs to be reinstalled'), findsOneWidget);
+      await finishJobThenNeedReinstall(tester);
 
       // The hidden window takes no files dropped on the reinstall screen.
       await dropFiles(tester, [images.png('other.png', 600, 400)]);
@@ -872,6 +878,34 @@ void main() {
       await tapText(tester, 'Cancel');
       expect(await exit, ui.AppExitResponse.cancel);
       expect(File(outputPath()).existsSync(), isTrue);
+    });
+
+    testWidgets('says so on the reinstall screen when its Export fails', (
+      tester,
+    ) async {
+      await finishJobThenNeedReinstall(tester);
+      answerFileDialogs(
+        tester,
+        save: [
+          tempFolder().path,
+          'missing folder',
+          'a.png',
+        ].join(Platform.pathSeparator),
+      );
+
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      await tapText(tester, 'Export…');
+      await settleFiles(tester);
+
+      expect(await exit, ui.AppExitResponse.cancel);
+      expect(
+        find.text(
+          'MintMancer couldn’t Export to that location. Choose another '
+          'folder and try again.',
+        ),
+        findsOneWidget,
+      );
     });
 
     testWidgets('asks from Settings too, showing the result', (tester) async {

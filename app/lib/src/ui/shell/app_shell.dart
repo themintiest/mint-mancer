@@ -11,6 +11,7 @@ import 'package:mintmancer/src/ui/shell/choose_image.dart';
 import 'package:mintmancer/src/ui/shell/navigation_rail.dart';
 import 'package:mintmancer/src/ui/shell/reinstall_screen.dart';
 import 'package:mintmancer/src/ui/shell/settings_page.dart';
+import 'package:mintmancer/src/ui/shell/toast.dart';
 
 /// The App's main window: the navigation rail beside the current page.
 ///
@@ -18,14 +19,23 @@ import 'package:mintmancer/src/ui/shell/settings_page.dart';
 /// Workspace, which opens first. When the Engine doesn't match the App, the
 /// reinstall screen takes over the whole window. The main window stays
 /// alive, hidden, beneath it: a result that wasn't Exported is still asked
-/// about when the window closes, and can still be Exported then.
+/// about when the window closes, and can still be Exported then, its toasts
+/// shown on the reinstall screen.
 ///
 /// Readable text in the content area can be selected and copied; the rail and
 /// toasts sit outside that area, and the theme keeps buttons out of it. The
 /// area sits below the window's shortcuts, which keep working while it has
 /// focus.
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   const AppShell({super.key});
+
+  @override
+  State<AppShell> createState() => _AppShellState();
+}
+
+class _AppShellState extends State<AppShell> {
+  /// The reinstall screen's toasts, and the hidden main window's.
+  final _reinstallMessages = GlobalKey<ScaffoldMessengerState>();
 
   @override
   Widget build(BuildContext context) {
@@ -40,11 +50,18 @@ class AppShell extends StatelessWidget {
             excluding: incompatible,
             child: TickerMode(
               enabled: !incompatible,
-              child: _mainWindow(context, enabled: !incompatible),
+              child: ToastRedirect(
+                messenger: incompatible ? _reinstallMessages : null,
+                child: _mainWindow(context, enabled: !incompatible),
+              ),
             ),
           ),
         ),
-        if (incompatible) const SelectionArea(child: ReinstallScreen()),
+        if (incompatible)
+          ScaffoldMessenger(
+            key: _reinstallMessages,
+            child: const SelectionArea(child: ReinstallScreen()),
+          ),
       ],
     );
   }
