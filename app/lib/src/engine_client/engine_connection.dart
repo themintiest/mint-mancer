@@ -51,12 +51,15 @@ class EngineConnection {
     // is dropped here rather than left unhandled.
     unawaited(_process.stdin.done.then<void>((_) {}, onError: (Object _) {}));
     // A child process can hold stdout open after the Engine has exited, so
-    // the exit ends the connection too, after [_exitGrace] for stdout to
-    // deliver what the Engine wrote last.
+    // the exit ends the connection too. [ended] completes at once, so that no
+    // more requests are sent and the Engine is shown as stopping; requests
+    // already sent get [_exitGrace] for stdout to deliver their answers.
     unawaited(
       _process.exitCode.then((_) {
         _exited = true;
-        if (!_closed) _exitGraceTimer = Timer(_exitGrace, _onDone);
+        if (_closed) return;
+        _completeEnded();
+        _exitGraceTimer = Timer(_exitGrace, _onDone);
       }),
     );
   }
@@ -83,10 +86,15 @@ class EngineConnection {
   final _ended = Completer<void>.sync();
   final _done = Completer<void>();
 
-  /// Completes the moment the connection ends, before any pending request
-  /// fails, and calls its listeners at once: from then on no request can be
-  /// sent. The process may still be running; see [done].
+  /// Completes the moment the connection ends or the process exits, before
+  /// any pending request fails, and calls its listeners at once: from then
+  /// on no request can be sent. The process may still be running; see
+  /// [done].
   Future<void> get ended => _ended.future;
+
+  void _completeEnded() {
+    if (!_ended.isCompleted) _ended.complete();
+  }
 
   /// Completes when the process has exited, however long that takes; never,
   /// if it doesn't.
@@ -195,7 +203,7 @@ class EngineConnection {
     _closed = true;
     _endReason = reason;
     _exitGraceTimer?.cancel();
-    _ended.complete();
+    _completeEnded();
     // Not awaited, so stopping the Engine never waits on its stdout.
     unawaited(_subscription.cancel());
     unawaited(_stderrSubscription.cancel());
@@ -284,7 +292,7 @@ class EngineConnection {
     if (_closed) return;
     _closed = true;
     _exitGraceTimer?.cancel();
-    _ended.complete();
+    _completeEnded();
     if (kill) _process.kill();
     _failPending('the Engine stopped');
     unawaited(_notifications.close());

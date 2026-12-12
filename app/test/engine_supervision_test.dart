@@ -165,14 +165,50 @@ void main() {
     final exited = engines.current..exitLeavingPipesOpen();
     await tester.pump();
 
-    await tester.tap(upscaleButton());
+    await tester.tap(upscaleButton(), warnIfMissed: false);
     await tester.pump(const Duration(milliseconds: 100));
     await tester.pump(const Duration(seconds: 7));
     await tester.pumpAndSettle();
 
     expect(tester.takeException(), isNull);
     expect(exited.jobRuns, isEmpty);
-    expect(find.text(engineStopped), findsOneWidget);
+    expect(find.byKey(const ValueKey('error-card')), findsNothing);
+    expect(engines.started, hasLength(2));
+  });
+
+  testWidgets('shows the Engine as starting the moment its process exits', (
+    tester,
+  ) async {
+    await pumpEnglishApp(tester);
+    await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+
+    engines.current.exitLeavingPipesOpen();
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Starting MintMancer…'), findsOneWidget);
+    expect(upscaleEnabled(tester), isFalse);
+
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+    expect(engines.started, hasLength(2));
+    expect(upscaleEnabled(tester), isTrue);
+  });
+
+  testWidgets('a Job the Engine answered just before it exited succeeds', (
+    tester,
+  ) async {
+    await pumpEnglishApp(tester);
+    await startJob(tester);
+
+    engines.current
+      ..succeed()
+      ..exitLeavingPipesOpen();
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('result-image')), findsOneWidget);
+    expect(find.text(engineStopped), findsNothing);
     expect(engines.started, hasLength(2));
   });
 
