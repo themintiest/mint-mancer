@@ -55,6 +55,7 @@ Code lives in `src/mintmancer_engine/<module>/`, with modules and import directi
 - The same applies to ruff: `# noqa: <code>` with a reason.
 - Failures that reach the protocol are mapped to the schema's error codes in `jobs`. Lower modules raise specific exceptions, and `jobs` decides the code.
 - Write to stdout only through `rpc`. Everything else logs.
+- The Engine writes no bytecode (`sys.dont_write_bytecode`, set first in `__main__`), since it writes only Job outputs and its log. It uses the `.pyc` files already there: `compile-bytecode` in `pyproject.toml` makes every `uv sync` compile them.
 
 ## Tests
 

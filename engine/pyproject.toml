@@ -25,6 +25,11 @@ torch-cuda = [
     "torch>=2.7",
 ]
 
+[tool.uv]
+# The Engine never writes bytecode, so every sync compiles it instead; otherwise each Engine
+# start would compile its dependencies and PyTorch from source again.
+compile-bytecode = true
+
 [tool.uv.sources]
 torch = [{ index = "pytorch-cu128", group = "torch-cuda" }]
 
