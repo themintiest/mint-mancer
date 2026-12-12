@@ -179,16 +179,22 @@ TransferableTypedData _readWithWic(
         if (getColorContexts(frame, count.value, contexts, count) < 0) {
           return frame;
         }
-        // Flutter reads only embedded ICC profiles, not EXIF's color space.
+        // Flutter reads only embedded ICC profiles, not EXIF's color space,
+        // which an image can carry as well, in either order.
         final type = arena<Int32>();
-        final getType = _method<_GetTypeNative>(
-          contexts[0],
-          _getType,
-        ).asFunction<_GetType>();
-        if (getType(contexts[0], type) < 0 ||
-            type.value != _wicColorContextProfile) {
-          return frame;
+        Pointer<Void>? profile;
+        for (var i = 0; i < count.value && profile == null; i++) {
+          final context = contexts[i];
+          final getType = _method<_GetTypeNative>(
+            context,
+            _getType,
+          ).asFunction<_GetType>();
+          if (getType(context, type) >= 0 &&
+              type.value == _wicColorContextProfile) {
+            profile = context;
+          }
         }
+        if (profile == null) return frame;
         final srgb = make(_createColorContext, 'CreateColorContext');
         check(
           'InitializeFromExifColorSpace',
@@ -208,7 +214,7 @@ TransferableTypedData _readWithWic(
             ).asFunction<_InitializeTransform>()(
               transform,
               frame,
-              contexts[0],
+              profile,
               srgb,
               _guid(arena, _guidWicPixelFormat32bppBgra),
             );
