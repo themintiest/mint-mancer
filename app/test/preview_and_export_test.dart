@@ -374,16 +374,35 @@ void main() {
       final held = File(outputPath()).openSync(mode: FileMode.append)
         ..lockSync();
       await tapText(tester, '1:1');
-      expect(await fullResolutionShown(), isFalse);
+      // Time for the read to fail, without moving the App's clock.
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pump();
+      expect(find.byKey(const ValueKey('full-resolution')), findsNothing);
+
+      // Panning meanwhile tries no faster than the held file can let go.
+      final preview = tester.getRect(find.byKey(const ValueKey('preview')));
+      for (var i = 0; i < 5; i++) {
+        await tester.dragFrom(preview.center, const Offset(-40, 0));
+        // Time for a read to fail, without moving the App's clock.
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 100)),
+        );
+        await tester.pump();
+      }
+      expect(find.byKey(const ValueKey('full-resolution')), findsNothing);
 
       held
         ..unlockSync()
         ..closeSync();
-      final preview = tester.getRect(find.byKey(const ValueKey('preview')));
-      await tester.dragFrom(preview.center, const Offset(-40, 0));
-      await tester.pumpAndSettle();
-
-      expect(await fullResolutionShown(), isTrue);
+      // Read again before long, with no need to move the view.
+      var shown = false;
+      for (var i = 0; i < 20 && !shown; i++) {
+        await tester.pump(const Duration(seconds: 1));
+        shown = await fullResolutionShown();
+      }
+      expect(shown, isTrue);
     });
 
     testWidgets('a JPEG result is never shown as full resolution from its '

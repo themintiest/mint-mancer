@@ -29,11 +29,15 @@ class FullResolutionCubit extends Cubit<ImageRegion?> {
   ({int left, int top, int width, int height})? _reading;
 
   /// Failed reads so far. A read can fail for a moment, while another
-  /// program (a virus scanner, say) holds the output, so the next view tries
-  /// again; after [_mostFailures] the output is taken as one that can't be
-  /// read in parts, and the Preview copy stays.
+  /// program (a virus scanner, say) holds the output, so it is tried again
+  /// after 1 s, 2 s, 4 s and 8 s, whatever the view does meanwhile; after
+  /// [_mostFailures] the output is taken as one that can't be read in parts,
+  /// and the Preview copy stays.
   var _failures = 0;
-  static const _mostFailures = 3;
+  static const _mostFailures = 5;
+
+  /// The wait before the next read, after a failed one.
+  Timer? _retry;
 
   bool get _failed => _failures >= _mostFailures;
 
@@ -65,7 +69,7 @@ class FullResolutionCubit extends Cubit<ImageRegion?> {
       return;
     }
     _wanted = wanted;
-    if (_reading == null) unawaited(_readWanted());
+    if (_reading == null && _retry == null) unawaited(_readWanted());
   }
 
   static int _roundUp(int value) => (value + _block - 1) ~/ _block * _block;
@@ -87,11 +91,24 @@ class FullResolutionCubit extends Cubit<ImageRegion?> {
         if (!isClosed) emit(region);
       } on Object {
         // Held by another program, no codec for the format, or the file went
-        // away: the Preview copy stays on screen until a later view reads it.
+        // away: the Preview copy stays on screen meanwhile.
         _failures++;
+        _wanted ??= part;
+        if (!_failed) {
+          _retry = Timer(Duration(seconds: 1 << (_failures - 1)), () {
+            _retry = null;
+            unawaited(_readWanted());
+          });
+        }
         break;
       }
     }
     _reading = null;
+  }
+
+  @override
+  Future<void> close() {
+    _retry?.cancel();
+    return super.close();
   }
 }
