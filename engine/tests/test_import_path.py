@@ -7,6 +7,8 @@ those folders after its own site-packages, reading their `.pth` files.
 """
 
 import os
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -172,3 +174,38 @@ def test_the_engine_writes_nothing_into_an_import_path_folder(
 
     assert snapshot(folder) == before
     assert sorted(path.name for path in folder.iterdir()) == ["probe.pth", "runtime_probe.py"]
+
+
+def test_the_engine_writes_no_bytecode_for_what_it_imports(
+    local_app_data: Path, packages_dir: Path, tmp_path: Path
+):
+    """With an empty bytecode cache, nothing the Engine imports is compiled to a file. What
+    Python imports before the Engine's first line (its start-up, ``-m``, the package's
+    ``__init__`` and ``__main__``) is outside the Engine's reach, and is the same for a
+    ``--version`` run, which ends before the Engine imports anything else."""
+
+    def bytecode_written(cache: Path) -> set[str]:
+        return {str(path.relative_to(cache)) for path in cache.rglob("*.pyc")}
+
+    baseline_cache = tmp_path / "baseline"
+    subprocess.run(
+        [sys.executable, "-I", "-X", f"pycache_prefix={baseline_cache}"]
+        + ["-m", "mintmancer_engine", "--version"],
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
+    cache = tmp_path / "pycache"
+    engine = EngineProcess(
+        local_app_data,
+        None,
+        packages_dir,
+        interpreter_flags=["-I", "-X", f"pycache_prefix={cache}"],
+    )
+    try:
+        hello(engine)
+        stop_and_read_log(engine)
+    finally:
+        engine.stop()
+
+    assert bytecode_written(cache) == bytecode_written(baseline_cache)

@@ -4,14 +4,21 @@ The Engine speaks JSON-RPC on stdin and stdout until stdin closes, which also
 happens when the App exits. Everything else goes to the log.
 """
 
-import argparse
-import logging
-import site
 import sys
-from pathlib import Path
 
-from mintmancer_engine import __version__
-from mintmancer_engine.logs import engine_log
+# Before anything else is imported: the Engine writes only Job outputs and its log, never
+# bytecode, and -I ignores PYTHONDONTWRITEBYTECODE. Bytecode already there, as in a
+# precompiled install, is still used.
+sys.dont_write_bytecode = True
+
+# After the switch above, which they would otherwise precede.
+import argparse  # noqa: E402
+import logging  # noqa: E402
+import site  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from mintmancer_engine import __version__  # noqa: E402
+from mintmancer_engine.logs import engine_log  # noqa: E402
 
 
 def main() -> int:
@@ -41,10 +48,6 @@ def main() -> int:
         # Once the log captures stdout and stderr, so that anything a .pth file prints goes
         # to the log and never into the protocol. Before the Engine imports its own
         # dependencies, so that its own site-packages comes first for every module.
-        # Python writes no bytecode from here on, anywhere: the Engine writes only Job
-        # outputs and its log, and -I ignores PYTHONDONTWRITEBYTECODE. Bytecode already
-        # there, such as in a precompiled install, is still used.
-        sys.dont_write_bytecode = True
         _add_import_paths(import_paths)
         # Imported once the log is set up, so that a failure to import is logged too.
         from mintmancer_engine.rpc import serve
