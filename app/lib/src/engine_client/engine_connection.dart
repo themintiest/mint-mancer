@@ -109,7 +109,8 @@ class EngineConnection {
 
   /// Completes once the Engine has stopped: it exited, its stdout broke, it
   /// broke the protocol, or [close] ended it. The process has exited by then,
-  /// unless it was still running [_exitWait] after the App killed it.
+  /// unless it was still running [_exitWait] after the App killed it. Its
+  /// stdout and stderr are no longer read.
   Future<void> get done => _done.future;
 
   /// The notifications the Engine sends, such as `job.progress`: each one's
@@ -174,14 +175,13 @@ class EngineConnection {
     );
   }
 
-  /// How long [done] waits for a stopping Engine to exit and, when its stdout
-  /// ended on its own, for the rest of its stderr.
+  /// How long [done] waits for a stopping Engine to exit, and then, when the
+  /// App had to kill it, for the kill to take effect.
   static const _exitWait = Duration(seconds: 5);
 
   /// The process's exit code, once [done] has seen it.
   int? _exitCode;
 
-  /// Ends the Engine process.
   /// Ends the Engine process; [reason] says why, for [startFailure].
   /// When the connection has already ended but the process hasn't exited
   /// yet, kills it.
@@ -211,21 +211,39 @@ class EngineConnection {
     _failPending(reason);
     unawaited(_notifications.close());
     // Stderr's subscription is cancelled, so only the exit is waited for.
-    unawaited(_completeDoneOnExit(drainStderr: false));
+    unawaited(_completeDoneOnExit(drainStderr: false, killed: true));
   }
 
-  /// Completes [done] once the process has exited and, with [drainStderr],
-  /// its stderr has closed; or once [_exitWait] has passed, whichever comes
-  /// first. One wait covers both, so that a stopped Engine is replaced
-  /// within [_exitWait]. A process still running by then is killed.
-  Future<void> _completeDoneOnExit({required bool drainStderr}) async {
-    await Future.wait([
-      _process.exitCode.then<void>((code) => _exitCode = code),
-      if (drainStderr) _stderrDone.future,
-    ]).timeout(_exitWait, onTimeout: () => const []);
-    if (_exitCode == null) _process.kill();
+  /// Completes [done] once the process has exited, or once [_exitWait] has
+  /// passed, whichever comes first. A process still running by then is
+  /// killed. When the App hadn't killed it before, as when its stdout ended
+  /// on its own, the App then waits up to [_exitWait] again for the kill to
+  /// take effect, so that the next Engine doesn't start while this one still
+  /// holds the Device's memory.
+  ///
+  /// With [drainStderr], once the process has exited, stderr gets
+  /// [_stderrWait] to deliver the rest of its output: a child process can
+  /// hold it open long after. Then both pipes stop being read.
+  Future<void> _completeDoneOnExit({
+    required bool drainStderr,
+    required bool killed,
+  }) async {
+    final exit = _process.exitCode.then<void>((code) => _exitCode = code);
+    await exit.timeout(_exitWait, onTimeout: () {});
+    if (_exitCode == null) {
+      _process.kill();
+      if (!killed) await exit.timeout(_exitWait, onTimeout: () {});
+    }
+    if (drainStderr && _exitCode != null) {
+      await _stderrDone.future.timeout(_stderrWait, onTimeout: () {});
+    }
+    unawaited(_subscription.cancel());
+    unawaited(_stderrSubscription.cancel());
     _done.complete();
   }
+
+  /// How long stderr may still deliver output after the process has exited.
+  static const _stderrWait = Duration(milliseconds: 200);
 
   void _onLine(String line) {
     // Stdout can still deliver lines after it broke and the connection
@@ -275,7 +293,7 @@ class EngineConnection {
 
   /// Stdout ended, or the process exited. A process that is shutting down
   /// is left to exit with its own exit code, for [startFailure]; one still
-  /// running after [_exitWait] is killed.
+  /// running after [_exitWait] is killed, and waited for again.
   void _onDone() => _stop(kill: false);
 
   /// Stdout broke, for example on bytes that aren't UTF-8. The process can't
@@ -296,7 +314,7 @@ class EngineConnection {
     if (kill) _process.kill();
     _failPending('the Engine stopped');
     unawaited(_notifications.close());
-    unawaited(_completeDoneOnExit(drainStderr: true));
+    unawaited(_completeDoneOnExit(drainStderr: true, killed: kill));
   }
 
   void _failPending(String reason) {

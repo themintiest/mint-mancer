@@ -289,6 +289,9 @@ class FakeEngine implements EngineProcess {
   /// Whether the process has exited.
   bool get exited => _exit.isCompleted;
 
+  /// Whether the App is still reading the process's stdout or stderr.
+  bool get pipesRead => _stdout.hasListener || _stderr.hasListener;
+
   /// Writes [bytes] to stdout as they are, such as a line that isn't JSON or
   /// bytes that aren't UTF-8.
   void sendRaw(List<int> bytes) => _stdout.add(bytes);
