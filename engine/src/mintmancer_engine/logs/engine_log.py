@@ -40,8 +40,10 @@ logger = logging.getLogger(__name__)
 
 
 def log_folder() -> Path:
-    """``%LOCALAPPDATA%\\MintMancer\\logs``."""
-    base = os.environ.get("LOCALAPPDATA") or tempfile.gettempdir()
+    """``%LOCALAPPDATA%\\MintMancer\\logs``, or ``MintMancer\\logs`` in the temporary
+    folder when %LOCALAPPDATA% is missing, empty or relative, as the App reads it."""
+    local_app_data = os.environ.get("LOCALAPPDATA", "")
+    base = local_app_data if os.path.isabs(local_app_data) else tempfile.gettempdir()
     return Path(base) / "MintMancer" / "logs"
 
 

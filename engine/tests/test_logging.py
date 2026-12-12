@@ -301,3 +301,23 @@ def test_the_engine_runs_when_its_log_folder_cannot_be_written(local_app_data: P
         stop(engine)
     finally:
         engine.stop()
+
+
+def test_the_log_is_in_the_temporary_folder_when_local_app_data_is_relative(tmp_path: Path):
+    """As the App reads it: a relative %LOCALAPPDATA% would name a different folder for the
+    Engine, which starts in its Python's folder, than for the App."""
+    temporary = tmp_path / "temp"
+    temporary.mkdir()
+    working_directory = tmp_path / "cwd"
+    working_directory.mkdir()
+    env = {**os.environ, **{name: str(temporary) for name in ("TMPDIR", "TEMP", "TMP")}}
+    engine = EngineProcess(Path("MintMancer"), env, cwd=working_directory)
+    try:
+        engine.request({"jsonrpc": "2.0", "id": 1, "method": "engine.hello"})
+        exit_code, _ = engine.close()
+    finally:
+        engine.stop()
+
+    assert exit_code == 0
+    assert (temporary / "MintMancer" / "logs" / "engine.log").is_file()
+    assert list(working_directory.iterdir()) == []

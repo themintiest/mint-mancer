@@ -41,6 +41,9 @@ def main() -> int:
         # Once the log captures stdout and stderr, so that anything a .pth file prints goes
         # to the log and never into the protocol. Before the Engine imports its own
         # dependencies, so that its own site-packages comes first for every module.
+        # Python writes no bytecode from here on: Runtime packages sit in the packages
+        # folder, which the Engine only reads, and -I ignores PYTHONDONTWRITEBYTECODE.
+        sys.dont_write_bytecode = True
         _add_import_paths(import_paths)
         # Imported once the log is set up, so that a failure to import is logged too.
         from mintmancer_engine.rpc import serve

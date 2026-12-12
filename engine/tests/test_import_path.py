@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from conftest import EngineProcess, assert_valid
+from package_folders import snapshot
 
 HELLO = {"jsonrpc": "2.0", "id": "hello", "method": "engine.hello"}
 
@@ -148,3 +149,26 @@ def test_isolated_mode_keeps_the_working_directory_and_python_variables_away(
         engine.stop()
 
     assert STUB_TORCH_VERSION not in log
+
+
+def test_the_engine_writes_nothing_into_an_import_path_folder(
+    local_app_data: Path, packages_dir: Path, tmp_path: Path
+):
+    """Runtime packages live in the packages folder, which the Engine only reads: importing
+    a module from one must not leave a ``__pycache__`` behind, even with -I, which ignores
+    PYTHONDONTWRITEBYTECODE."""
+    folder = tmp_path / "rt"
+    folder.mkdir()
+    (folder / "runtime_probe.py").write_text("PROBE = 1\n", encoding="utf-8")
+    # The .pth file imports the module while the Engine adds the folder.
+    (folder / "probe.pth").write_text("import runtime_probe\n", encoding="utf-8")
+    before = snapshot(folder)
+    engine = start_isolated(local_app_data, packages_dir, [folder])
+    try:
+        hello(engine)
+        stop_and_read_log(engine)
+    finally:
+        engine.stop()
+
+    assert snapshot(folder) == before
+    assert sorted(path.name for path in folder.iterdir()) == ["probe.pth", "runtime_probe.py"]
