@@ -172,3 +172,28 @@ def test_the_engine_writes_nothing_into_an_import_path_folder(
 
     assert snapshot(folder) == before
     assert sorted(path.name for path in folder.iterdir()) == ["probe.pth", "runtime_probe.py"]
+
+
+def test_bytecode_is_still_cached_outside_the_import_path_folders(
+    local_app_data: Path, packages_dir: Path, tmp_path: Path
+):
+    """Only the Runtime packages' folders are read-only: elsewhere, such as the Engine's own
+    site-packages, Python keeps caching bytecode, so later starts stay fast."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "outside_probe.py").write_text("PROBE = 1\n", encoding="utf-8")
+    folder = tmp_path / "rt"
+    folder.mkdir()
+    (folder / "runtime_probe.py").write_text("PROBE = 1\n", encoding="utf-8")
+    (folder / "probe.pth").write_text(
+        f"{outside}\nimport runtime_probe, outside_probe\n", encoding="utf-8"
+    )
+    engine = start_isolated(local_app_data, packages_dir, [folder])
+    try:
+        hello(engine)
+        stop_and_read_log(engine)
+    finally:
+        engine.stop()
+
+    assert not (folder / "__pycache__").exists()
+    assert list((outside / "__pycache__").glob("outside_probe.*.pyc"))
