@@ -4,7 +4,7 @@ import json
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -28,7 +28,9 @@ class EngineProcess:
     """The real Engine, spoken to over stdio, one line per message.
 
     Its %LOCALAPPDATA% is `local_app_data`, so its log is written there. It is started with
-    `--packages-dir packages_dir` when that is given, in the folder `cwd`.
+    `--packages-dir packages_dir` when that is given, then `--import-path <folder>` for each
+    of `import_paths`, in the folder `cwd`. `interpreter_flags`, such as `-I`, go to Python
+    before `-m mintmancer_engine`.
     """
 
     def __init__(
@@ -37,13 +39,18 @@ class EngineProcess:
         env: dict[str, str] | None = None,
         packages_dir: Path | None = None,
         cwd: Path | None = None,
+        *,
+        interpreter_flags: Sequence[str] = (),
+        import_paths: Sequence[Path] = (),
     ) -> None:
         env = dict(os.environ if env is None else env)
         env["LOCALAPPDATA"] = str(local_app_data)
         self.log_folder = local_app_data / "MintMancer" / "logs"
-        args = [sys.executable, "-m", "mintmancer_engine"]
+        args = [sys.executable, *interpreter_flags, "-m", "mintmancer_engine"]
         if packages_dir is not None:
             args += ["--packages-dir", str(packages_dir)]
+        for folder in import_paths:
+            args += ["--import-path", str(folder)]
         self.process = subprocess.Popen(
             args,
             stdin=subprocess.PIPE,
