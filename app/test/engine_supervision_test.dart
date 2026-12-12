@@ -496,6 +496,29 @@ void main() {
     expect(engines.current.killed, isTrue);
   });
 
+  testWidgets('kills a stopped Engine that is still exiting when the App '
+      'closes', (tester) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => FakeEngine(
+        hello: helloResult(),
+        exitDelay: engines.started.isEmpty
+            ? const Duration(seconds: 3)
+            : Duration.zero,
+      ),
+    );
+    final stopping = engines.current..crash();
+    await tester.pump();
+    await tester.pump();
+    expect(stopping.killed, isFalse);
+
+    await closeApp(tester);
+
+    expect(stopping.killed, isTrue);
+    // Lets the fake's delayed exit and the App's exit wait run out.
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('copies the exit code and stderr of a restarted Engine that '
       'stopped before any Job', (tester) async {
     final clipboard = mockClipboard(tester);

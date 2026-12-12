@@ -175,8 +175,15 @@ class EngineConnection {
 
   /// Ends the Engine process.
   /// Ends the Engine process; [reason] says why, for [startFailure].
-  Future<void> close([String reason = 'the App stopped the Engine']) async =>
-      _end(reason);
+  /// When the connection has already ended but the process hasn't exited
+  /// yet, kills it.
+  Future<void> close([String reason = 'the App stopped the Engine']) async {
+    if (_closed) {
+      if (_exitCode == null) _process.kill();
+      return;
+    }
+    _end(reason);
+  }
 
   /// Why the App ended the Engine; null when it didn't.
   String? _endReason;

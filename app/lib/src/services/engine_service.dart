@@ -134,6 +134,8 @@ class EngineService {
       connection.ended.then((_) {
         if (_connection != connection) return; // [stop] ended it.
         _connection = null;
+        _stopping.add(connection);
+        unawaited(connection.done.then((_) => _stopping.remove(connection)));
         _stopped.add(
           connection.done.then(
             (_) => connection.startFailure(
@@ -298,10 +300,17 @@ class EngineService {
     }
   }
 
-  /// Stops the Engine.
+  /// Engines that stopped on their own and whose process may still be
+  /// exiting: [stop] kills them too, so that none outlives the App.
+  final _stopping = <EngineConnection>{};
+
+  /// Stops the Engine, and kills any stopped Engine still exiting.
   Future<void> stop() async {
     final connection = _connection;
     _connection = null;
+    for (final stopping in _stopping.toList()) {
+      unawaited(stopping.close());
+    }
     await connection?.close();
   }
 
