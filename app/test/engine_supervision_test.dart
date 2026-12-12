@@ -158,6 +158,24 @@ void main() {
     expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
   });
 
+  testWidgets('sends nothing to an Engine that has exited, even while its '
+      'stdout stays open', (tester) async {
+    await pumpEnglishApp(tester);
+    await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+    final exited = engines.current..exitLeavingPipesOpen();
+    await tester.pump();
+
+    await tester.tap(upscaleButton());
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(seconds: 7));
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(exited.jobRuns, isEmpty);
+    expect(find.text(engineStopped), findsOneWidget);
+    expect(engines.started, hasLength(2));
+  });
+
   group('the Engine stops between Jobs', () {
     testWidgets('restarts it, and the next Job runs on it', (tester) async {
       await pumpEnglishApp(tester);

@@ -251,7 +251,9 @@ class FakeEngine implements EngineProcess {
   EngineLaunch get launch => _spawnedWith ?? fakeEngineLaunch;
 
   @override
-  StreamSink<List<int>> get stdin => _stdin.sink;
+  StreamSink<List<int>> get stdin => _stdinSink;
+
+  late final _stdinSink = _FakeStdin(_stdin.sink, () => _exit.isCompleted);
 
   @override
   Stream<List<int>> get stdout => _stdout.stream;
@@ -435,5 +437,47 @@ class FakeEngine implements EngineProcess {
     unawaited(_stdout.close());
     unawaited(_stderr.close());
     unawaited(_stdin.close());
+    unawaited(_stdinSink.close());
   }
+}
+
+/// The fake Engine's stdin. Once the process has exited, a write fails the
+/// way a broken pipe does: through [done], as a real process's stdin
+/// reports it.
+class _FakeStdin implements StreamSink<List<int>> {
+  _FakeStdin(this._sink, this._exited);
+
+  final StreamSink<List<int>> _sink;
+  final bool Function() _exited;
+  final _done = Completer<void>();
+
+  @override
+  void add(List<int> data) {
+    if (_exited()) {
+      if (!_done.isCompleted) {
+        _done.completeError(
+          const FileSystemException('The pipe is being closed'),
+        );
+      }
+      return;
+    }
+    _sink.add(data);
+  }
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      _sink.addError(error, stackTrace);
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => _sink.addStream(stream);
+
+  @override
+  Future<void> close() {
+    unawaited(_sink.close());
+    if (!_done.isCompleted) _done.complete();
+    return _done.future;
+  }
+
+  @override
+  Future<void> get done => _done.future;
 }

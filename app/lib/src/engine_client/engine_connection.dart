@@ -46,11 +46,16 @@ class EngineConnection {
       onError: (Object _) {},
       cancelOnError: false,
     );
+    // Writing to an Engine that has just died fails through stdin's `done`.
+    // The request then fails when the connection ends, so the error itself
+    // is dropped here rather than left unhandled.
+    unawaited(_process.stdin.done.then<void>((_) {}, onError: (Object _) {}));
     // A child process can hold stdout open after the Engine has exited, so
     // the exit ends the connection too, after [_exitGrace] for stdout to
     // deliver what the Engine wrote last.
     unawaited(
       _process.exitCode.then((_) {
+        _exited = true;
         if (!_closed) _exitGraceTimer = Timer(_exitGrace, _onDone);
       }),
     );
@@ -88,7 +93,11 @@ class EngineConnection {
   Future<void> get exited => _process.exitCode.then<void>((_) {});
 
   /// Whether requests can still be sent.
-  bool get isOpen => !_closed;
+  bool get isOpen => !_closed && !_exited;
+
+  /// Whether the process has exited. From then on no request is sent, while
+  /// stdout may still deliver the answers to those already sent.
+  var _exited = false;
 
   /// Completes once the Engine has stopped: it exited, its stdout broke, it
   /// broke the protocol, or [close] ended it. The process has exited by then,
@@ -107,7 +116,7 @@ class EngineConnection {
     String method, [
     Map<String, Object?> params = const {},
   ]) {
-    if (_closed) {
+    if (!isOpen) {
       return Future.error(EngineConnectionException('the Engine has stopped'));
     }
     final id = _nextId++;
