@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mintmancer/src/services/engine_service.dart';
 
 import 'support/app.dart';
 import 'support/fake_engine.dart';
@@ -303,6 +304,46 @@ void main() {
       expect(pixel(0, 0)[0], closeTo(0x80, 2));
       expect(pixel(0, 0).sublist(1), [0, 0, 0x80]);
       expect(pixel(image.width - 1, image.height - 1), [0, 0, 0xFF, 0xFF]);
+    });
+
+    testWidgets('at 100% shows the full-size output in the colors of its '
+        'color profile', (tester) async {
+      await pumpEnglishApp(tester);
+      // Pure green, in a profile in which it is pure red.
+      final output = ImageFiles.encodePng(
+        2048,
+        1536,
+        (_, _) => 0x00FF00FF,
+        iccProfile: ImageFiles.swappedRedGreenProfile(),
+      );
+      await finishJob(
+        tester,
+        path: images.png('small.png', 512, 384),
+        output: output,
+        preview: ImageFiles.encodePng(512, 384, (_, _) => red),
+      );
+
+      await tapText(tester, '1:1');
+      for (var i = 0; i < 50; i++) {
+        if (find
+            .byKey(const ValueKey('full-resolution'))
+            .evaluate()
+            .isNotEmpty) {
+          break;
+        }
+        await settleFiles(tester);
+      }
+
+      final image = tester
+          .widget<RawImage>(find.byKey(const ValueKey('full-resolution')))
+          .image!;
+      final pixels = (await tester.runAsync(
+        () => image.toByteData(format: ui.ImageByteFormat.rawStraightRgba),
+      ))!;
+      final pixel = [for (var i = 0; i < 4; i++) pixels.getUint8(i)];
+      expect(pixel[0], greaterThan(0xF0), reason: '$pixel');
+      expect(pixel[1], lessThan(0x10), reason: '$pixel');
+      expect(pixel[2], lessThan(0x10), reason: '$pixel');
     });
 
     testWidgets('a JPEG result is never shown as full resolution from its '
@@ -733,6 +774,44 @@ void main() {
       await tapText(tester, 'Cancel');
       expect(await exit, ui.AppExitResponse.cancel);
       expect(engine.killed, isFalse);
+      expect(File(outputPath()).existsSync(), isTrue);
+    });
+
+    testWidgets('asks while the reinstall screen is shown', (tester) async {
+      tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+      addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+      images = ImageFiles(tempFolder());
+      workingFolder = tempFolder();
+      // The Engine that replaces a crashed one doesn't match the App.
+      final engines = FakeEngines(
+        () => FakeEngine(
+          hello: helloResult(protocolVersion: protocolVersion + 1),
+          validateResponses: false,
+        ),
+      );
+      var started = false;
+      await pumpApp(tester, () async {
+        if (started) return engines.start();
+        started = true;
+        return engine = FakeEngine(hello: helloResult());
+      }, workingFolder: workingFolder);
+      await finishJob(tester);
+
+      engine.crash();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('MintMancer needs to be reinstalled'), findsOneWidget);
+
+      // The hidden window takes no files dropped on the reinstall screen.
+      await dropFiles(tester, [images.png('other.png', 600, 400)]);
+      expect(find.text('Discard the result?'), findsNothing);
+      expect(find.text('Replace the current image?'), findsNothing);
+
+      final exit = tester.binding.handleRequestAppExit();
+      await tester.pumpAndSettle();
+      expect(find.text('Close MintMancer?'), findsOneWidget);
+      await tapText(tester, 'Cancel');
+      expect(await exit, ui.AppExitResponse.cancel);
       expect(File(outputPath()).existsSync(), isTrue);
     });
 

@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+part 'wic_bindings.dart';
+
 /// The pixels of one rectangle of an image, as premultiplied 8-bit RGBA, row
 /// after row: the form Flutter takes raw pixels in.
 class ImageRegion {
@@ -37,6 +39,9 @@ class ImageRegion {
 /// decoding the rest of it into memory, so that a very large image can be
 /// looked at in parts. It runs on another isolate, through the Windows
 /// Imaging Component.
+///
+/// An image with an embedded color profile is converted to sRGB, as Flutter
+/// shows it, so the rectangle matches the same image drawn by Flutter.
 ///
 /// The rectangle must lie inside the image. Throws [ImageRegionException] if
 /// the image can't be read, and [UnsupportedError] off Windows.
@@ -73,117 +78,6 @@ class ImageRegionException implements Exception {
   String toString() =>
       'ImageRegionException($step: 0x${(result & 0xFFFFFFFF).toRadixString(16)})';
 }
-
-// The Windows Imaging Component, through its COM interfaces. Each call below
-// is a slot in an interface's table of functions; the numbers are from
-// wincodec.h.
-
-const _coinitMultithreaded = 0;
-const _clsctxInprocServer = 1;
-const _rpcEChangedMode = 0x80010106;
-const _genericRead = 0x80000000;
-const _wicDecodeMetadataCacheOnDemand = 0;
-
-// IUnknown
-const _release = 2;
-// IWICImagingFactory
-const _createDecoderFromFilename = 3;
-const _createFormatConverter = 10;
-// IWICBitmapDecoder
-const _getFrame = 13;
-// IWICBitmapSource
-const _copyPixels = 7;
-// IWICFormatConverter
-const _initialize = 8;
-
-typedef _CoInitializeExNative = Int32 Function(Pointer<Void>, Uint32);
-typedef _CoInitializeEx = int Function(Pointer<Void>, int);
-typedef _CoUninitializeNative = Void Function();
-typedef _CoUninitialize = void Function();
-typedef _CoCreateInstanceNative = Int32 Function(
-  Pointer<Uint8>,
-  Pointer<Void>,
-  Uint32,
-  Pointer<Uint8>,
-  Pointer<Pointer<Void>>,
-);
-typedef _CoCreateInstance = int Function(
-  Pointer<Uint8>,
-  Pointer<Void>,
-  int,
-  Pointer<Uint8>,
-  Pointer<Pointer<Void>>,
-);
-typedef _ReleaseNative = Uint32 Function(Pointer<Void>);
-typedef _Release = int Function(Pointer<Void>);
-typedef _CreateDecoderFromFilenameNative = Int32 Function(
-  Pointer<Void>,
-  Pointer<Utf16>,
-  Pointer<Uint8>,
-  Uint32,
-  Int32,
-  Pointer<Pointer<Void>>,
-);
-typedef _CreateDecoderFromFilename = int Function(
-  Pointer<Void>,
-  Pointer<Utf16>,
-  Pointer<Uint8>,
-  int,
-  int,
-  Pointer<Pointer<Void>>,
-);
-typedef _CreateFormatConverterNative = Int32 Function(
-  Pointer<Void>,
-  Pointer<Pointer<Void>>,
-);
-typedef _CreateFormatConverter = int Function(
-  Pointer<Void>,
-  Pointer<Pointer<Void>>,
-);
-typedef _GetFrameNative = Int32 Function(
-  Pointer<Void>,
-  Uint32,
-  Pointer<Pointer<Void>>,
-);
-typedef _GetFrame = int Function(Pointer<Void>, int, Pointer<Pointer<Void>>);
-typedef _InitializeNative = Int32 Function(
-  Pointer<Void>,
-  Pointer<Void>,
-  Pointer<Uint8>,
-  Int32,
-  Pointer<Void>,
-  Double,
-  Int32,
-);
-typedef _Initialize = int Function(
-  Pointer<Void>,
-  Pointer<Void>,
-  Pointer<Uint8>,
-  int,
-  Pointer<Void>,
-  double,
-  int,
-);
-typedef _CopyPixelsNative = Int32 Function(
-  Pointer<Void>,
-  Pointer<Int32>,
-  Uint32,
-  Uint32,
-  Pointer<Uint8>,
-);
-typedef _CopyPixels = int Function(
-  Pointer<Void>,
-  Pointer<Int32>,
-  int,
-  int,
-  Pointer<Uint8>,
-);
-
-/// Function [slot] of the COM object [object]'s table.
-Pointer<NativeFunction<T>> _method<T extends Function>(
-  Pointer<Void> object,
-  int slot,
-) => object.cast<Pointer<Pointer<Void>>>().value[slot].cast();
 
 TransferableTypedData _readWithWic(
   String path,
@@ -257,6 +151,71 @@ TransferableTypedData _readWithWic(
           _getFrame,
         ).asFunction<_GetFrame>()(decoder, 0, out),
       );
+      Pointer<Void> make(int slot, String step) => created(
+        step,
+        (out) => _method<_CreateFormatConverterNative>(
+          factory,
+          slot,
+        ).asFunction<_CreateFormatConverter>()(factory, out),
+      );
+
+      /// [frame] converted from its embedded color profile to sRGB, or
+      /// [frame] itself when it has no profile, or WIC can't convert it: as
+      /// Flutter treats it.
+      Pointer<Void> inSrgb() {
+        final count = arena<Uint32>();
+        final getColorContexts = _method<_GetColorContextsNative>(
+          frame,
+          _getColorContexts,
+        ).asFunction<_GetColorContexts>();
+        if (getColorContexts(frame, 0, nullptr, count) < 0 ||
+            count.value == 0) {
+          return frame;
+        }
+        final contexts = arena<Pointer<Void>>(count.value);
+        for (var i = 0; i < count.value; i++) {
+          contexts[i] = make(_createColorContext, 'CreateColorContext');
+        }
+        if (getColorContexts(frame, count.value, contexts, count) < 0) {
+          return frame;
+        }
+        // Flutter reads only embedded ICC profiles, not EXIF's color space.
+        final type = arena<Int32>();
+        final getType = _method<_GetTypeNative>(
+          contexts[0],
+          _getType,
+        ).asFunction<_GetType>();
+        if (getType(contexts[0], type) < 0 ||
+            type.value != _wicColorContextProfile) {
+          return frame;
+        }
+        final srgb = make(_createColorContext, 'CreateColorContext');
+        check(
+          'InitializeFromExifColorSpace',
+          _method<_InitializeFromExifColorSpaceNative>(
+            srgb,
+            _initializeFromExifColorSpace,
+          ).asFunction<_InitializeFromExifColorSpace>()(srgb, _exifSrgb),
+        );
+        final transform = make(
+          _createColorTransformer,
+          'CreateColorTransformer',
+        );
+        final initialized =
+            _method<_InitializeTransformNative>(
+              transform,
+              _initialize,
+            ).asFunction<_InitializeTransform>()(
+              transform,
+              frame,
+              contexts[0],
+              srgb,
+              _guid(arena, _guidWicPixelFormat32bppBgra),
+            );
+        return initialized < 0 ? frame : transform;
+      }
+
+      final source = inSrgb();
       final converter = created(
         'CreateFormatConverter',
         (out) => _method<_CreateFormatConverterNative>(
@@ -271,7 +230,7 @@ TransferableTypedData _readWithWic(
           _initialize,
         ).asFunction<_Initialize>()(
           converter,
-          frame,
+          source,
           _guid(arena, _guidWicPixelFormat32bppPrgba),
           0, // WICBitmapDitherTypeNone
           nullptr,
@@ -307,42 +266,4 @@ TransferableTypedData _readWithWic(
     }
     if (ownsCom) coUninitialize();
   }
-}
-
-/// `CLSID_WICImagingFactory`.
-const _clsidWicImagingFactory = (
-  0xcacaf262,
-  0x9370,
-  0x4615,
-  [0xa1, 0x3b, 0x9f, 0x55, 0x39, 0xda, 0x4c, 0x0a],
-);
-
-/// `IID_IWICImagingFactory`.
-const _iidWicImagingFactory = (
-  0xec5ec8a9,
-  0xc395,
-  0x4314,
-  [0x9c, 0x77, 0x54, 0xd7, 0xa9, 0x35, 0xff, 0x70],
-);
-
-/// `GUID_WICPixelFormat32bppPRGBA`: premultiplied 8-bit RGBA.
-const _guidWicPixelFormat32bppPrgba = (
-  0x3cc4a650,
-  0xa527,
-  0x4d37,
-  [0xa9, 0x16, 0x31, 0x42, 0xc7, 0xeb, 0xed, 0xba],
-);
-
-/// [guid] laid out as a Windows `GUID`, in memory from [arena].
-Pointer<Uint8> _guid(Arena arena, (int, int, int, List<int>) guid) {
-  final (data1, data2, data3, data4) = guid;
-  final bytes = arena<Uint8>(16);
-  ByteData.sublistView(bytes.asTypedList(16))
-    ..setUint32(0, data1, Endian.little)
-    ..setUint16(4, data2, Endian.little)
-    ..setUint16(6, data3, Endian.little);
-  for (var i = 0; i < 8; i++) {
-    bytes[8 + i] = data4[i];
-  }
-  return bytes;
 }
