@@ -128,6 +128,7 @@ void main() {
     for (final MapEntry(key: what, value: localAppData) in {
       'missing': <String, String>{},
       'empty': {'LOCALAPPDATA': ''},
+      'relative': {'LOCALAPPDATA': 'MintMancer'},
     }.entries) {
       testWidgets("the temporary folder's MintMancer\\logs when "
           '%LOCALAPPDATA% is $what, as the Engine writes it', (tester) async {

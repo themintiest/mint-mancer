@@ -190,6 +190,9 @@ void main() {
         'folder as the working directory', (tester) async {
       final notThere = '${tempFolder().path}\\not-there';
       final bin = tempFolder();
+      // Windows adds `.exe` to a name without an extension, so a file named
+      // just `python`, such as a shell script, is never the one it starts.
+      File('${bin.path}\\python').writeAsStringSync('');
       File('${bin.path}\\python.exe').writeAsStringSync('');
 
       final engine = await startApp(

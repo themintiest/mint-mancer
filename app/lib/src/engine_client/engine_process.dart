@@ -261,18 +261,17 @@ EngineStarter engineProcessStarter({
 
 /// [python] as an absolute path, so that the Engine can start in its folder.
 /// A name without a folder, such as `python`, is looked up in the folders of
-/// `PATH` in [variables], with `.exe` added when it has no extension; when
-/// it isn't found there it is kept as it is, and starting it fails.
+/// `PATH` in [variables], with `.exe` added when it has no extension, as
+/// Windows does; when it isn't found there it is kept as it is, and starting
+/// it fails.
 String _absolutePython(String python, Map<String, String> variables) {
   if (python.contains(RegExp(r'[\\/:]'))) return File(python).absolute.path;
-  final names = [python, if (!python.contains('.')) '$python.exe'];
+  final name = python.contains('.') ? python : '$python.exe';
   final path = variables['PATH'] ?? variables['Path'] ?? '';
   for (final folder in path.split(';')) {
     if (folder.isEmpty) continue;
-    for (final name in names) {
-      final candidate = File('$folder${Platform.pathSeparator}$name');
-      if (candidate.existsSync()) return candidate.absolute.path;
-    }
+    final candidate = File('$folder${Platform.pathSeparator}$name');
+    if (candidate.existsSync()) return candidate.absolute.path;
   }
   return python;
 }

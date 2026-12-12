@@ -17,7 +17,7 @@ flutter test
 
 The App starts the Engine as `python -I -m mintmancer_engine --packages-dir <packages folder>`, followed by one `--import-path <folder>` for each import-path folder of the Runtime packages it chose, in the folder that holds that Python. In a debug build the Python is the one named by `MINTMANCER_ENGINE_PYTHON` and the packages folder the one named by `MINTMANCER_PACKAGES_DIR`, each when it is set. Otherwise the App uses `engine/python/python.exe` next to its executable and `%LOCALAPPDATA%\MintMancer\packages\`. A release build always uses those two and ignores both variables.
 
-The default packages folder has no fallback: when `%LOCALAPPDATA%` is missing, empty or not an absolute path, the App doesn't start the Engine, and the start error names `LOCALAPPDATA`. The App's other folders (the settings file, the working folder and the Engine's log that diagnostics read) fall back to `MintMancer` in the temporary folder when `%LOCALAPPDATA%` is missing or empty, as the Engine's log does.
+The default packages folder has no fallback: when `%LOCALAPPDATA%` is missing, empty or not an absolute path, the App doesn't start the Engine, and the start error names `LOCALAPPDATA`. The App's other folders (the settings file, the working folder and the Engine's log that diagnostics read) fall back to `MintMancer` in the temporary folder when `%LOCALAPPDATA%` is missing, empty or not an absolute path, as the Engine's log does.
 
 `-I` keeps the working directory, the user's own site-packages and every inherited `PYTHON*` variable away from the Engine, and the App sets no `PYTHONPATH`; all other inherited variables still reach it. The dev venv's Python still finds `mintmancer_engine` under `-I` through the venv's own `.pth` files.
 
