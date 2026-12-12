@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app.dart';
@@ -173,6 +174,31 @@ void main() {
     await tester.tap(upscaleButton());
     await tester.pumpAndSettle();
     expect(engine.jobRuns, hasLength(1));
+  });
+
+  testWidgets('Enter starts upscaling while the cancel toast shows, after a '
+      'stuck cancel restarted the Engine', (tester) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    images = ImageFiles(tempFolder());
+    final engines = FakeEngines(
+      () => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+    );
+    await pumpApp(tester, engines.start);
+    await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+    await tester.tap(upscaleButton());
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Cancel'));
+    await tester.pump(const Duration(milliseconds: 5100));
+    await tester.pumpAndSettle();
+    expect(engines.started, hasLength(2));
+    expect(find.text('Upscaling cancelled.'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(engines.current.jobRuns, hasLength(1));
   });
 
   for (final (name, size) in [
