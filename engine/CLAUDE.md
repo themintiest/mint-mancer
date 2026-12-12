@@ -35,9 +35,9 @@ The core Engine runs with no Runtime and no Model installed. It finds Models in 
 
    ```sh
    uv run python scripts/build_dev_model_package.py
+   ```
 
    The Engine lists Packages sorted by id, and the App runs every Job with the first usable Model, so with both installed the App uses Real-ESRGAN. To try SPAN in the App, point `MINTMANCER_PACKAGES_DIR` at a folder that holds a copy of `span-nomos8k-otf-medium` alone. Give a new development Model package an id that sorts after `realesrgan-x4plus`, so it doesn't replace Real-ESRGAN in the App unnoticed.
-   ```
 
    The script is a developer tool outside the Engine package and is never imported by it. Its network use has a narrow `ruff` exemption in `pyproject.toml`; the Engine's network ban is unchanged.
 
