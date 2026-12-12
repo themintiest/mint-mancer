@@ -28,8 +28,14 @@ class FullResolutionCubit extends Cubit<ImageRegion?> {
   ({int left, int top, int width, int height})? _wanted;
   ({int left, int top, int width, int height})? _reading;
 
-  /// Whether the output can't be read in parts, so the Preview copy stays.
-  var _failed = false;
+  /// Failed reads so far. A read can fail for a moment, while another
+  /// program (a virus scanner, say) holds the output, so the next view tries
+  /// again; after [_mostFailures] the output is taken as one that can't be
+  /// read in parts, and the Preview copy stays.
+  var _failures = 0;
+  static const _mostFailures = 3;
+
+  bool get _failed => _failures >= _mostFailures;
 
   /// Shows the rectangle of the output that is in view, in its pixels. Reads
   /// it unless the part already shown, or being read, holds it. The latest
@@ -80,9 +86,10 @@ class FullResolutionCubit extends Cubit<ImageRegion?> {
         );
         if (!isClosed) emit(region);
       } on Object {
-        // No codec for the format, or the file went away: the Preview copy
-        // stays on screen.
-        _failed = true;
+        // Held by another program, no codec for the format, or the file went
+        // away: the Preview copy stays on screen until a later view reads it.
+        _failures++;
+        break;
       }
     }
     _reading = null;

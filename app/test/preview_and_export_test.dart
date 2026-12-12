@@ -346,6 +346,46 @@ void main() {
       expect(pixel[2], lessThan(0x10), reason: '$pixel');
     });
 
+    testWidgets('reads the full-size output again after a read fails', (
+      tester,
+    ) async {
+      await pumpEnglishApp(tester);
+      await finishJob(
+        tester,
+        path: images.png('small.png', 512, 384),
+        output: ImageFiles.encodePng(2048, 1536, (_, _) => blue),
+        preview: ImageFiles.encodePng(512, 384, (_, _) => red),
+      );
+      Future<bool> fullResolutionShown() async {
+        for (var i = 0; i < 50; i++) {
+          if (find
+              .byKey(const ValueKey('full-resolution'))
+              .evaluate()
+              .isNotEmpty) {
+            return true;
+          }
+          await settleFiles(tester);
+        }
+        return false;
+      }
+
+      // Held for a moment by another program, as a virus scanner may do
+      // with a file just written.
+      final held = File(outputPath()).openSync(mode: FileMode.append)
+        ..lockSync();
+      await tapText(tester, '1:1');
+      expect(await fullResolutionShown(), isFalse);
+
+      held
+        ..unlockSync()
+        ..closeSync();
+      final preview = tester.getRect(find.byKey(const ValueKey('preview')));
+      await tester.dragFrom(preview.center, const Offset(-40, 0));
+      await tester.pumpAndSettle();
+
+      expect(await fullResolutionShown(), isTrue);
+    });
+
     testWidgets('a JPEG result is never shown as full resolution from its '
         'lossless Preview copy', (tester) async {
       await pumpEnglishApp(tester);

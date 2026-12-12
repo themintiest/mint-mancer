@@ -257,7 +257,10 @@ class ResultPreviewState extends State<ResultPreview> {
       region.height,
       ui.PixelFormat.rgba8888,
       (image) {
-        if (!mounted) {
+        // Decodes can finish out of order: only the part the cubit holds now
+        // is shown, or a late, older part would hide the newer one, which
+        // the cubit takes as on screen and doesn't read again.
+        if (!mounted || !identical(region, _fullResolution?.state)) {
           image.dispose();
           return;
         }
