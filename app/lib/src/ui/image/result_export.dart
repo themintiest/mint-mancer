@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/image/upscale_cubit.dart';
@@ -22,21 +23,28 @@ Future<bool> exportResult(BuildContext context) async {
   final extension = state.resultExtension;
   if (name == null || extension == null) return false;
   final l10n = AppLocalizations.of(context);
-  final location = await getSaveLocation(
-    initialDirectory: state.exportFolder,
-    suggestedName: name,
-    acceptedTypeGroups: [
-      XTypeGroup(
-        label: switch (extension.toLowerCase()) {
-          'png' => l10n.imageFormatPng,
-          'jpg' || 'jpeg' => l10n.imageFormatJpeg,
-          'webp' => l10n.imageFormatWebp,
-          _ => extension.toUpperCase(),
-        },
-        extensions: [extension],
-      ),
-    ],
-  );
+  final FileSaveLocation? location;
+  try {
+    location = await getSaveLocation(
+      initialDirectory: state.exportFolder,
+      suggestedName: name,
+      acceptedTypeGroups: [
+        XTypeGroup(
+          label: switch (extension.toLowerCase()) {
+            'png' => l10n.imageFormatPng,
+            'jpg' || 'jpeg' => l10n.imageFormatJpeg,
+            'webp' => l10n.imageFormatWebp,
+            _ => extension.toUpperCase(),
+          },
+          extensions: [extension],
+        ),
+      ],
+    );
+  } on PlatformException {
+    // The Save dialog couldn't open.
+    if (context.mounted) showToast(context, l10n.exportFailed);
+    return false;
+  }
   if (location == null || !context.mounted) return false;
   final planned = upscale.exportTarget(location.path);
   if (planned == null) return false;

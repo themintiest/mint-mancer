@@ -242,7 +242,11 @@ class UpscaleState {
     final path = image?.path;
     if (path == null) return null;
     final end = path.lastIndexOf(RegExp(r'[\\/]'));
-    return end < 0 ? null : path.substring(0, end);
+    if (end < 0) return null;
+    final folder = path.substring(0, end);
+    // The root of a drive keeps its separator: `D:` alone is the current
+    // folder on drive D.
+    return folder.endsWith(':') ? path.substring(0, end + 1) : folder;
   }
 
   /// The file name Export suggests for the result:

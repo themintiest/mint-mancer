@@ -649,6 +649,38 @@ void main() {
       expect(find.byKey(const ValueKey('preview')), findsOneWidget);
     });
 
+    testWidgets('says so when the Save dialog fails, and still takes new '
+        'images', (tester) async {
+      await pumpEnglishApp(tester);
+      await finishJob(tester);
+      const channel = MethodChannel('plugins.flutter.io/file_selector');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => throw PlatformException(code: 'dialog-failed'),
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final failed = find.text(
+        'MintMancer couldn’t Export to that location. Choose another '
+        'folder and try again.',
+      );
+
+      await dropFiles(tester, [images.png('next.png', 600, 400)]);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(AlertDialog),
+          matching: find.text('Export…'),
+        ),
+      );
+      await settleFiles(tester);
+      expect(failed, findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await waitOutToast(tester);
+      await dropFiles(tester, [images.png('next.png', 600, 400)]);
+      expect(find.text('Discard the result?'), findsOneWidget);
+    });
+
     testWidgets('says so when the copy fails', (tester) async {
       await pumpEnglishApp(tester);
       final destination = [

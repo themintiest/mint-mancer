@@ -110,19 +110,27 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
       case ImageOffer.needsReplaceConfirmation:
         final path = arrival.paths.single;
         _confirming = true;
-        final replace = await showAppDialog<bool>(
-          context: context,
-          builder: (context) => _ReplaceDialog(
-            newName: fileNameOf(path),
-            oldName: fileNameOf(upscale.state.image!.path),
-          ),
-        );
-        _confirming = false;
+        final bool? replace;
+        try {
+          replace = await showAppDialog<bool>(
+            context: context,
+            builder: (context) => _ReplaceDialog(
+              newName: fileNameOf(path),
+              oldName: fileNameOf(upscale.state.image!.path),
+            ),
+          );
+        } finally {
+          _confirming = false;
+        }
         if (replace ?? false) upscale.replace(path);
       case ImageOffer.needsDiscardConfirmation:
         _confirming = true;
-        final discard = await confirmDiscard(context);
-        _confirming = false;
+        final bool discard;
+        try {
+          discard = await confirmDiscard(context);
+        } finally {
+          _confirming = false;
+        }
         if (discard) upscale.replace(arrival.paths.single);
     }
   }

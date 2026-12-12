@@ -67,15 +67,20 @@ class JobQueueCubit extends Cubit<JobQueueState> {
 
   /// Copies the output of the finished Job [id] to [destination].
   ///
-  /// Throws [FileSystemException] if it can't.
+  /// Throws [FileSystemException] if it can't, or if [id] isn't a Job that
+  /// succeeded.
   Future<void> export(String id, String destination) async {
-    if (state.job(id)?.status case JobSucceeded(:final output)) {
-      await _workingFolder.export(output, destination);
-      _update(
-        id,
-        (job) => job.withStatus(JobSucceeded(output, exportedTo: destination)),
-      );
+    final status = state.job(id)?.status;
+    if (status is! JobSucceeded) {
+      // Never report an Export that wrote nothing.
+      throw FileSystemException('No result to Export', destination);
     }
+    final output = status.output;
+    await _workingFolder.export(output, destination);
+    _update(
+      id,
+      (job) => job.withStatus(JobSucceeded(output, exportedTo: destination)),
+    );
   }
 
   /// Deletes the output of the finished Job [id] from the working folder, and
