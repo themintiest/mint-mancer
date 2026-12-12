@@ -99,7 +99,7 @@ void main() {
       expect(find.text('Upscaling…'), findsNothing);
       expect(find.text('beach.png'), findsOneWidget);
       expect(engines.started, hasLength(2));
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
       expect(upscaleEnabled(tester), isTrue);
     });
 
@@ -155,7 +155,7 @@ void main() {
     expect(find.text(engineStopped), findsOneWidget);
     expect(find.text('Upscaling…'), findsNothing);
     expect(engines.started, hasLength(2));
-    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
   });
 
   testWidgets('sends nothing to an Engine that has exited, even while its '
@@ -186,7 +186,7 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.text('Starting MintMancer…'), findsOneWidget);
+    expect(find.text('Getting ready…'), findsOneWidget);
     expect(upscaleEnabled(tester), isFalse);
 
     await tester.pump(const Duration(seconds: 7));
@@ -244,7 +244,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(engines.started, hasLength(2));
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
 
       await startJob(tester);
       expect(crashed.jobRuns, isEmpty);
@@ -342,7 +342,7 @@ void main() {
       );
 
       expect(engines.started, hasLength(2));
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
       await startJob(tester);
     });
 
@@ -359,7 +359,7 @@ void main() {
 
       expect(engines.started, hasLength(2));
       expect(engineFailed(), findsOneWidget);
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsNothing);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsNothing);
     });
   });
 
@@ -375,7 +375,7 @@ void main() {
 
       expect(broken.killed, isTrue);
       expect(engines.started, hasLength(2));
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     });
 
     testWidgets('a line that isn’t JSON during a Job: ends it, says so and '
@@ -453,7 +453,7 @@ void main() {
 
     await tester.pump(const Duration(seconds: 15));
     await tester.pumpAndSettle();
-    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
   });
 
   testWidgets('shows the Engine as starting from the moment it stops', (
@@ -477,13 +477,13 @@ void main() {
 
     expect(engines.current.killed, isTrue);
     expect(engines.current.exited, isFalse);
-    expect(find.text('Starting MintMancer…'), findsOneWidget);
-    expect(find.text('NVIDIA GeForce RTX 5070'), findsNothing);
+    expect(find.text('Getting ready…'), findsOneWidget);
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsNothing);
 
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(engines.started, hasLength(2));
-    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
   });
 
   testWidgets('gives up on a restarted Engine that stops before any Job, '
@@ -702,7 +702,7 @@ void main() {
 
       expect(engines.started, hasLength(3));
       expect(engineFailed(), findsNothing);
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     });
 
     testWidgets('gives up on a restarted Engine that exits right after its '
@@ -879,6 +879,6 @@ void main() {
         'Lib/site-packages',
       ),
     });
-    expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
   });
 }
