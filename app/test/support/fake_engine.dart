@@ -202,6 +202,9 @@ class FakeEngine implements EngineProcess {
   /// Whether the App ended the process.
   bool killed = false;
 
+  /// How many times the App asked to end the process.
+  int killCount = 0;
+
   /// Every request the App sent.
   final requests = <Map<String, Object?>>[];
 
@@ -266,6 +269,7 @@ class FakeEngine implements EngineProcess {
 
   @override
   void kill() {
+    killCount++;
     if (killed) return;
     killed = true;
     _exitAfterDelay();

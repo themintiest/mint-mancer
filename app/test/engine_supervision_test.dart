@@ -519,6 +519,35 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  testWidgets(
+    'kills a stopped Engine that outlived its kill again when the App '
+    'closes',
+    (tester) async {
+      await pumpEnglishApp(
+        tester,
+        make: () => FakeEngine(
+          hello: helloResult(),
+          exitDelay: engines.started.isEmpty
+              ? const Duration(seconds: 20)
+              : Duration.zero,
+        ),
+      );
+      final hung = engines.current..crash();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 5100));
+      await tester.pumpAndSettle();
+      expect(hung.killCount, 1);
+      expect(hung.exited, isFalse);
+      expect(engines.started, hasLength(2));
+
+      await closeApp(tester);
+
+      expect(hung.killCount, 2);
+      // Lets the fake's delayed exit run out.
+      await tester.pump(const Duration(seconds: 15));
+    },
+  );
+
   testWidgets('copies the exit code and stderr of a restarted Engine that '
       'stopped before any Job', (tester) async {
     final clipboard = mockClipboard(tester);

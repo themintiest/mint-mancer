@@ -135,7 +135,9 @@ class EngineService {
         if (_connection != connection) return; // [stop] ended it.
         _connection = null;
         _stopping.add(connection);
-        unawaited(connection.done.then((_) => _stopping.remove(connection)));
+        // Until the process has exited, however long that takes: the kill
+        // after [connection.done]'s wait may not have taken effect.
+        unawaited(connection.exited.then((_) => _stopping.remove(connection)));
         _stopped.add(
           connection.done.then(
             (_) => connection.startFailure(
