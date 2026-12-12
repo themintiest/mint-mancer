@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
+import 'package:mintmancer/src/services/app_data_folder.dart';
 
 /// The folder the Engine writes Job outputs to, until they are Exported.
 ///
@@ -14,14 +15,9 @@ class WorkingFolder {
   WorkingFolder(this.directory);
 
   /// `%LOCALAPPDATA%\MintMancer\work`.
-  static Directory defaultDirectory() {
-    final base =
-        Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
-    return Directory(
-      '$base${Platform.pathSeparator}MintMancer'
-      '${Platform.pathSeparator}work',
-    );
-  }
+  /// See [appDataFolder] for when it is elsewhere.
+  static Directory defaultDirectory() =>
+      Directory('${appDataFolder().path}${Platform.pathSeparator}work');
 
   final Directory directory;
 

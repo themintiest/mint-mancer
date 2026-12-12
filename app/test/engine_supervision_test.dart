@@ -972,19 +972,15 @@ void main() {
     expect(restarted, isNot(first));
     expect(restarted.executable, first.executable);
     expect(restarted.arguments, [
+      '-I',
       '-m',
       'mintmancer_engine',
       '--packages-dir',
       packages.path,
+      '--import-path',
+      importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
     ]);
-    expect(restarted.environment, {
-      'PYTHONPATH': importPath(
-        packages,
-        'torch-cuda',
-        '2.5.1',
-        'Lib/site-packages',
-      ),
-    });
+    expect(restarted.workingDirectory, first.workingDirectory);
     expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
   });
 }

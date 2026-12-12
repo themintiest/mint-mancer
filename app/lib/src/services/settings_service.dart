@@ -2,6 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:mintmancer/src/services/app_data_folder.dart';
+
 /// The language the user chose for the App.
 enum LanguagePreference {
   /// The Windows display language, or English when the App doesn't offer it.
@@ -115,14 +117,9 @@ class SettingsService {
   SettingsService(this.file);
 
   /// The settings file: `%LOCALAPPDATA%\MintMancer\settings.json`.
-  static File defaultFile() {
-    final base =
-        Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
-    return File(
-      '$base${Platform.pathSeparator}MintMancer'
-      '${Platform.pathSeparator}settings.json',
-    );
-  }
+  /// See [appDataFolder] for when it is elsewhere.
+  static File defaultFile() =>
+      File('${appDataFolder().path}${Platform.pathSeparator}settings.json');
 
   final File file;
   Future<void> _saving = Future.value();

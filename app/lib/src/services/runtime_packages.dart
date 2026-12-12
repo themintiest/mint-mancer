@@ -17,10 +17,9 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 /// the way is listed with why: a manifest it can't read, a runtime with both
 /// `import_paths` and `executable`, or an import path that breaks the
 /// `RelativePath` rule of `protocol/package.schema.json`. The App is stricter
-/// than the rule in two ways: an import path may not hold the
-/// [importPathSeparator] (`;` on Windows), which would split it in two, or a
-/// control character, which no folder name can hold and which, as a NUL,
-/// would cut the import path off.
+/// than the rule in one way: an import path may not hold a control
+/// character, which no folder name can hold and which, as a NUL, would cut
+/// the Engine's command line off.
 ///
 /// A missing or unreadable folder means no Runtime packages. Whether a folder
 /// leads elsewhere through a link or junction is for the Engine to check.
@@ -166,12 +165,6 @@ Future<RuntimePackage?> _read(Directory folder) async {
     if (path.contains(_controlCharacter)) {
       return skipped(
         'an import path holds a control character: ${jsonEncode(path)}',
-      );
-    }
-    if (path.contains(importPathSeparator)) {
-      return skipped(
-        "an import path holds '$importPathSeparator', which separates the "
-        'folders of the import path: ${jsonEncode(path)}',
       );
     }
   }

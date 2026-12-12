@@ -87,6 +87,64 @@ void main() {
     expect(find.text('Copy diagnostics'), findsOneWidget);
   });
 
+  group("the Engine's log is read from", () {
+    /// The diagnostics' log lines when `%LOCALAPPDATA%` in the App's
+    /// environment is [localAppData] and the temporary folder is
+    /// [temporaryFolder].
+    Future<String> copyWith(
+      WidgetTester tester, {
+      required Map<String, String> localAppData,
+      required Directory temporaryFolder,
+    }) => copyFromAbout(
+      tester,
+      logFolder: DiagnosticsService.defaultLogFolder(
+        environment: localAppData,
+        temporaryFolder: temporaryFolder,
+      ),
+    );
+
+    void writeLog(Directory base, String line) {
+      File('${base.path}\\MintMancer\\logs\\engine.log')
+        ..createSync(recursive: true)
+        ..writeAsStringSync('$line\n');
+    }
+
+    testWidgets('%LOCALAPPDATA%\\MintMancer\\logs', (tester) async {
+      final local = tempFolder();
+      final temporary = tempFolder();
+      writeLog(local, 'from LOCALAPPDATA');
+      writeLog(temporary, 'from the temporary folder');
+
+      final copied = await copyWith(
+        tester,
+        localAppData: {'LOCALAPPDATA': local.path},
+        temporaryFolder: temporary,
+      );
+
+      expect(copied, contains('from LOCALAPPDATA'));
+      expect(copied, isNot(contains('from the temporary folder')));
+    });
+
+    for (final MapEntry(key: what, value: localAppData) in {
+      'missing': <String, String>{},
+      'empty': {'LOCALAPPDATA': ''},
+    }.entries) {
+      testWidgets("the temporary folder's MintMancer\\logs when "
+          '%LOCALAPPDATA% is $what, as the Engine writes it', (tester) async {
+        final temporary = tempFolder();
+        writeLog(temporary, 'from the temporary folder');
+
+        final copied = await copyWith(
+          tester,
+          localAppData: localAppData,
+          temporaryFolder: temporary,
+        );
+
+        expect(copied, contains('from the temporary folder'));
+      });
+    }
+  });
+
   testWidgets('copies the App version, the Devices and the end of the log', (
     tester,
   ) async {

@@ -159,8 +159,8 @@ class FakeEngines {
 /// [exitDelay], as a process stuck in a driver call takes a while to.
 ///
 /// Start it with [start] in place of the App's Engine starter, or with
-/// [spawn] in place of the process start inside it, to see the [arguments]
-/// and [environment] the App starts the Engine with.
+/// [spawn] in place of the process start inside it, to see the [arguments],
+/// [environment] and [workingDirectory] the App starts the Engine with.
 ///
 /// Set [validateResponses] to false only to imitate an Engine whose messages
 /// this App's schema doesn't describe (another protocol version).
@@ -249,6 +249,10 @@ class FakeEngine implements EngineProcess {
   /// The environment variables the App set for this fake, on top of its own
   /// environment, when it started it through [spawn]; null until it has.
   Map<String, String>? get environment => _spawnedWith?.environment;
+
+  /// The folder the App started this fake in through [spawn]; null until it
+  /// has.
+  String? get workingDirectory => _spawnedWith?.workingDirectory;
 
   @override
   EngineLaunch get launch => _spawnedWith ?? fakeEngineLaunch;

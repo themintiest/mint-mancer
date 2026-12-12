@@ -7,6 +7,7 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/runtime_packages.dart';
 
 import 'support/app.dart';
+import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
 import 'support/packages.dart';
 
@@ -61,19 +62,28 @@ void main() {
         },
       );
 
-  /// The Engine's arguments when it is started with [packages].
-  List<String> argumentsWith(Directory packages) => [
+  /// The Engine's arguments when it is started with [packages] and the
+  /// import-path folders [importPaths].
+  List<String> argumentsWith(
+    Directory packages, [
+    List<String> importPaths = const [],
+  ]) => [
+    '-I',
     '-m',
     'mintmancer_engine',
     '--packages-dir',
     packages.path,
+    for (final folder in importPaths) ...['--import-path', folder],
   ];
 
-  /// The environment the App sets for the Engine when the Engine's import
-  /// path holds [folders].
-  Map<String, String> importPathOf(List<String> folders) => {
-    'PYTHONPATH': folders.join(';'),
-  };
+  /// The import-path folders the App started [engine] with, in order.
+  List<String> importPathsOf(FakeEngine engine) {
+    final arguments = engine.arguments!;
+    return [
+      for (var i = 0; i < arguments.length - 1; i++)
+        if (arguments[i] == '--import-path') arguments[i + 1],
+    ];
+  }
 
   group('the App starts the Engine with', () {
     testWidgets('the packages folder and nothing on the import path when no '
@@ -84,7 +94,7 @@ void main() {
 
       expect(engine.executable, python);
       expect(engine.arguments, argumentsWith(packages));
-      expect(engine.environment, importPathOf([]));
+      expect(engine.environment, isNot(contains('PYTHONPATH')));
       expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     });
 
@@ -96,7 +106,7 @@ void main() {
       final engine = await startWith(tester, packages);
 
       expect(engine.arguments, argumentsWith(packages));
-      expect(engine.environment, importPathOf([]));
+      expect(importPathsOf(engine), isEmpty);
       expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     });
 
@@ -115,15 +125,15 @@ void main() {
 
       final engine = await startWith(tester, packages);
 
-      expect(engine.arguments, argumentsWith(packages));
       expect(
-        engine.environment,
-        importPathOf([
+        engine.arguments,
+        argumentsWith(packages, [
           importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
           importPath(packages, 'torch-cuda', '2.5.1', 'DLLs'),
           importPath(packages, 'torch-cuda', '2.5.1', '.pth-files'),
         ]),
       );
+      expect(engine.environment, isNot(contains('PYTHONPATH')));
     });
 
     testWidgets('several Runtime packages in the order of their ids', (
@@ -136,8 +146,8 @@ void main() {
       final engine = await startWith(tester, packages);
 
       expect(
-        engine.environment,
-        importPathOf([
+        engine.arguments,
+        argumentsWith(packages, [
           importPath(
             packages,
             'onnxruntime-dml',
@@ -147,6 +157,60 @@ void main() {
           importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
         ]),
       );
+    });
+
+    testWidgets("a Runtime package whose import path holds ';', as one "
+        'folder', (tester) async {
+      final packages = tempFolder();
+      installPackage(
+        packages,
+        runtimeManifest(
+          'torch-cuda',
+          '2.6.0',
+          importPaths: ['Lib/site-packages;outside'],
+        ),
+      );
+
+      final engine = await startWith(tester, packages);
+
+      expect(
+        engine.arguments,
+        argumentsWith(packages, [
+          importPath(
+            packages,
+            'torch-cuda',
+            '2.6.0',
+            'Lib/site-packages;outside',
+          ),
+        ]),
+      );
+    });
+
+    testWidgets("the Python's own folder as its working directory", (
+      tester,
+    ) async {
+      final engine = await startWith(tester, tempFolder());
+
+      expect(
+        engine.workingDirectory,
+        r'C:\Users\Test\mintmancer\engine\.venv\Scripts',
+      );
+    });
+
+    testWidgets('the folder of the installed Python as its working directory '
+        'in the installed layout', (tester) async {
+      final local = tempFolder();
+
+      final engine = await startApp(
+        tester,
+        environment: {'LOCALAPPDATA': local.path},
+        release: true,
+      );
+
+      final installed =
+          '${File(Platform.resolvedExecutable).parent.path}\\engine\\python';
+      expect(engine.executable, '$installed\\python.exe');
+      expect(engine.workingDirectory, installed);
     });
 
     testWidgets('nothing for a Runtime package with an executable', (
@@ -164,7 +228,7 @@ void main() {
 
       final engine = await startWith(tester, packages);
 
-      expect(engine.environment, importPathOf([]));
+      expect(importPathsOf(engine), isEmpty);
     });
 
     testWidgets('only the newest version of a Runtime package, with versions '
@@ -176,12 +240,9 @@ void main() {
 
       final engine = await startWith(tester, packages);
 
-      expect(
-        engine.environment,
-        importPathOf([
-          importPath(packages, 'torch-cuda', '2.10.0', 'Lib/site-packages'),
-        ]),
-      );
+      expect(importPathsOf(engine), [
+        importPath(packages, 'torch-cuda', '2.10.0', 'Lib/site-packages'),
+      ]);
     });
 
     testWidgets('the newest version whose manifest it can read', (
@@ -194,12 +255,9 @@ void main() {
 
       final engine = await startWith(tester, packages);
 
-      expect(
-        engine.environment,
-        importPathOf([
-          importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
-        ]),
-      );
+      expect(importPathsOf(engine), [
+        importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
+      ]);
     });
 
     testWidgets('no Runtime package whose only version has a malformed '
@@ -210,12 +268,9 @@ void main() {
 
       final engine = await startWith(tester, packages);
 
-      expect(
-        engine.environment,
-        importPathOf([
-          importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
-        ]),
-      );
+      expect(importPathsOf(engine), [
+        importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
+      ]);
       expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     });
 
@@ -279,7 +334,7 @@ void main() {
 
           final engine = await startWith(tester, packages);
 
-          expect(engine.environment, importPathOf([]));
+          expect(importPathsOf(engine), isEmpty);
           expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
         });
       }
@@ -292,7 +347,7 @@ void main() {
 
         final engine = await startWith(tester, packages);
 
-        expect(engine.environment, importPathOf([]));
+        expect(importPathsOf(engine), isEmpty);
       });
     });
 
@@ -331,47 +386,16 @@ void main() {
 
           final engine = await startWith(tester, packages);
 
-          expect(
-            engine.environment,
-            importPathOf([
-              importPath(
-                packages,
-                'onnxruntime-dml',
-                '1.20.0',
-                'Lib/site-packages',
-              ),
-            ]),
-          );
-        });
-      }
-
-      testWidgets("a ';', which the rule allows but which would split the "
-          'path in two', (tester) async {
-        final packages = tempFolder();
-        installPackage(
-          packages,
-          runtimeManifest(
-            'torch-cuda',
-            '2.6.0',
-            importPaths: ['Lib/site-packages;outside'],
-          ),
-        );
-        installPackage(packages, runtimeManifest('onnxruntime-dml', '1.20.0'));
-
-        final engine = await startWith(tester, packages);
-
-        expect(
-          engine.environment,
-          importPathOf([
+          expect(importPathsOf(engine), [
             importPath(
               packages,
               'onnxruntime-dml',
               '1.20.0',
               'Lib/site-packages',
             ),
-          ]),
-        );
-      });
+          ]);
+        });
+      }
 
       const controlCharacters = {
         'a NUL': 'Lib/site-packages\u0000x',
@@ -400,12 +424,9 @@ void main() {
 
           final engine = await startWith(tester, packages);
 
-          expect(
-            engine.environment,
-            importPathOf([
-              importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
-            ]),
-          );
+          expect(importPathsOf(engine), [
+            importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
+          ]);
         });
       }
 
@@ -426,12 +447,9 @@ void main() {
 
         final engine = await startWith(tester, packages);
 
-        expect(
-          engine.environment,
-          importPathOf([
-            importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
-          ]),
-        );
+        expect(importPathsOf(engine), [
+          importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
+        ]);
       });
     });
   });
@@ -461,10 +479,9 @@ void main() {
         },
       );
 
-      expect(engine.arguments, argumentsWith(packages));
       expect(
-        engine.environment,
-        importPathOf([
+        engine.arguments,
+        argumentsWith(packages, [
           importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
         ]),
       );
@@ -486,10 +503,9 @@ void main() {
         release: true,
       );
 
-      expect(engine.arguments, argumentsWith(defaultFolder));
       expect(
-        engine.environment,
-        importPathOf([
+        engine.arguments,
+        argumentsWith(defaultFolder, [
           importPath(defaultFolder, 'torch-cuda', '2.4.0', 'Lib/site-packages'),
         ]),
       );
@@ -505,13 +521,74 @@ void main() {
         environment: {'LOCALAPPDATA': local.path},
       );
 
-      expect(engine.arguments, argumentsWith(defaultFolder));
       expect(
-        engine.environment,
-        importPathOf([
+        engine.arguments,
+        argumentsWith(defaultFolder, [
           importPath(defaultFolder, 'torch-cuda', '2.4.0', 'Lib/site-packages'),
         ]),
       );
     });
+  });
+
+  group('%LOCALAPPDATA%', () {
+    const unusable = {
+      'missing': <String, String>{},
+      'empty': {'LOCALAPPDATA': ''},
+      'relative': {'LOCALAPPDATA': 'MintMancer'},
+    };
+    const failureMessage =
+        'MintMancer could not start its processing engine. Please reinstall '
+        'MintMancer.';
+
+    for (final MapEntry(key: what, value: environment) in unusable.entries) {
+      testWidgets('$what: a release build never starts the Engine, and the '
+          'diagnostics name LOCALAPPDATA', (tester) async {
+        final clipboard = mockClipboard(tester);
+        final engine = FakeEngine(hello: helloResult());
+        await pumpApp(
+          tester,
+          engineProcessStarter(
+            environment: environment,
+            release: true,
+            readRuntimePackages: readRuntimePackages,
+            spawn: engine.spawn,
+          ),
+          settle: false,
+        );
+        for (
+          var i = 0;
+          i < 200 && find.text(failureMessage).evaluate().isEmpty;
+          i++
+        ) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 10)),
+          );
+          await tester.pump(const Duration(milliseconds: 10));
+        }
+        expect(find.text(failureMessage), findsOneWidget);
+
+        final copied = await copyDiagnostics(tester, clipboard);
+
+        expect(engine.arguments, isNull);
+        expect(copied, contains('Engine: failed to start\n'));
+        expect(copied, contains(RegExp(r'\n  Error: .*LOCALAPPDATA.*\n')));
+      });
+
+      testWidgets('$what: a debug build with MINTMANCER_PACKAGES_DIR starts '
+          'the Engine', (tester) async {
+        final packages = tempFolder();
+
+        final engine = await startApp(
+          tester,
+          environment: {
+            ...environment,
+            enginePythonVariable: python,
+            packagesFolderVariable: packages.path,
+          },
+        );
+
+        expect(engine.arguments, argumentsWith(packages));
+      });
+    }
   });
 }
