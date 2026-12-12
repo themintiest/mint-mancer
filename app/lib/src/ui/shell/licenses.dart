@@ -8,6 +8,9 @@ const _bundledNotices = <(List<String>, String)>[
   (['PyTorch'], 'assets/licenses/PyTorch.txt'),
   // The Model's weights are published with Real-ESRGAN, under its license.
   (['Real-ESRGAN', 'RealESRGAN_x4plus'], 'assets/licenses/Real-ESRGAN.txt'),
+  // Network code vendored in the Engine: RRDBNet from BasicSR, and SPAN from
+  // the SPAN authors' fork of BasicSR, whose license file is BasicSR's.
+  (['BasicSR', 'SPAN'], 'assets/licenses/BasicSR.txt'),
   (['Python'], 'assets/licenses/Python.txt'),
 ];
 
