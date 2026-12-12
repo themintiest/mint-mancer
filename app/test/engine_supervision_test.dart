@@ -121,7 +121,7 @@ void main() {
 
       engines.current.succeed();
       await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('result-image')), findsOneWidget);
+      expect(find.byKey(const ValueKey('preview')), findsOneWidget);
     });
 
     testWidgets('restarts it again after another Job stops it', (tester) async {
@@ -207,7 +207,7 @@ void main() {
     await tester.pump(const Duration(seconds: 7));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('result-image')), findsOneWidget);
+    expect(find.byKey(const ValueKey('preview')), findsOneWidget);
     expect(find.text(engineStopped), findsNothing);
     expect(engines.started, hasLength(2));
   });

@@ -115,8 +115,7 @@ class WorkingFolder {
 
   /// Deletes every file of Job [jobId] from this App's part of the folder:
   /// its output and its Preview, whole or partly written, named
-  /// `<jobId>.<…>`. Never throws: a file that can't
-  /// be deleted is left.
+  /// `<jobId>.<…>`. Never throws: a file that can't be deleted is left.
   void discard(String jobId) {
     final own = _own;
     if (own == null) return;
