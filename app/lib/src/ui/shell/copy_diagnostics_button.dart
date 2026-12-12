@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/diagnostics_cubit.dart';
+import 'package:mintmancer/src/ui/shell/toast.dart';
 
 /// **Copy diagnostics**: copies the diagnostics for a problem report to the
 /// clipboard, then says so in a toast.
@@ -25,13 +26,5 @@ Future<void> copyDiagnostics(BuildContext context) async {
   final messenger = ScaffoldMessenger.of(context);
   final copied = AppLocalizations.of(context).diagnosticsCopied;
   await context.read<DiagnosticsCubit>().copy();
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(copied),
-        behavior: SnackBarBehavior.floating,
-        duration: const Duration(seconds: 4),
-      ),
-    );
+  showToastIn(messenger, copied);
 }

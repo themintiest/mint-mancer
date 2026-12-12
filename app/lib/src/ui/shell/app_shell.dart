@@ -22,8 +22,9 @@ import 'package:mintmancer/src/ui/shell/toast.dart';
 /// about when the window closes, and can still be Exported then, its toasts
 /// shown on the reinstall screen.
 ///
-/// Readable text in the content area can be selected and copied; the rail and
-/// toasts sit outside that area, and the theme keeps buttons out of it. The
+/// Readable text in the content area can be selected and copied. The rail
+/// sits outside that area; toasts and, through the theme, buttons are kept
+/// out of it. The
 /// area sits below the window's shortcuts, which keep working while it has
 /// focus.
 class AppShell extends StatefulWidget {
@@ -88,7 +89,7 @@ class _AppShellState extends State<AppShell> {
               children: [
                 const AppNavigationRail(),
                 // Toasts appear at the bottom of the content area, beside the
-                // rail.
+                // rail, unless a Workspace keeps them to its canvas.
                 Expanded(
                   child: ScaffoldMessenger(
                     child: Scaffold(body: _CurrentPage()),
@@ -109,7 +110,9 @@ class _CurrentPage extends StatelessWidget {
     final destination = context.watch<NavigationCubit>().state;
     // The Workspace stays alive behind Settings and About, so its image and
     // settings are kept. Each page is its own selectable area: one area
-    // around the stack would also select the hidden pages' text.
+    // around the stack would also select the hidden pages' text. The Image
+    // Workspace makes its own areas, which leave out the toasts it shows over
+    // its canvas.
     return IndexedStack(
       index: switch (destination) {
         WorkspaceDestination() => 0,
@@ -117,11 +120,8 @@ class _CurrentPage extends StatelessWidget {
         AboutDestination() => 2,
       },
       children: [
-        for (final page in const [
-          ImageWorkspace(),
-          SettingsPage(),
-          AboutPage(),
-        ])
+        const ImageWorkspace(),
+        for (final page in const [SettingsPage(), AboutPage()])
           SelectionArea(child: page),
       ],
     );
