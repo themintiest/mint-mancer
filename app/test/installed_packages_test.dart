@@ -186,6 +186,25 @@ void main() {
       );
     });
 
+    testWidgets('a Python named without a folder, found on PATH, with its '
+        'folder as the working directory', (tester) async {
+      final notThere = '${tempFolder().path}\\not-there';
+      final bin = tempFolder();
+      File('${bin.path}\\python.exe').writeAsStringSync('');
+
+      final engine = await startApp(
+        tester,
+        environment: {
+          enginePythonVariable: 'python',
+          packagesFolderVariable: tempFolder().path,
+          'PATH': '$notThere;${bin.path}',
+        },
+      );
+
+      expect(engine.executable, '${bin.path}\\python.exe');
+      expect(engine.workingDirectory, bin.path);
+    });
+
     testWidgets("the Python's own folder as its working directory", (
       tester,
     ) async {
