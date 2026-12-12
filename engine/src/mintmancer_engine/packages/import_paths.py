@@ -35,16 +35,31 @@ def sound_import_paths(
 
 
 def _sound_folders(installed: Sequence[InstalledPackage]) -> set[str]:
+    """The import-path folders of the sound Runtime packages, with links followed.
+
+    Each is checked again to lead nowhere outside its Package and the packages folder: a
+    folder could have been replaced by a junction since discovery checked it."""
     folders: set[str] = set()
     for package in installed:
         manifest = package.manifest
         if package.problem is not None or manifest is None or manifest.runtime is None:
             continue
+        package_folder = _resolved(package.folder)
+        packages_dir = _resolved(package.folder.parent.parent)
+        if package_folder is None or packages_dir is None:
+            continue
+        if not _is_under(package_folder, packages_dir):
+            continue
         for path in manifest.runtime.import_paths:
             resolved = _resolved(package.folder / path)
-            if resolved is not None:
+            if resolved is not None and _is_under(resolved, package_folder):
                 folders.add(_key(resolved))
     return folders
+
+
+def _is_under(path: Path, folder: Path) -> bool:
+    """Whether `path` is `folder` or inside it, both with links already followed."""
+    return Path(_key(path)).is_relative_to(_key(folder))
 
 
 def _why_refused(folder: Path, installed: Sequence[InstalledPackage]) -> str:

@@ -290,3 +290,24 @@ def test_the_engine_writes_no_bytecode_for_what_it_imports(
         engine.stop()
 
     assert bytecode_written(cache) == bytecode_written(baseline_cache)
+
+
+def test_an_older_sound_version_isnt_used_in_place_of_a_refused_one(
+    local_app_data: Path, packages_dir: Path
+):
+    """The App picks the version; the Engine only filters. When the version the App passes
+    has a problem, its Runtime is unavailable, even with an older sound version installed."""
+    skip_if_this_python_has_torch()
+    install_runtime(packages_dir, STUB_TORCH, version="1.0.0")
+    newest = install_runtime(
+        packages_dir, STUB_TORCH, version="2.0.0", compatible_engine={"min": "999"}
+    )
+    engine = start_isolated(local_app_data, packages_dir, [newest])
+    try:
+        assert torch_of(hello(engine)) == TORCH_UNAVAILABLE
+        log = stop_and_read_log(engine)
+    finally:
+        engine.stop()
+
+    assert STUB_TORCH_VERSION not in log
+    assert "refused: its Package torch-runtime 2.0.0 is incompatible_version" in log
