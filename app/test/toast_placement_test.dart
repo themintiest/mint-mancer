@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support/app.dart';
+import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
 import 'support/image_files.dart';
 
@@ -80,6 +81,61 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(engines.current.jobRuns, hasLength(1));
+  });
+
+  testWidgets('a busy drop on Settings shows its toast on the canvas, clear '
+      'of Cancel', (tester) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    images = ImageFiles(tempFolder());
+    engine = FakeEngine(hello: helloResult());
+    await pumpApp(tester, engine.start);
+    await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+    await tester.tap(upscaleButton());
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Settings'));
+    await tester.pumpAndSettle();
+
+    await dropFiles(tester, [images.png('next.png', 600, 400)]);
+
+    expect(
+      find.text('Cancel the current upscaling before choosing a new image.'),
+      findsOneWidget,
+    );
+    expect(
+      toastRect(tester).right,
+      lessThan(tester.getRect(find.text('Cancel')).left),
+    );
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(engine.cancelledJobIds, hasLength(1));
+  });
+
+  testWidgets('Copy diagnostics pressed in the Workspace says so on Settings '
+      'when the copy ends there', (tester) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final clipboard = mockClipboard(tester);
+    engine = FakeEngine(
+      hello: helloResult(models: [], packages: []),
+    );
+    await pumpApp(tester, engine.start);
+
+    await tester.tap(find.text('Copy diagnostics'));
+    await tester.pump();
+    await tester.tap(find.text('Settings'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pump();
+    expect(find.text('Language'), findsOneWidget);
+    for (var i = 0; i < 100 && clipboard.text == null; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.pumpAndSettle();
+
+    expect(find.text('Diagnostics copied to the clipboard.'), findsOneWidget);
   });
 
   for (final (name, size) in [

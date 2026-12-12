@@ -56,7 +56,10 @@ class _AppShellState extends State<AppShell> {
             child: TickerMode(
               enabled: !incompatible,
               child: ToastRedirect(
-                messenger: incompatible ? _reinstallMessages : null,
+                target: () =>
+                    context.read<EngineCubit>().state is EngineIncompatible
+                    ? _reinstallMessages.currentState
+                    : null,
                 child: _mainWindow(context, enabled: !incompatible),
               ),
             ),
@@ -129,10 +132,6 @@ class _CurrentPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final destination = context.watch<NavigationCubit>().state;
-    // A redirect from above, for the hidden main window, comes first.
-    final redirect = context
-        .dependOnInheritedWidgetOfExactType<ToastRedirect>()
-        ?.messenger;
     // The Workspace stays alive behind Settings and About, so its image and
     // settings are kept. Each page is its own selectable area: one area
     // around the stack would also select the hidden pages' text. The Image
@@ -146,11 +145,16 @@ class _CurrentPage extends StatelessWidget {
       },
       children: [
         // While Settings or About covers the Workspace, its toasts show in
-        // the content area instead of on its hidden canvas.
+        // the content area instead of on its hidden canvas. A redirect from
+        // above, for the hidden main window, comes first.
         ToastRedirect(
-          messenger:
-              redirect ??
-              (destination is WorkspaceDestination ? null : contentMessages),
+          target: () =>
+              context
+                  .getInheritedWidgetOfExactType<ToastRedirect>()
+                  ?.target() ??
+              (context.read<NavigationCubit>().state is WorkspaceDestination
+                  ? null
+                  : contentMessages.currentState),
           child: const ImageWorkspace(),
         ),
         for (final page in const [SettingsPage(), AboutPage()])

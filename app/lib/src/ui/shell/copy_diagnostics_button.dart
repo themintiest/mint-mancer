@@ -23,8 +23,8 @@ class CopyDiagnosticsButton extends StatelessWidget {
 
 /// Copies the diagnostics to the clipboard, then says so in a toast.
 Future<void> copyDiagnostics(BuildContext context) async {
-  final messenger = ScaffoldMessenger.of(context);
+  final sendToast = toastSender(context);
   final copied = AppLocalizations.of(context).diagnosticsCopied;
   await context.read<DiagnosticsCubit>().copy();
-  showToastIn(messenger, copied);
+  sendToast(copied);
 }
