@@ -694,7 +694,14 @@ void main() {
         ),
       );
       expect(copied, contains('  Python from: MINTMANCER_ENGINE_PYTHON\n'));
-      expect(copied, contains(RegExp(r'  Error: \S.*\(OS error \d+\)\n')));
+      expect(
+        copied,
+        contains(
+          "  Error: the Engine's Python doesn't exist: "
+          r'~\mintmancer\engine\.venv\Scripts\missing-python.exe'
+          ' (OS error 2)\n',
+        ),
+      );
       expect(copied, contains('  Stderr before the handshake:\n    (none)\n'));
       expectNoHomeFolder(copied);
     });
@@ -718,8 +725,31 @@ void main() {
           'ignored in a release build)\n',
         ),
       );
-      expect(copied, contains(RegExp(r'  Error: \S')));
+      expect(
+        copied,
+        contains(
+          RegExp(
+            r"  Error: the Engine's Python doesn't exist: \S.* \(OS error 2\)\n",
+          ),
+        ),
+      );
       expectNoHomeFolder(copied);
+    });
+
+    testWidgets('names the error of a Python that exists but cannot start', (
+      tester,
+    ) async {
+      final python = File('${tempFolder().path}\\python.exe')
+        ..writeAsStringSync('not a program');
+
+      final copied = await copyAfterRealStart(
+        tester,
+        environment: {enginePythonVariable: python.path},
+        release: false,
+      );
+
+      expect(copied, contains(RegExp(r'  Error: \S.*\(OS error \d+\)\n')));
+      expect(copied, isNot(contains('(OS error 267)')));
     });
 
     testWidgets('says when the variable is not set', (tester) async {

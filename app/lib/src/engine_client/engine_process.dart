@@ -298,16 +298,30 @@ const _localAppDataVariable = 'LOCALAPPDATA';
 }
 
 /// Starts the real Engine's process. See [EngineSpawn].
-Future<EngineProcess> spawnEngineProcess(EngineLaunch launch) async =>
-    _RealEngineProcess(
-      await Process.start(
-        launch.python,
-        launch.arguments,
-        workingDirectory: launch.workingDirectory,
-        environment: launch.environment,
-      ),
-      launch,
+Future<EngineProcess> spawnEngineProcess(EngineLaunch launch) async {
+  // Checked first: Windows would otherwise fail on the working directory,
+  // the Python's folder, with an error that doesn't name the Python.
+  if (!File(launch.python).existsSync()) {
+    throw ProcessException(
+      launch.python,
+      launch.arguments,
+      "the Engine's Python doesn't exist: ${launch.python}",
+      _fileNotFound,
     );
+  }
+  return _RealEngineProcess(
+    await Process.start(
+      launch.python,
+      launch.arguments,
+      workingDirectory: launch.workingDirectory,
+      environment: launch.environment,
+    ),
+    launch,
+  );
+}
+
+/// Windows' `ERROR_FILE_NOT_FOUND`.
+const _fileNotFound = 2;
 
 class _RealEngineProcess implements EngineProcess {
   _RealEngineProcess(this._process, this.launch);
