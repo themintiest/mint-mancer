@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:math';
 
 import 'package:mintmancer/src/engine_client/engine_process.dart';
+import 'package:mintmancer/src/services/app_data_folder.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 import 'package:mintmancer/src/services/windows_path_forms.dart';
 
@@ -25,12 +26,18 @@ class DiagnosticsService {
     required this.windowsVersion,
   }) : _home = _homePattern(homeFolder, homeFolderShortForm);
 
-  /// The Engine's log folder: `%LOCALAPPDATA%\MintMancer\logs`.
-  static Directory defaultLogFolder() {
-    final base =
-        Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path;
-    final separator = Platform.pathSeparator;
-    return Directory('$base${separator}MintMancer${separator}logs');
+  /// The Engine's log folder: `%LOCALAPPDATA%\MintMancer\logs`, where the
+  /// Engine writes it. [environment] and [temporaryFolder] are as for
+  /// [appDataFolder], which says when it is elsewhere.
+  static Directory defaultLogFolder({
+    Map<String, String>? environment,
+    Directory? temporaryFolder,
+  }) {
+    final folder = appDataFolder(
+      environment: environment,
+      temporaryFolder: temporaryFolder,
+    );
+    return Directory('${folder.path}${Platform.pathSeparator}logs');
   }
 
   /// The user's home folder: `%USERPROFILE%` in [environment], the App's own

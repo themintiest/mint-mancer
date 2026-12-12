@@ -30,8 +30,9 @@ abstract interface class EngineProcess {
 typedef EngineStarter = Future<EngineProcess> Function();
 
 /// Starts the Engine's process as [launch] says: [EngineLaunch.python] with
-/// [EngineLaunch.arguments], and [EngineLaunch.environment] on top of the
-/// App's own environment. Throws [ProcessException] when it can't be started.
+/// [EngineLaunch.arguments] in [EngineLaunch.workingDirectory], and
+/// [EngineLaunch.environment] on top of the App's own environment. Throws
+/// [ProcessException] when it can't be started.
 ///
 /// Tests replace it with a fake Engine.
 typedef EngineSpawn = Future<EngineProcess> Function(EngineLaunch launch);
@@ -51,12 +52,6 @@ const enginePythonVariable = 'MINTMANCER_ENGINE_PYTHON';
 /// The environment variable that names the packages folder, for development
 /// (for example `engine/.dev-packages`). Only debug builds read it.
 const packagesFolderVariable = 'MINTMANCER_PACKAGES_DIR';
-
-/// The environment variable that holds the Engine's Python import path.
-const importPathVariable = 'PYTHONPATH';
-
-/// What separates the folders in [importPathVariable].
-final importPathSeparator = Platform.isWindows ? ';' : ':';
 
 /// Whether this is a release build. Plain Dart, so that this module needs no
 /// Flutter import.
@@ -106,7 +101,7 @@ class EngineLaunch {
     this.runtimePackages = const [],
   });
 
-  /// The path to the Python interpreter.
+  /// The absolute path to the Python interpreter.
   final String python;
   final LaunchSource pythonSource;
 
@@ -119,24 +114,30 @@ class EngineLaunch {
   /// on the import path and those skipped.
   final List<RuntimePackage> runtimePackages;
 
-  /// The command-line arguments [python] is started with.
+  /// The folder the Engine starts in: [python]'s own, so that native code
+  /// that loads a DLL by name never finds one in the folder the App happened
+  /// to be started from.
+  String get workingDirectory => File(python).parent.path;
+
+  /// The command-line arguments [python] is started with: in isolated mode
+  /// (`-I`), which keeps the working directory, the user's own
+  /// site-packages and every inherited `PYTHON*` variable off the Engine's
+  /// import path, with one `--import-path` for each folder of the Runtime
+  /// packages, in order. The Engine adds those after its own site-packages.
   List<String> get arguments => [
+    '-I',
     '-m',
     'mintmancer_engine',
     '--packages-dir',
     packagesFolder,
+    for (final package in runtimePackages)
+      for (final folder in package.importPaths) ...['--import-path', folder],
   ];
 
-  /// The environment variables set for the Engine, on top of the App's own.
-  ///
-  /// The import path holds the Runtime packages' folders and nothing else,
-  /// even when it is empty: an import path the App inherited would put other
-  /// Python code in front of the Engine.
-  Map<String, String> get environment => {
-    importPathVariable: [
-      for (final package in runtimePackages) ...package.importPaths,
-    ].join(importPathSeparator),
-  };
+  /// The environment variables set for the Engine, on top of the App's own:
+  /// none. Isolated mode ignores every `PYTHON*` variable, so the Engine's
+  /// import path comes from [arguments] alone.
+  Map<String, String> get environment => const {};
 }
 
 /// Why the Engine failed before its handshake completed, or why an Engine
@@ -174,9 +175,9 @@ class EngineStartFailure implements Exception {
 const stderrCaptureBytes = 4 * 1024;
 
 /// Returns the [EngineStarter] for the real Engine:
-/// `python -m mintmancer_engine --packages-dir <packages folder>`, with the
-/// installed Runtime packages that [readRuntimePackages] finds there on its
-/// import path.
+/// `python -I -m mintmancer_engine --packages-dir <packages folder>`, with an
+/// `--import-path` for each folder of the installed Runtime packages that
+/// [readRuntimePackages] finds there, in the folder of its Python.
 ///
 /// In a debug build the interpreter is [enginePythonVariable] and the
 /// packages folder is [packagesFolderVariable], each when it is set, read from
@@ -184,6 +185,12 @@ const stderrCaptureBytes = 4 * 1024;
 /// in a [release] build, the interpreter is the Python installed next to the
 /// App at `engine/python/python.exe`, and the packages folder is
 /// `%LOCALAPPDATA%\MintMancer\packages`. [spawn] starts the process.
+///
+/// The default packages folder has no fallback: when `%LOCALAPPDATA%` is
+/// missing, empty or not an absolute path, the start fails without reading
+/// any Packages, rather than putting Runtime code on the import path from a
+/// folder nobody installed it in, such as the temporary folder or the root
+/// of a drive.
 EngineStarter engineProcessStarter({
   required RuntimePackagesReader readRuntimePackages,
   Map<String, String>? environment,
@@ -191,7 +198,7 @@ EngineStarter engineProcessStarter({
   EngineSpawn spawn = spawnEngineProcess,
 }) => () async {
   final variables = environment ?? Platform.environment;
-  final (python, pythonSource) = _setting(
+  final (pythonSetting, pythonSource) = _setting(
     variables,
     enginePythonVariable,
     release: release,
@@ -200,16 +207,40 @@ EngineStarter engineProcessStarter({
             .resolve('engine/python/python.exe')
             .toFilePath(),
   );
+  final python = _absolutePython(pythonSetting, variables);
+  final localAppData = variables[_localAppDataVariable];
+  final localAppDataProblem = switch (localAppData) {
+    null => '$_localAppDataVariable is not set',
+    '' => '$_localAppDataVariable is empty',
+    final path when !Directory(path).isAbsolute =>
+      '$_localAppDataVariable is not an absolute path: $path',
+    _ => null,
+  };
   final (packages, packagesSource) = _setting(
     variables,
     packagesFolderVariable,
     release: release,
     fallback: () {
       final separator = Platform.pathSeparator;
-      final base = variables['LOCALAPPDATA'] ?? Directory.systemTemp.path;
+      final base = localAppDataProblem == null
+          ? localAppData!
+          : '%$_localAppDataVariable%';
       return '$base${separator}MintMancer${separator}packages';
     },
   );
+  if (packagesSource != LaunchSource.variable && localAppDataProblem != null) {
+    throw EngineStartFailure(
+      launch: EngineLaunch(
+        python: python,
+        pythonSource: pythonSource,
+        packagesFolder: packages,
+        packagesSource: packagesSource,
+      ),
+      error:
+          '$localAppDataProblem, so there is no default packages folder; '
+          'the Engine was not started',
+    );
+  }
   final packagesFolder = Directory(packages).absolute.path;
   final launch = EngineLaunch(
     python: python,
@@ -227,6 +258,35 @@ EngineStarter engineProcessStarter({
     );
   }
 };
+
+/// [python] as an absolute path, so that the Engine can start in its folder.
+/// A name without a folder, such as `python`, is looked up in the folders of
+/// `PATH` in [variables], with `.exe` added when it has no extension and
+/// quotes taken off each folder, as Windows does. When it isn't found there
+/// it is kept as it is, and Windows looks for it when the Engine starts.
+String _absolutePython(String python, Map<String, String> variables) {
+  if (python.contains(RegExp(r'[\\/:]'))) return File(python).absolute.path;
+  final name = python.contains('.') ? python : '$python.exe';
+  final path = variables['PATH'] ?? variables['Path'] ?? '';
+  for (final entry in path.split(';')) {
+    final folder = entry.replaceAll('"', '');
+    if (folder.isEmpty) continue;
+    final candidate = File('$folder${Platform.pathSeparator}$name');
+    if (_exists(candidate.path)) return candidate.absolute.path;
+  }
+  return python;
+}
+
+/// Whether there is a file at [path]. Its link isn't followed: an app
+/// execution alias, such as the Microsoft Store's `python.exe`, is a link
+/// Windows starts but can't open as a file.
+bool _exists(String path) =>
+    FileSystemEntity.typeSync(path, followLinks: false) !=
+    FileSystemEntityType.notFound;
+
+/// The environment variable that names the user's Local AppData folder, which
+/// holds the default packages folder.
+const _localAppDataVariable = 'LOCALAPPDATA';
 
 /// The value of the environment variable [name] in [variables] when it is
 /// set and this isn't a [release] build; otherwise [fallback]. With where the
@@ -246,15 +306,31 @@ EngineStarter engineProcessStarter({
 }
 
 /// Starts the real Engine's process. See [EngineSpawn].
-Future<EngineProcess> spawnEngineProcess(EngineLaunch launch) async =>
-    _RealEngineProcess(
-      await Process.start(
-        launch.python,
-        launch.arguments,
-        environment: launch.environment,
-      ),
-      launch,
+Future<EngineProcess> spawnEngineProcess(EngineLaunch launch) async {
+  // Checked first: Windows would otherwise fail on the working directory,
+  // the Python's folder, with an error that doesn't name the Python. A name
+  // without a folder, not found on PATH, is left for Windows to look for.
+  if (File(launch.python).isAbsolute && !_exists(launch.python)) {
+    throw ProcessException(
+      launch.python,
+      launch.arguments,
+      "the Engine's Python doesn't exist: ${launch.python}",
+      _fileNotFound,
     );
+  }
+  return _RealEngineProcess(
+    await Process.start(
+      launch.python,
+      launch.arguments,
+      workingDirectory: launch.workingDirectory,
+      environment: launch.environment,
+    ),
+    launch,
+  );
+}
+
+/// Windows' `ERROR_FILE_NOT_FOUND`.
+const _fileNotFound = 2;
 
 class _RealEngineProcess implements EngineProcess {
   _RealEngineProcess(this._process, this.launch);
