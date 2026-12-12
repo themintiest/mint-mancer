@@ -233,20 +233,47 @@ class ResultPreviewState extends State<ResultPreview> {
     if (over != _overSplit) setState(() => _overSplit = over);
   }
 
+  /// The rectangle of the output in view, in its pixels, with the image
+  /// drawn at [image].
+  ({int left, int top, int width, int height}) _inView(
+    Rect image,
+    double zoom,
+  ) {
+    final left = math.max(0, (-image.left / zoom).floor());
+    final top = math.max(0, (-image.top / zoom).floor());
+    final right = math.min(
+      widget.finished.outputSize.width,
+      ((_view.width - image.left) / zoom).ceil(),
+    );
+    final bottom = math.min(
+      widget.finished.outputSize.height,
+      ((_view.height - image.top) / zoom).ceil(),
+    );
+    return (left: left, top: top, width: right - left, height: bottom - top);
+  }
+
   /// Asks for the part of the full-size output in view, at 100% or closer.
   void _showFullResolution(Rect image, double zoom) {
     final cubit = _fullResolution;
     if (cubit == null || !_atFullSize(zoom)) return;
-    final left = (-image.left / zoom).floor();
-    final top = (-image.top / zoom).floor();
-    final right = ((_view.width - image.left) / zoom).ceil();
-    final bottom = ((_view.height - image.top) / zoom).ceil();
-    cubit.show(
-      math.max(0, left),
-      math.max(0, top),
-      right - math.max(0, left),
-      bottom - math.max(0, top),
-    );
+    final view = _inView(image, zoom);
+    cubit.show(view.left, view.top, view.width, view.height);
+  }
+
+  /// Whether all of the output in view is drawn at full resolution: from the
+  /// Preview copy when it shows all the output does, or else from a part of
+  /// the output read that covers the view.
+  bool _fullResolutionInView(
+    Rect image,
+    double zoom,
+    ImageRegion? region,
+    ui.Image? regionImage,
+  ) {
+    if (!_atFullSize(zoom)) return false;
+    if (!widget.finished.previewDiffers) return true;
+    if (region == null || regionImage == null) return false;
+    final view = _inView(image, zoom);
+    return region.covers(view.left, view.top, view.width, view.height);
   }
 
   void _decode(ImageRegion? region) {
@@ -289,9 +316,12 @@ class ResultPreviewState extends State<ResultPreview> {
           });
           final region = _region;
           final regionImage = _regionImage;
-          final fullResolution =
-              _atFullSize(zoom) &&
-              (!widget.finished.previewDiffers || regionImage != null);
+          final fullResolution = _fullResolutionInView(
+            image,
+            zoom,
+            region,
+            regionImage,
+          );
           return Stack(
             key: const ValueKey('preview'),
             children: [

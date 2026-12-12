@@ -405,6 +405,49 @@ void main() {
       expect(shown, isTrue);
     });
 
+    testWidgets('says Full resolution only while the full-size part covers '
+        'the view', (tester) async {
+      await pumpEnglishApp(tester);
+      await finishJob(
+        tester,
+        path: images.png('small.png', 512, 384),
+        output: ImageFiles.encodePng(2048, 1536, (_, _) => blue),
+        preview: ImageFiles.encodePng(512, 384, (_, _) => red),
+      );
+      final chip = find.text('Full resolution');
+      Future<void> waitForChip() async {
+        for (var i = 0; i < 20 && chip.evaluate().isEmpty; i++) {
+          await tester.pump(const Duration(seconds: 1));
+          await settleFiles(tester);
+        }
+      }
+
+      await tapText(tester, '1:1');
+      await waitForChip();
+      expect(chip, findsOneWidget);
+
+      // The next read fails while the file is held, so the left edge, far
+      // from the part read, shows the Preview copy.
+      final held = File(outputPath()).openSync(mode: FileMode.append)
+        ..lockSync();
+      final preview = tester.getRect(find.byKey(const ValueKey('preview')));
+      await tester.dragFrom(
+        preview.center + const Offset(150, 0),
+        const Offset(800, 0),
+      );
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 300)),
+      );
+      await tester.pump();
+      expect(chip, findsNothing);
+
+      held
+        ..unlockSync()
+        ..closeSync();
+      await waitForChip();
+      expect(chip, findsOneWidget);
+    });
+
     testWidgets('a JPEG result is never shown as full resolution from its '
         'lossless Preview copy', (tester) async {
       await pumpEnglishApp(tester);
