@@ -8,10 +8,9 @@ import logging
 import threading
 from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 from typing import BinaryIO
 
-from mintmancer_engine.jobs import JobRunner, check_availability
+from mintmancer_engine.jobs import Availability, JobRunner
 from mintmancer_engine.rpc.messages import (
     INTERNAL_ERROR,
     INVALID_PARAMS,
@@ -31,10 +30,9 @@ type Handler = Callable[[Json, int | str | None], Json | None]
 
 
 class _Server:
-    def __init__(self, stdout: BinaryIO, engine_version: str, packages_dir: Path | None) -> None:
+    def __init__(self, stdout: BinaryIO, engine_version: str, availability: Availability) -> None:
         self._stdout = stdout
         self._write_lock = threading.Lock()
-        availability = check_availability(packages_dir, engine_version)
         self._jobs = JobRunner(availability)
         self._methods: dict[str, Handler] = {
             "engine.hello": partial(hello, engine_version, availability),
@@ -110,8 +108,8 @@ class _Server:
 
 
 def serve(
-    stdin: BinaryIO, stdout: BinaryIO, engine_version: str, packages_dir: Path | None
+    stdin: BinaryIO, stdout: BinaryIO, engine_version: str, availability: Availability
 ) -> None:
-    """Check what is installed and usable under `packages_dir`, then answer requests until
-    stdin closes."""
-    _Server(stdout, engine_version, packages_dir).serve(stdin)
+    """Answer requests about what `availability` found installed and usable, until stdin
+    closes."""
+    _Server(stdout, engine_version, availability).serve(stdin)

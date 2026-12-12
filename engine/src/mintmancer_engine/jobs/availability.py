@@ -6,7 +6,7 @@ for its (Architecture, Runtime), and that Runtime is available. Reasons are prot
 """
 
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -17,7 +17,6 @@ from mintmancer_engine.packages import (
     Manifest,
     ModelEntry,
     PackageProblem,
-    discover_packages,
 )
 
 logger = logging.getLogger(__name__)
@@ -83,9 +82,8 @@ class Availability:
         )
 
 
-def check_availability(packages_dir: Path | None, engine_version: str) -> Availability:
-    """Discover the installed Packages and check what is usable."""
-    installed = discover_packages(packages_dir, engine_version)
+def check_availability(installed: Sequence[InstalledPackage]) -> Availability:
+    """Check what of the installed Packages, as discovery found them, is usable."""
     runtimes = tuple(
         RuntimeStatus(runtime_id, None if _works(runtime_id, check) else Reason("import_failed"))
         for runtime_id, check in RUNTIME_CHECKS.items()
@@ -119,7 +117,7 @@ def _works(runtime_id: str, check: RuntimeCheck) -> bool:
         return False
 
 
-def _providers(installed: list[InstalledPackage]) -> list[InstalledPackage]:
+def _providers(installed: Sequence[InstalledPackage]) -> list[InstalledPackage]:
     """The one installed version of each Package that provides its Models: the newest sound
     one, or else the newest with a readable manifest, so that its Models say why they can't
     be used, or else the newest."""

@@ -81,19 +81,28 @@ def fake_model(
 
 
 def runtime_manifest(
-    package_id: str = "fake-runtime", version: str = "1.0.0"
+    package_id: str = "fake-runtime",
+    version: str = "1.0.0",
+    *,
+    runtime_id: str = FAKE_RUNTIME,
+    files: dict[str, bytes] | None = None,
+    compatible_engine: dict[str, str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, bytes]]:
-    """A Runtime package for the fake Runtime, with one installed Python file."""
-    files = {"LICENSE.txt": LICENSE_TEXT, "site-packages/fake_runtime.py": b"VERSION = 1\n"}
+    """A Runtime package whose import path is its `site-packages` folder: by default for
+    the fake Runtime, with one installed Python file. `files` are the files of its
+    `site-packages` folder, by path inside it; the license is added to them."""
+    if files is None:
+        files = {"fake_runtime.py": b"VERSION = 1\n"}
+    files = {"LICENSE.txt": LICENSE_TEXT} | {f"site-packages/{p}": d for p, d in files.items()}
     manifest = {
         "format": 1,
         "id": package_id,
         "kind": "runtime",
         "version": version,
-        "compatible_engine": {"min": __version__},
+        "compatible_engine": compatible_engine or {"min": __version__},
         "license": {"id": "BSD-3-Clause", "files": ["LICENSE.txt"]},
         "files": [{"path": path, "sha256": sha256(data)} for path, data in files.items()],
-        "runtime": {"id": FAKE_RUNTIME, "import_paths": ["site-packages"]},
+        "runtime": {"id": runtime_id, "import_paths": ["site-packages"]},
     }
     return manifest, files
 
