@@ -85,7 +85,7 @@ void main() {
       expect(engine.executable, python);
       expect(engine.arguments, argumentsWith(packages));
       expect(engine.environment, importPathOf([]));
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     });
 
     testWidgets('a packages folder that is missing, and starts normally', (
@@ -97,7 +97,7 @@ void main() {
 
       expect(engine.arguments, argumentsWith(packages));
       expect(engine.environment, importPathOf([]));
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     });
 
     testWidgets("a Runtime package's import-path folders, in the order of its "
@@ -216,7 +216,7 @@ void main() {
           importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
         ]),
       );
-      expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+      expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
     });
 
     group('no Runtime package whose manifest is malformed:', () {
@@ -280,7 +280,7 @@ void main() {
           final engine = await startWith(tester, packages);
 
           expect(engine.environment, importPathOf([]));
-          expect(find.text('NVIDIA GeForce RTX 5070'), findsOneWidget);
+          expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
         });
       }
 

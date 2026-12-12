@@ -1,68 +1,62 @@
 {
   "@@locale": "en",
-  "engineStarting": "Starting MintMancer…",
+  "engineStarting": "Getting ready…",
   "@engineStarting": {
-    "description": "Shown while the Engine starts and runs its handshake."
+    "description": "Shown on the Device card while the Engine starts and runs its handshake."
   },
   "engineFailed": "MintMancer could not start its processing engine. Please reinstall MintMancer.",
   "@engineFailed": {
     "description": "The Engine could not be started, or stopped during the handshake."
   },
-  "devicesHeading": "Devices",
-  "@devicesHeading": {
-    "description": "Heading above the list of Devices the Engine detected."
+  "deviceCardHeading": "Processing on",
+  "@deviceCardHeading": {
+    "description": "Heading of the Device card at the top of the side panel, above the Device that Jobs run on."
   },
-  "deviceCpu": "CPU: {name}",
-  "@deviceCpu": {
-    "description": "Title of the processor (CPU) Device.",
-    "placeholders": {
-      "name": {
-        "type": "String",
-        "example": "AMD Ryzen 5 7500F 6-Core Processor"
-      }
-    }
+  "deviceCpuName": "Processor (CPU)",
+  "@deviceCpuName": {
+    "description": "Name of the processor (CPU) as a Device, on the Device card and in the Processing device dropdown."
   },
-  "deviceCpuUnnamed": "Processor",
-  "@deviceCpuUnnamed": {
-    "description": "Name of the processor (CPU) when the Engine didn't report one."
-  },
-  "deviceGpuUnnamed": "NVIDIA GPU",
+  "deviceGpuUnnamed": "NVIDIA graphics card",
   "@deviceGpuUnnamed": {
-    "description": "Title of an NVIDIA graphics card whose name the Engine didn't report."
+    "description": "Name of an NVIDIA graphics card whose name the Engine didn't report."
   },
   "deviceUnnamed": "Device",
   "@deviceUnnamed": {
-    "description": "Title of any other Device whose name the Engine didn't report."
+    "description": "Name of any other Device whose name the Engine didn't report."
   },
-  "deviceReady": "Ready",
-  "@deviceReady": {
-    "description": "Status of a Device that can be used."
-  },
-  "deviceMemory": "{gigabytes} GB",
-  "@deviceMemory": {
-    "description": "A graphics card's memory in gigabytes.",
+  "deviceNameWithMemory": "{name} · {gigabytes} GB",
+  "@deviceNameWithMemory": {
+    "description": "A graphics card's name and its memory in whole gigabytes.",
     "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "NVIDIA GeForce RTX 3060"
+      },
       "gigabytes": {
-        "type": "double",
-        "format": "decimalPatternDigits",
-        "optionalParameters": {
-          "decimalDigits": 1
-        },
-        "example": "12.0"
+        "type": "int",
+        "example": "12"
       }
     }
   },
-  "deviceSlow": "slow",
-  "@deviceSlow": {
-    "description": "Note on the processor (CPU): upscaling on it is slow."
+  "deviceChosenInSettings": "Chosen in Settings",
+  "@deviceChosenInSettings": {
+    "description": "Note on the Device card: Jobs run on the Device the user chose in Settings."
   },
-  "deviceNoNvidiaGpu": "No NVIDIA graphics card found",
-  "@deviceNoNvidiaGpu": {
-    "description": "Why the GPU can't be used: there is no NVIDIA graphics card."
+  "deviceOverrideUnavailable": "The device chosen in Settings isn’t available, so MintMancer chose automatically.",
+  "@deviceOverrideUnavailable": {
+    "description": "Note on the Device card: the Device chosen in Settings is missing or can't be used, so the App chose one itself. The saved choice is kept."
   },
-  "deviceDriverTooOld": "NVIDIA driver {found} is too old; version {required} or newer is needed",
-  "@deviceDriverTooOld": {
-    "description": "Why the GPU can't be used: the NVIDIA driver is older than the required version.",
+  "deviceNoneUsable": "No device can be used for upscaling.",
+  "@deviceNoneUsable": {
+    "description": "On the Device card when the Engine reported no usable Device at all."
+  },
+  "cpuWarningNoNvidiaGpu": "No NVIDIA graphics card was found, so MintMancer will use the processor (CPU). Upscaling will be much slower, often several minutes per image.",
+  "@cpuWarningNoNvidiaGpu": {
+    "description": "Warning on the Device card: there is no NVIDIA graphics card, so Jobs run on the slow processor (CPU). Jobs are still allowed."
+  },
+  "cpuWarningDriverTooOld": "Your NVIDIA driver (version {found}) is too old. Update it to version {required} or newer to use your graphics card. Until then, MintMancer uses the processor (CPU), which is much slower.",
+  "@cpuWarningDriverTooOld": {
+    "description": "Warning on the Device card: the NVIDIA driver is too old, so Jobs run on the slow processor (CPU) until the user updates it. Jobs are still allowed.",
     "placeholders": {
       "found": {
         "type": "String",
@@ -74,13 +68,43 @@
       }
     }
   },
-  "deviceDetectionFailed": "The NVIDIA graphics card could not be checked",
-  "@deviceDetectionFailed": {
-    "description": "Why the GPU can't be used: checking it failed."
+  "cpuWarningDetectionFailed": "MintMancer couldn’t check your NVIDIA graphics card, so it will use the processor (CPU). Upscaling will be much slower, often several minutes per image.",
+  "@cpuWarningDetectionFailed": {
+    "description": "Warning on the Device card: an NVIDIA driver is installed but checking the graphics card failed, so Jobs run on the slow processor (CPU). Jobs are still allowed."
   },
-  "deviceUnusable": "This Device can’t be used",
-  "@deviceUnusable": {
-    "description": "Why a Device can't be used, for a reason this App doesn't recognize."
+  "cpuWarningUnknown": "Your graphics card can’t be used, so MintMancer will use the processor (CPU). Upscaling will be much slower, often several minutes per image.",
+  "@cpuWarningUnknown": {
+    "description": "Warning on the Device card: no graphics card can be used, for a reason this App doesn't recognize, so Jobs run on the slow processor (CPU). Jobs are still allowed."
+  },
+  "advancedSection": "Advanced",
+  "@advancedSection": {
+    "description": "Heading of the Advanced section on the Settings page."
+  },
+  "processingDeviceLabel": "Processing device",
+  "@processingDeviceLabel": {
+    "description": "Label of the dropdown that chooses the Device Jobs run on."
+  },
+  "deviceAutomatic": "Automatic (recommended)",
+  "@deviceAutomatic": {
+    "description": "Processing device choice: MintMancer chooses the fastest usable Device."
+  },
+  "deviceCantBeUsed": "{device} (can’t be used)",
+  "@deviceCantBeUsed": {
+    "description": "Processing device choice for a detected Device that can't be used; it is listed but disabled.",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "NVIDIA GeForce RTX 3060 · 12 GB"
+      }
+    }
+  },
+  "deviceOverrideMissing": "Chosen device (not available)",
+  "@deviceOverrideMissing": {
+    "description": "Processing device choice shown when the saved Device wasn't reported by the Engine this time; disabled."
+  },
+  "processingDeviceHelp": "MintMancer picks the fastest device it can use. Change this only if you have a reason to.",
+  "@processingDeviceHelp": {
+    "description": "Help line under the Processing device dropdown."
   },
   "navImage": "Image",
   "@navImage": {

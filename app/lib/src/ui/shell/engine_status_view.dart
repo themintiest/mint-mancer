@@ -2,9 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
+import 'package:mintmancer/src/state/settings_cubit.dart';
+import 'package:mintmancer/src/theme/app_colors.dart';
 import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
+import 'package:mintmancer/src/ui/shell/device_names.dart';
 
-/// The Engine's handshake outcome and the detected Devices, at the top of a
+/// The Engine's handshake outcome and the Device card, at the top of a
 /// Workspace's side panel.
 class EngineStatusView extends StatelessWidget {
   const EngineStatusView({super.key});
@@ -12,22 +15,11 @@ class EngineStatusView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.watch<EngineCubit>().state;
+    final chosen = context.select((SettingsCubit cubit) => cubit.state.device);
     final l10n = AppLocalizations.of(context);
     return switch (state) {
-      EngineStarting() => Padding(
-        padding: const EdgeInsets.all(16),
-        child: Row(
-          spacing: 12,
-          children: [
-            const SizedBox.square(
-              dimension: 20,
-              child: CircularProgressIndicator(strokeWidth: 2.5),
-            ),
-            Expanded(child: Text(l10n.engineStarting)),
-          ],
-        ),
-      ),
-      EngineReady(:final devices) => _DeviceList(devices),
+      EngineStarting() => _DeviceCard.starting(l10n.engineStarting),
+      EngineReady() => _DeviceCard.of(l10n, state.deviceChoice(chosen)),
       // The App shows the reinstall screen instead of any Workspace.
       EngineIncompatible() => _Message(l10n.reinstallTitle),
       EngineFailed() => _Message(
@@ -55,68 +47,146 @@ class _Message extends StatelessWidget {
   );
 }
 
-class _DeviceList extends StatelessWidget {
-  const _DeviceList(this.devices);
+/// The Device card: the Device Jobs run on, and why when it isn't a GPU.
+/// Its warnings never block a Job.
+class _DeviceCard extends StatelessWidget {
+  const _DeviceCard({
+    required this.name,
+    required this.dot,
+    this.warning = false,
+    this.note,
+    this.message,
+  });
 
-  final List<Device> devices;
+  /// The card for the Device chosen in [choice].
+  factory _DeviceCard.of(AppLocalizations l10n, DeviceChoice choice) {
+    final device = choice.device;
+    if (device == null) {
+      return _DeviceCard(
+        name: l10n.deviceNoneUsable,
+        dot: _Dot.error,
+        warning: true,
+      );
+    }
+    final fallback = choice.cpuFallback;
+    return _DeviceCard(
+      name: deviceName(l10n, device),
+      dot: fallback == null ? _Dot.ready : _Dot.warning,
+      warning: fallback != null,
+      note: choice.chosenInSettings
+          ? l10n.deviceChosenInSettings
+          : choice.overrideUnavailable
+          ? l10n.deviceOverrideUnavailable
+          : null,
+      message: switch (fallback) {
+        null => null,
+        CpuFallback.noNvidiaGpu => l10n.cpuWarningNoNvidiaGpu,
+        CpuFallback.driverTooOld => l10n.cpuWarningDriverTooOld(
+          choice.driverFound!,
+          choice.driverRequired!,
+        ),
+        CpuFallback.detectionFailed => l10n.cpuWarningDetectionFailed,
+        CpuFallback.unknown => l10n.cpuWarningUnknown,
+      },
+    );
+  }
+
+  /// The card while the Engine starts.
+  const _DeviceCard.starting(this.name)
+    : dot = _Dot.spinner,
+      warning = false,
+      note = null,
+      message = null;
+
+  final String name;
+  final _Dot dot;
+  final bool warning;
+  final String? note;
+  final String? message;
 
   @override
   Widget build(BuildContext context) {
     final l10n = AppLocalizations.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final appColors = AppColors.of(context);
+    final textTheme = Theme.of(context).textTheme;
+    final foreground = warning
+        ? appColors.onWarningContainer
+        : colors.onSurface;
+    final secondary = warning
+        ? appColors.onWarningContainer
+        : colors.onSurfaceVariant;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              l10n.devicesHeading,
-              style: Theme.of(context).textTheme.titleMedium,
+      padding: const EdgeInsets.all(16),
+      child: DecoratedBox(
+        key: const ValueKey('device-card'),
+        decoration: BoxDecoration(
+          color: warning ? appColors.warningContainer : colors.surfaceContainer,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(12),
+          child: DefaultTextStyle.merge(
+            style: TextStyle(color: foreground),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 4,
+              children: [
+                Text(
+                  l10n.deviceCardHeading,
+                  style: textTheme.labelMedium?.copyWith(color: secondary),
+                ),
+                Row(
+                  spacing: 8,
+                  children: [
+                    switch (dot) {
+                      _Dot.spinner => const SizedBox.square(
+                        dimension: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      ),
+                      _ => DecoratedBox(
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: switch (dot) {
+                            _Dot.ready => appColors.success,
+                            _Dot.warning => appColors.warning,
+                            _ => colors.error,
+                          },
+                        ),
+                        child: const SizedBox.square(dimension: 8),
+                      ),
+                    },
+                    Expanded(
+                      child: Text(
+                        name,
+                        style: textTheme.bodyMedium?.copyWith(
+                          color: foreground,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                if (note case final note?)
+                  Text(
+                    note,
+                    style: textTheme.bodySmall?.copyWith(color: secondary),
+                  ),
+                if (message case final message?)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 2),
+                    child: Text(
+                      message,
+                      style: textTheme.bodySmall?.copyWith(color: foreground),
+                    ),
+                  ),
+              ],
             ),
           ),
-          const SizedBox(height: 4),
-          for (final device in devices)
-            ListTile(
-              leading: Icon(
-                device.kind == DeviceKind.cpu
-                    ? Icons.memory
-                    : Icons.developer_board,
-              ),
-              title: Text(_title(l10n, device)),
-              subtitle: Text(_subtitle(l10n, device)),
-            ),
-        ],
+        ),
       ),
     );
   }
-
-  static String _title(AppLocalizations l10n, Device device) =>
-      switch (device.kind) {
-        DeviceKind.cpu => l10n.deviceCpu(device.name ?? l10n.deviceCpuUnnamed),
-        DeviceKind.cuda => device.name ?? l10n.deviceGpuUnnamed,
-        DeviceKind.other => device.name ?? l10n.deviceUnnamed,
-      };
-
-  static String _subtitle(AppLocalizations l10n, Device device) {
-    final reason = device.reason;
-    if (reason != null) return _reasonText(l10n, reason);
-    final memory = device.memoryBytes;
-    return [
-      l10n.deviceReady,
-      if (memory != null) l10n.deviceMemory(memory / (1024 * 1024 * 1024)),
-      if (device.kind == DeviceKind.cpu) l10n.deviceSlow,
-    ].join(' · ');
-  }
-
-  static String _reasonText(AppLocalizations l10n, DeviceReason reason) =>
-      switch (reason.code) {
-        'no_nvidia_gpu' => l10n.deviceNoNvidiaGpu,
-        'driver_too_old' => l10n.deviceDriverTooOld(
-          reason.params['found'] ?? '?',
-          reason.params['required'] ?? '?',
-        ),
-        'detection_failed' => l10n.deviceDetectionFailed,
-        _ => l10n.deviceUnusable,
-      };
 }
+
+enum _Dot { spinner, ready, warning, error }

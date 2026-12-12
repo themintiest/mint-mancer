@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
+import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
+import 'package:mintmancer/src/ui/shell/device_names.dart';
 import 'package:mintmancer/src/ui/shell/page_layout.dart';
 
 /// The Settings page. Every change applies at once and is saved; there is no
@@ -63,7 +65,75 @@ class SettingsPage extends StatelessWidget {
             ),
           ],
         ),
+        SectionCard(
+          title: l10n.advancedSection,
+          children: [
+            Text(l10n.processingDeviceLabel, style: textTheme.labelLarge),
+            const _DeviceDropdown(),
+            Text(
+              l10n.processingDeviceHelp,
+              style: textTheme.bodySmall?.copyWith(
+                color: Theme.of(context).colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
       ],
+    );
+  }
+}
+
+/// The Processing device dropdown: Automatic, each detected Device (an
+/// unusable one listed but disabled), and the CPU.
+class _DeviceDropdown extends StatelessWidget {
+  const _DeviceDropdown();
+
+  /// The dropdown's value for Automatic. Device ids are never empty.
+  static const _automatic = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final settings = context.watch<SettingsCubit>();
+    final engine = context.watch<EngineCubit>().state;
+    final devices = engine is EngineReady ? engine.devices : const <Device>[];
+    final chosen = settings.state.device;
+    // A GPU entry without a name stands for the absence of one.
+    final listed = [
+      ...devices.where((d) => d.kind != DeviceKind.cpu && d.name != null),
+      ...devices.where((d) => d.kind == DeviceKind.cpu),
+    ];
+    return SelectionContainer.disabled(
+      child: DropdownButton<String>(
+        key: const ValueKey('device-override'),
+        isExpanded: true,
+        value: chosen ?? _automatic,
+        onChanged: (id) {
+          if (id != null) settings.setDevice(id == _automatic ? null : id);
+        },
+        items: [
+          DropdownMenuItem(
+            value: _automatic,
+            child: Text(l10n.deviceAutomatic),
+          ),
+          for (final device in listed)
+            DropdownMenuItem(
+              value: device.id,
+              enabled: device.usable,
+              child: Text(
+                device.usable
+                    ? deviceName(l10n, device)
+                    : l10n.deviceCantBeUsed(deviceName(l10n, device)),
+              ),
+            ),
+          if (chosen != null && !listed.any((d) => d.id == chosen))
+            DropdownMenuItem(
+              value: chosen,
+              enabled: false,
+              child: Text(l10n.deviceOverrideMissing),
+            ),
+        ],
+      ),
     );
   }
 }

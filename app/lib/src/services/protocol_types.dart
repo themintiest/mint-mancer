@@ -35,13 +35,6 @@ class Device {
   bool get usable => reason == null;
 }
 
-/// The Device a Job runs on when the user hasn't chosen one: the first usable
-/// CUDA GPU, otherwise the first usable Device (the CPU). Null when no Device
-/// is usable.
-Device? preferredDevice(List<Device> devices) =>
-    devices.where((d) => d.usable && d.kind == DeviceKind.cuda).firstOrNull ??
-    devices.where((d) => d.usable).firstOrNull;
-
 /// Why a Package, Runtime or Model can't be used: a code from the protocol
 /// schema, and its parameters. Codes this App doesn't know are kept as they
 /// are.

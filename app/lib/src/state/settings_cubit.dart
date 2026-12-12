@@ -24,6 +24,11 @@ class SettingsCubit extends Cubit<Settings> {
   Future<void> setLastWorkspace(WorkspaceId workspace) =>
       _update(state.copyWith(lastWorkspace: workspace));
 
+  /// Chooses the Device Jobs run on, by its id from the Engine; null for
+  /// Automatic.
+  Future<void> setDevice(String? device) =>
+      _update(state.copyWith(device: () => device));
+
   Future<void> _update(Settings settings) async {
     if (settings == state) return;
     emit(settings);
