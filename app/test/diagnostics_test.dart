@@ -736,6 +736,22 @@ void main() {
       expectNoHomeFolder(copied);
     });
 
+    testWidgets('leaves a Python name not found on PATH to Windows to look '
+        'for', (tester) async {
+      final copied = await copyAfterRealStart(
+        tester,
+        environment: {
+          enginePythonVariable: 'mintmancer-no-such-python',
+          'PATH': tempFolder().path,
+        },
+        release: false,
+      );
+
+      expect(copied, contains('  Python: mintmancer-no-such-python\n'));
+      expect(copied, contains(RegExp(r'  Error: \S.*\(OS error 2\)\n')));
+      expect(copied, isNot(contains("doesn't exist")));
+    });
+
     testWidgets('names the error of a Python that exists but cannot start', (
       tester,
     ) async {

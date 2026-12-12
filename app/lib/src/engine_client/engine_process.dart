@@ -261,20 +261,28 @@ EngineStarter engineProcessStarter({
 
 /// [python] as an absolute path, so that the Engine can start in its folder.
 /// A name without a folder, such as `python`, is looked up in the folders of
-/// `PATH` in [variables], with `.exe` added when it has no extension, as
-/// Windows does; when it isn't found there it is kept as it is, and starting
-/// it fails.
+/// `PATH` in [variables], with `.exe` added when it has no extension and
+/// quotes taken off each folder, as Windows does. When it isn't found there
+/// it is kept as it is, and Windows looks for it when the Engine starts.
 String _absolutePython(String python, Map<String, String> variables) {
   if (python.contains(RegExp(r'[\\/:]'))) return File(python).absolute.path;
   final name = python.contains('.') ? python : '$python.exe';
   final path = variables['PATH'] ?? variables['Path'] ?? '';
-  for (final folder in path.split(';')) {
+  for (final entry in path.split(';')) {
+    final folder = entry.replaceAll('"', '');
     if (folder.isEmpty) continue;
     final candidate = File('$folder${Platform.pathSeparator}$name');
-    if (candidate.existsSync()) return candidate.absolute.path;
+    if (_exists(candidate.path)) return candidate.absolute.path;
   }
   return python;
 }
+
+/// Whether there is a file at [path]. Its link isn't followed: an app
+/// execution alias, such as the Microsoft Store's `python.exe`, is a link
+/// Windows starts but can't open as a file.
+bool _exists(String path) =>
+    FileSystemEntity.typeSync(path, followLinks: false) !=
+    FileSystemEntityType.notFound;
 
 /// The environment variable that names the user's Local AppData folder, which
 /// holds the default packages folder.
@@ -300,8 +308,9 @@ const _localAppDataVariable = 'LOCALAPPDATA';
 /// Starts the real Engine's process. See [EngineSpawn].
 Future<EngineProcess> spawnEngineProcess(EngineLaunch launch) async {
   // Checked first: Windows would otherwise fail on the working directory,
-  // the Python's folder, with an error that doesn't name the Python.
-  if (!File(launch.python).existsSync()) {
+  // the Python's folder, with an error that doesn't name the Python. A name
+  // without a folder, not found on PATH, is left for Windows to look for.
+  if (File(launch.python).isAbsolute && !_exists(launch.python)) {
     throw ProcessException(
       launch.python,
       launch.arguments,

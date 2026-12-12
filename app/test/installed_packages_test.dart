@@ -208,6 +208,24 @@ void main() {
       expect(engine.workingDirectory, bin.path);
     });
 
+    testWidgets('a Python found in a quoted PATH folder, as Windows finds '
+        'it', (tester) async {
+      final bin = tempFolder();
+      File('${bin.path}\\python.exe').writeAsStringSync('');
+
+      final engine = await startApp(
+        tester,
+        environment: {
+          enginePythonVariable: 'python',
+          packagesFolderVariable: tempFolder().path,
+          'PATH': '"${bin.path}"',
+        },
+      );
+
+      expect(engine.executable, '${bin.path}\\python.exe');
+      expect(engine.workingDirectory, bin.path);
+    });
+
     testWidgets("the Python's own folder as its working directory", (
       tester,
     ) async {
