@@ -324,6 +324,61 @@ void main() {
       );
     });
 
+    testWidgets('still applies after the Engine restarts', (tester) async {
+      useEnglish(tester);
+      final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+      await pumpApp(tester, engines.start);
+      await openSettings(tester);
+      await chooseDevice(tester, cpuName);
+      await openImageWorkspace(tester);
+
+      final crashed = engines.current..crash();
+      await tester.pumpAndSettle();
+
+      expect(engines.started, hasLength(2));
+      expect(inCard(cpuName), findsOneWidget);
+      expect(inCard(chosenInSettings), findsOneWidget);
+      expect(await runJobDevice(tester, engines.current), 'cpu');
+      expect(crashed.jobRuns, isEmpty);
+    });
+
+    testWidgets(
+      'chooses automatically when the restarted Engine can’t use the chosen '
+      'Device, keeping the saved choice',
+      (tester) async {
+        useEnglish(tester);
+        late final FakeEngines engines;
+        engines = FakeEngines(
+          () => FakeEngine(
+            hello: helloResult(
+              devices: [
+                // The first Engine has the GPU; the restarted one doesn't.
+                if (engines.started.isEmpty)
+                  usableGpu
+                else
+                  noGpu('no_nvidia_gpu'),
+                cpu,
+              ],
+            ),
+          ),
+        );
+        final settings = await pumpApp(tester, engines.start);
+        await openSettings(tester);
+        await chooseDevice(tester, gpuName);
+        await openImageWorkspace(tester);
+        expect(inCard(gpuName), findsOneWidget);
+
+        engines.current.crash();
+        await tester.pumpAndSettle();
+
+        expect(engines.started, hasLength(2));
+        expect(inCard(cpuName), findsOneWidget);
+        expect(inCard(overrideUnavailable), findsOneWidget);
+        expect(await runJobDevice(tester, engines.current), 'cpu');
+        expect(settings.state.device, 'cuda:0');
+      },
+    );
+
     testWidgets('choosing Automatic again forgets the choice', (tester) async {
       useEnglish(tester);
       final file = tempSettingsFile();
