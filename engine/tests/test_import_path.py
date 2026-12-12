@@ -3,9 +3,11 @@
 The App starts the Engine's Python in isolated mode (`-I`), so that the working directory,
 the user's own site-packages and inherited `PYTHON*` variables stay off the import path,
 and names each Runtime package's import-path folder with `--import-path`. The Engine adds
-those folders after its own site-packages, reading their `.pth` files.
+those folders after its own site-packages, but only those that a sound Runtime package
+lists, and it reads no `.pth` file in them.
 """
 
+import _winapi
 import os
 import subprocess
 import sys
@@ -14,12 +16,18 @@ from typing import Any
 
 import pytest
 from conftest import EngineProcess, assert_valid
-from package_folders import snapshot
+from package_folders import runtime_manifest, snapshot, write_package
 
 HELLO = {"jsonrpc": "2.0", "id": "hello", "method": "engine.hello"}
 
 # A version no real PyTorch has, so the log names it only when the stub was imported.
 STUB_TORCH_VERSION = "0.0.1.stub-import-path"
+STUB_TORCH = {"torch/__init__.py": f'__version__ = "{STUB_TORCH_VERSION}"\n'.encode()}
+TORCH_UNAVAILABLE = {
+    "id": "torch",
+    "status": "unavailable",
+    "reason": {"code": "import_failed", "params": {}},
+}
 
 
 def hello(engine: EngineProcess) -> dict[str, Any]:
@@ -32,12 +40,30 @@ def torch_of(result: dict[str, Any]) -> dict[str, Any]:
     return next(runtime for runtime in result["runtimes"] if runtime["id"] == "torch")
 
 
-def write_stub_torch(folder: Path) -> Path:
-    (folder / "torch").mkdir(parents=True)
-    (folder / "torch" / "__init__.py").write_text(
-        f'__version__ = "{STUB_TORCH_VERSION}"\n', encoding="utf-8"
-    )
+def package_of(result: dict[str, Any], package_id: str) -> dict[str, Any]:
+    return next(package for package in result["packages"] if package["id"] == package_id)
+
+
+def write_files(folder: Path, files: dict[str, bytes]) -> Path:
+    for path, data in files.items():
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).write_bytes(data)
     return folder
+
+
+def install_runtime(packages_dir: Path, files: dict[str, bytes], **manifest_fields: Any) -> Path:
+    """Install a `torch` Runtime package whose `site-packages` folder holds `files`, and
+    return that folder: what the App passes as `--import-path`."""
+    manifest = runtime_manifest("torch-runtime", runtime_id="torch", files=files, **manifest_fields)
+    return write_package(packages_dir, *manifest) / "site-packages"
+
+
+def pth_import_line(ran: Path) -> dict[str, bytes]:
+    """A `.pth` file and the module its `import` line imports, which creates `ran`."""
+    return {
+        "probe.pth": b"import runtime_probe\n",
+        "runtime_probe.py": f"from pathlib import Path\nPath({str(ran)!r}).touch()\n".encode(),
+    }
 
 
 def skip_if_this_python_has_torch() -> None:
@@ -74,28 +100,11 @@ def stop_and_read_log(engine: EngineProcess) -> str:
     return engine.log()
 
 
-def test_a_runtime_in_an_import_path_folder_is_available(
-    local_app_data: Path, packages_dir: Path, tmp_path: Path
+def test_a_runtime_in_a_sound_runtime_package_is_available(
+    local_app_data: Path, packages_dir: Path
 ):
     skip_if_this_python_has_torch()
-    engine = start_isolated(local_app_data, packages_dir, [write_stub_torch(tmp_path / "rt")])
-    try:
-        assert torch_of(hello(engine)) == {"id": "torch", "status": "available"}
-        log = stop_and_read_log(engine)
-    finally:
-        engine.stop()
-
-    assert f"PyTorch {STUB_TORCH_VERSION} is available" in log
-
-
-def test_the_pth_files_of_an_import_path_folder_are_read(
-    local_app_data: Path, packages_dir: Path, tmp_path: Path
-):
-    skip_if_this_python_has_torch()
-    named = write_stub_torch(tmp_path / "named")
-    folder = tmp_path / "rt"
-    folder.mkdir()
-    (folder / "runtime.pth").write_text(f"{named}\n", encoding="utf-8")
+    folder = install_runtime(packages_dir, STUB_TORCH)
     engine = start_isolated(local_app_data, packages_dir, [folder])
     try:
         assert torch_of(hello(engine)) == {"id": "torch", "status": "available"}
@@ -104,28 +113,43 @@ def test_the_pth_files_of_an_import_path_folder_are_read(
         engine.stop()
 
     assert f"PyTorch {STUB_TORCH_VERSION} is available" in log
+
+
+def test_the_pth_files_of_an_import_path_folder_are_not_read(
+    local_app_data: Path, packages_dir: Path, tmp_path: Path
+):
+    skip_if_this_python_has_torch()
+    named = write_files(tmp_path / "named", STUB_TORCH)
+    folder = install_runtime(packages_dir, {"runtime.pth": f"{named}\n".encode()})
+    engine = start_isolated(local_app_data, packages_dir, [folder])
+    try:
+        assert torch_of(hello(engine)) == TORCH_UNAVAILABLE
+        log = stop_and_read_log(engine)
+    finally:
+        engine.stop()
+
+    assert STUB_TORCH_VERSION not in log
 
 
 def test_an_import_path_folder_comes_after_the_engines_own_dependencies(
-    local_app_data: Path, packages_dir: Path, tmp_path: Path
+    local_app_data: Path, packages_dir: Path
 ):
-    folder = tmp_path / "rt"
-    (folder / "numpy").mkdir(parents=True)
-    (folder / "numpy" / "__init__.py").write_text(
-        "raise ImportError(\"a Runtime package's numpy replaced the Engine's\")\n",
-        encoding="utf-8",
-    )
+    stub_numpy = b"raise ImportError(\"a Runtime package's numpy replaced the Engine's\")\n"
+    folder = install_runtime(packages_dir, {"numpy/__init__.py": stub_numpy})
     engine = start_isolated(local_app_data, packages_dir, [folder])
     try:
         hello(engine)
+        log = stop_and_read_log(engine)
     finally:
         engine.stop()
 
+    assert "site-packages added" in log
+
 
 def test_a_missing_import_path_folder_doesnt_stop_the_engine(
-    local_app_data: Path, packages_dir: Path, tmp_path: Path
+    local_app_data: Path, packages_dir: Path
 ):
-    engine = start_isolated(local_app_data, packages_dir, [tmp_path / "not-there"])
+    engine = start_isolated(local_app_data, packages_dir, [packages_dir / "not-there"])
     try:
         hello(engine)
     finally:
@@ -135,7 +159,7 @@ def test_a_missing_import_path_folder_doesnt_stop_the_engine(
 def test_isolated_mode_keeps_the_working_directory_and_python_variables_away(
     local_app_data: Path, packages_dir: Path, tmp_path: Path
 ):
-    working_directory = write_stub_torch(tmp_path / "cwd")
+    working_directory = write_files(tmp_path / "cwd", STUB_TORCH)
     engine = start_isolated(
         local_app_data,
         packages_dir,
@@ -158,22 +182,79 @@ def test_the_engine_writes_nothing_into_an_import_path_folder(
 ):
     """Runtime packages live in the packages folder, which the Engine only reads: importing
     a module from one must not leave a ``__pycache__`` behind, even with -I, which ignores
-    PYTHONDONTWRITEBYTECODE."""
-    folder = tmp_path / "rt"
-    folder.mkdir()
-    (folder / "runtime_probe.py").write_text("PROBE = 1\n", encoding="utf-8")
-    # The .pth file imports the module while the Engine adds the folder.
-    (folder / "probe.pth").write_text("import runtime_probe\n", encoding="utf-8")
+    PYTHONDONTWRITEBYTECODE. The module is the stub `torch`, which the Engine imports to
+    check the Runtime. The `import` line of a `.pth` file there doesn't run."""
+    skip_if_this_python_has_torch()
+    ran = tmp_path / "pth-ran"
+    folder = install_runtime(packages_dir, STUB_TORCH | pth_import_line(ran))
     before = snapshot(folder)
     engine = start_isolated(local_app_data, packages_dir, [folder])
     try:
-        hello(engine)
-        stop_and_read_log(engine)
+        assert torch_of(hello(engine)) == {"id": "torch", "status": "available"}
+        log = stop_and_read_log(engine)
     finally:
         engine.stop()
 
+    assert f"PyTorch {STUB_TORCH_VERSION} is available" in log
     assert snapshot(folder) == before
-    assert sorted(path.name for path in folder.iterdir()) == ["probe.pth", "runtime_probe.py"]
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "probe.pth",
+        "runtime_probe.py",
+        "torch",
+    ]
+    assert sorted(path.name for path in (folder / "torch").iterdir()) == ["__init__.py"]
+    assert not ran.exists()
+
+
+def test_an_import_path_that_leads_out_of_its_package_adds_nothing(
+    local_app_data: Path, packages_dir: Path, tmp_path: Path
+):
+    skip_if_this_python_has_torch()
+    ran = tmp_path / "pth-ran"
+    folder = install_runtime(packages_dir, STUB_TORCH | pth_import_line(ran))
+    outside = tmp_path / "Documents"
+    folder.rename(outside)
+    _winapi.CreateJunction(str(outside), str(folder))
+    engine = start_isolated(local_app_data, packages_dir, [folder])
+    try:
+        result = hello(engine)
+        log = stop_and_read_log(engine)
+    finally:
+        engine.stop()
+
+    assert torch_of(result) == TORCH_UNAVAILABLE
+    assert package_of(result, "torch-runtime")["reason"] == {
+        "code": "invalid_manifest",
+        "params": {},
+    }
+    assert STUB_TORCH_VERSION not in log
+    assert not ran.exists()
+    assert "refused: its Package torch-runtime 1.0.0 is invalid_manifest" in log
+
+
+@pytest.mark.parametrize("where", ["outside the packages folder", "in a broken Package"])
+def test_a_folder_of_no_sound_runtime_package_adds_nothing(
+    local_app_data: Path, packages_dir: Path, tmp_path: Path, where: str
+):
+    skip_if_this_python_has_torch()
+    ran = tmp_path / "pth-ran"
+    files = STUB_TORCH | pth_import_line(ran)
+    if where == "outside the packages folder":
+        folder = write_files(tmp_path / "site-packages", files)
+        why = "it isn't in an installed Package"
+    else:
+        folder = install_runtime(packages_dir, files, compatible_engine={"min": "999"})
+        why = "its Package torch-runtime 1.0.0 is incompatible_version"
+    engine = start_isolated(local_app_data, packages_dir, [folder])
+    try:
+        assert torch_of(hello(engine)) == TORCH_UNAVAILABLE
+        log = stop_and_read_log(engine)
+    finally:
+        engine.stop()
+
+    assert STUB_TORCH_VERSION not in log
+    assert not ran.exists()
+    assert f"refused: {why}" in log
 
 
 def test_the_engine_writes_no_bytecode_for_what_it_imports(

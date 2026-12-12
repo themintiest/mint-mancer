@@ -14,7 +14,7 @@ sys.dont_write_bytecode = True
 # After the switch above, which they would otherwise precede.
 import argparse  # noqa: E402
 import logging  # noqa: E402
-import site  # noqa: E402
+from collections.abc import Sequence  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 from mintmancer_engine import __version__  # noqa: E402
@@ -36,38 +36,46 @@ def main() -> int:
         default=[],
         metavar="FOLDER",
         help=(
-            "a folder to add to the import path after the Engine's own site-packages, "
-            "reading its .pth files; repeat it for each folder, in order. A missing or "
-            "unreadable folder adds nothing and doesn't stop the Engine"
+            "an import-path folder of an installed Runtime package, to add to the import "
+            "path after the Engine's own site-packages; repeat it for each folder, in "
+            "order. Only folders that a sound Runtime package under --packages-dir lists "
+            "are added, and no .pth file in them is read. Any other folder is logged and "
+            "left out, and doesn't stop the Engine"
         ),
     )
     args = parser.parse_args()
     packages_dir: Path | None = args.packages_dir
     import_paths: list[Path] = args.import_path
     with engine_log(__version__) as protocol_out:
-        # Once the log captures stdout and stderr, so that anything a .pth file prints goes
-        # to the log and never into the protocol. Before the Engine imports its own
-        # dependencies, so that its own site-packages comes first for every module.
-        _add_import_paths(import_paths)
         # Imported once the log is set up, so that a failure to import is logged too.
+        # Discovery imports nothing but the standard library.
+        from mintmancer_engine.packages import discover_packages, sound_import_paths
+
+        installed = discover_packages(packages_dir, __version__)
+        # Before the Engine imports its own dependencies, so that its own site-packages
+        # comes first for every module.
+        _add_import_paths(sound_import_paths(import_paths, installed))
+        from mintmancer_engine.jobs import check_availability
         from mintmancer_engine.rpc import serve
 
         serve(
             sys.stdin.buffer,
             protocol_out,
             engine_version=__version__,
-            packages_dir=packages_dir,
+            availability=check_availability(installed),
         )
     return 0
 
 
-def _add_import_paths(folders: list[Path]) -> None:
-    """Append each folder to the import path, after the Engine's own site-packages."""
+def _add_import_paths(folders: Sequence[Path]) -> None:
+    """Append each folder to the import path, after the Engine's own site-packages.
+
+    Not with `site.addsitedir`: it would read the folder's .pth files, whose lines can add
+    folders from outside the Package and run code.
+    """
     logger = logging.getLogger(__name__)
     for folder in folders:
-        # Never raises for a missing or unreadable folder: nothing is found in it, and
-        # the Runtime the folder was for is then reported unavailable.
-        site.addsitedir(str(folder))
+        sys.path.append(str(folder))
         logger.info("Import path: %s added", folder)
 
 

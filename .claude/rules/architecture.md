@@ -5,7 +5,7 @@
 - The App and the Engine talk only through JSON-RPC 2.0 over the Engine's stdin/stdout, in the shape defined by the protocol JSON Schema, `protocol/protocol.schema.json`. Both sides validate against that one schema in their tests.
 - Each message is one line of UTF-8 JSON. `x-protocol-version` in the schema is the protocol version; the App and the Engine each hold it as a constant, tested to match. Change the version only for a change that breaks the other side; new codes don't need one.
 - What crosses the boundary: the command line the App starts the Engine with, `python -I -m mintmancer_engine --packages-dir <packages folder>` followed by one `--import-path <folder>` for each import-path folder of the Runtime packages the App chose; JSON-RPC messages; the file paths that a Job names; and the paths of installed Packages' license files in `engine.hello`. Image bytes and shared source code stay on their own side.
-- The App starts the Engine's Python in isolated mode (`-I`), in that Python's own folder, and sets no `PYTHON*` variables: the Engine's import path holds its own site-packages and then the `--import-path` folders, which the Engine adds with `site.addsitedir` (reading their `.pth` files) before it imports its own dependencies.
+- The App starts the Engine's Python in isolated mode (`-I`), in that Python's own folder, and sets no `PYTHON*` variables: the Engine's import path holds its own site-packages and then the `--import-path` folders, which the Engine appends before it imports its own dependencies. It appends only the folders that a Runtime package it discovered as sound lists in its manifest, logs every other folder as refused, and reads no `.pth` file in any of them.
 - The Package manifest, `package.json`, has its own schema, `protocol/package.schema.json`. Tests validate every manifest they install against it.
 - The Engine's stdout carries JSON-RPC messages only. Logging goes to the log file and stderr. (`ruff` rule T201 bans `print`.) At startup `logs` points the process's stdout into the log and hands `rpc` a private copy of the original, so a library or native code that prints can't break the protocol.
 - All user-facing text comes from the App. The Engine sends codes and parameters, and the schema lists every code. The App maps each code to a localized message.
@@ -33,7 +33,7 @@ Imports point downward only. Each side has a static check that reads the source 
 | `architectures` (the upscaling contract, the `tiled()` adapter, the registry, every implementation, and one usability check per Runtime) | `devices` |
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
 | `devices` (Device detection) | nothing |
-| `packages` (finding installed Packages under `--packages-dir` and reading their manifests, read-only) | nothing |
+| `packages` (finding installed Packages under `--packages-dir` and reading their manifests, read-only; which `--import-path` folders belong to sound Runtime packages) | nothing |
 | `logs` (the rotating log file, stdout and stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
 
 - `torch` is imported only in `architectures` and `devices`.
