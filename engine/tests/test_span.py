@@ -25,6 +25,8 @@ type StartEngine = Callable[..., EngineProcess]
 MODEL = "4xNomos8k_span_otf_medium"
 # tiled()'s share of a GPU's free memory that its first tile may plan to use.
 GPU_MEMORY_SHARE = 0.5
+# What the Engine logs when a tile runs out of memory and it backs off.
+RAN_OUT = "Out of memory at tile size"
 
 
 @pytest.fixture
@@ -99,7 +101,6 @@ def memory_per_pixel(start: StartEngine, packages: Path, tmp_path: Path, cuda: s
             {"PYTORCH_CUDA_ALLOC_CONF": f"per_process_memory_fraction:{allowance / total}"},
         )
         largest[allowance] = largest_side_in_one_tile(engine, tmp_path, cuda)
-        assert "Out of memory at tile size" in engine.log()
     (small, small_side), (large, large_side) = sorted(largest.items())
     return (large - small) / (large_side**2 - small_side**2)
 
@@ -107,8 +108,11 @@ def memory_per_pixel(start: StartEngine, packages: Path, tmp_path: Path, cuda: s
 def largest_side_in_one_tile(engine: EngineProcess, tmp_path: Path, cuda: str) -> int:
     """The largest side, to within 2 px, of a square image that a Job upscales in one tile.
 
-    Progress is reported once per tile, so a Job that backed off reports more than once.
-    The output is kept at the input's size (Target scale 1), as it isn't looked at.
+    Progress is reported once per tile, so a Job that backed off reports more than once,
+    and the Engine logs that it ran out of memory. A Job split into tiles from the start,
+    because the GPU's free memory was too little for one, would measure the free memory
+    instead. The log is shared by every Engine of a test, so only the lines a Job added
+    count. The output is kept at the input's size (Target scale 1), as it isn't looked at.
     """
     fits, too_large = 64, 1024
     request_id = 0
@@ -116,11 +120,14 @@ def largest_side_in_one_tile(engine: EngineProcess, tmp_path: Path, cuda: str) -
         side = (fits + too_large) // 2
         write_sample(tmp_path / "input.png", side, side)
         request_id += 1
+        ran_out_before = engine.log().count(RAN_OUT)
         progress = run(engine, tmp_path, request_id, cuda, target_scale=1)
         if len(progress) == 1:
             fits = side
-        else:
+        elif engine.log().count(RAN_OUT) > ran_out_before:
             too_large = side
+        else:
+            pytest.skip(f"Too little free GPU memory for one tile of {side} px")
     # Both ends moved, so the answer lies inside the range searched.
     assert 64 < fits < 1022, fits
     return fits
