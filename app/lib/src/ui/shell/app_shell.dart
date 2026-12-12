@@ -11,27 +11,62 @@ import 'package:mintmancer/src/ui/shell/choose_image.dart';
 import 'package:mintmancer/src/ui/shell/navigation_rail.dart';
 import 'package:mintmancer/src/ui/shell/reinstall_screen.dart';
 import 'package:mintmancer/src/ui/shell/settings_page.dart';
+import 'package:mintmancer/src/ui/shell/toast.dart';
 
 /// The App's main window: the navigation rail beside the current page.
 ///
 /// Files dropped anywhere in the window, and Ctrl+O, go to the Image
 /// Workspace, which opens first. When the Engine doesn't match the App, the
-/// reinstall screen takes over the whole window.
+/// reinstall screen takes over the whole window. The main window stays
+/// alive, hidden, beneath it: a result that wasn't Exported is still asked
+/// about when the window closes, and can still be Exported then, its toasts
+/// shown on the reinstall screen.
 ///
 /// Readable text in the content area can be selected and copied; the rail and
 /// toasts sit outside that area, and the theme keeps buttons out of it. The
 /// area sits below the window's shortcuts, which keep working while it has
 /// focus.
-class AppShell extends StatelessWidget {
+class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
   @override
-  Widget build(BuildContext context) {
-    final engine = context.watch<EngineCubit>().state;
-    if (engine is EngineIncompatible) {
-      return const SelectionArea(child: ReinstallScreen());
-    }
+  State<AppShell> createState() => _AppShellState();
+}
 
+class _AppShellState extends State<AppShell> {
+  /// The reinstall screen's toasts, and the hidden main window's.
+  final _reinstallMessages = GlobalKey<ScaffoldMessengerState>();
+
+  @override
+  Widget build(BuildContext context) {
+    final incompatible =
+        context.watch<EngineCubit>().state is EngineIncompatible;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Offstage(
+          offstage: incompatible,
+          child: ExcludeFocus(
+            excluding: incompatible,
+            child: TickerMode(
+              enabled: !incompatible,
+              child: ToastRedirect(
+                messenger: incompatible ? _reinstallMessages : null,
+                child: _mainWindow(context, enabled: !incompatible),
+              ),
+            ),
+          ),
+        ),
+        if (incompatible)
+          ScaffoldMessenger(
+            key: _reinstallMessages,
+            child: const SelectionArea(child: ReinstallScreen()),
+          ),
+      ],
+    );
+  }
+
+  Widget _mainWindow(BuildContext context, {required bool enabled}) {
     final incoming = context.read<IncomingFilesCubit>();
     return CallbackShortcuts(
       bindings: {
@@ -41,6 +76,7 @@ class AppShell extends StatelessWidget {
       child: Focus(
         autofocus: true,
         child: DropTarget(
+          enable: enabled,
           onDragEntered: (_) => incoming.dragEntered(),
           onDragExited: (_) => incoming.dragExited(),
           onDragDone: (details) => deliverFiles(context, [

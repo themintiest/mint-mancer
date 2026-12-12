@@ -50,11 +50,14 @@ final class JobRunning extends JobStatus {
   double get fraction => total <= 0 ? 0 : (done / total).clamp(0, 1);
 }
 
-/// Finished, with its output.
+/// Finished, with its output in the working folder.
 final class JobSucceeded extends JobStatus {
-  const JobSucceeded(this.output);
+  const JobSucceeded(this.output, {this.exportedTo});
 
   final JobOutput output;
+
+  /// Where the output was last Exported to; null until it has been.
+  final String? exportedTo;
 }
 
 /// Failed with an error [code]: one from the protocol schema,
@@ -106,7 +109,8 @@ class Job {
   );
 }
 
-/// Every Job submitted since the App started, oldest first.
+/// Every Job submitted since the App started, oldest first, except the
+/// finished ones whose output was discarded.
 class JobQueueState {
   const JobQueueState([this.jobs = const []]);
 

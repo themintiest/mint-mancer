@@ -291,7 +291,7 @@ void main() {
       expect(job['device'], 'cuda:0');
       expect(job['params'], {'target_scale': 3, 'output_format': 'png'});
       final output = job['output_path']! as String;
-      expect(File(output).parent.path, workingFolder.absolute.path);
+      expect(output, startsWith(workingFolder.absolute.path));
       expect(output, endsWith('.png'));
     });
 
@@ -481,7 +481,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Done in 13 s'), findsOneWidget);
-      expect(find.byKey(const ValueKey('result-image')), findsOneWidget);
+      expect(find.byKey(const ValueKey('preview')), findsOneWidget);
       expect(find.text('Upscaling…'), findsNothing);
       expect(inRail('100%'), findsNothing);
     });
@@ -496,6 +496,7 @@ void main() {
       expect(find.text('4,800 × 3,200 px'), findsOneWidget);
 
       await tapText(tester, 'Change settings');
+      await tapText(tester, 'Discard');
       await tapText(tester, '2×');
 
       expect(find.text('2,400 × 1,600 px'), findsOneWidget);
@@ -557,7 +558,7 @@ void main() {
       engine.succeed();
       await tester.pumpAndSettle();
 
-      expect(find.byKey(const ValueKey('result-image')), findsOneWidget);
+      expect(find.byKey(const ValueKey('preview')), findsOneWidget);
       expect(find.text('Upscaling cancelled.'), findsNothing);
     });
   });

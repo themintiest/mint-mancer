@@ -13,6 +13,7 @@ import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
 import 'package:mintmancer/src/ui/shell/app_shell.dart';
+import 'package:mintmancer/src/ui/shell/exit_guard.dart';
 import 'package:mintmancer/src/ui/shell/licenses.dart';
 
 /// Root widget of the MintMancer App.
@@ -45,17 +46,23 @@ class _MintMancerAppState extends State<MintMancerApp> {
   late final AppLifecycleListener _lifecycle;
   late final _navigation = NavigationCubit(widget.settingsCubit);
   final _incomingFiles = IncomingFilesCubit();
+  final _exitGuard = ExitGuard();
 
   @override
   void initState() {
     super.initState();
     registerLicenses();
     _lifecycle = AppLifecycleListener(onExitRequested: _onExitRequested);
+    widget.jobQueueCubit.removeLeftovers();
     unawaited(widget.engineCubit.start());
   }
 
+  /// Closes the App unless a Workspace keeps it open. Outputs that weren't
+  /// Exported by then are deleted.
   Future<AppExitResponse> _onExitRequested() async {
+    if (!await _exitGuard.mayExit()) return AppExitResponse.cancel;
     await widget.engineCubit.close();
+    widget.jobQueueCubit.discardAll();
     return AppExitResponse.exit;
   }
 
@@ -73,6 +80,10 @@ class _MintMancerAppState extends State<MintMancerApp> {
 
   @override
   Widget build(BuildContext context) {
+    return RepositoryProvider.value(value: _exitGuard, child: _providers());
+  }
+
+  Widget _providers() {
     return MultiBlocProvider(
       providers: [
         BlocProvider.value(value: widget.engineCubit),

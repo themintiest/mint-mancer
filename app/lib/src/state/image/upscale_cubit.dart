@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/image_facts.dart';
@@ -14,18 +16,26 @@ enum ImageOffer {
   /// Another image is already chosen: ask the user before replacing it.
   needsReplaceConfirmation,
 
+  /// A result that hasn't been Exported is shown: ask the user before
+  /// discarding it.
+  needsDiscardConfirmation,
+
   /// More than one file: the whole offer is refused.
   tooManyFiles,
 
   /// A Job is running: the offer is refused until it stops.
   busy,
 
+  /// The result is being Exported: the offer is refused until the copy ends.
+  exporting,
+
   /// No files: nothing to do.
   ignored,
 }
 
-/// The Image Workspace: choosing an image, the Image Upscaling settings, and
-/// running its Job through the App's Job queue.
+/// The Image Workspace: choosing an image, the Image Upscaling settings,
+/// running its Job through the App's Job queue, and Exporting or discarding
+/// the result.
 class UpscaleCubit extends Cubit<UpscaleState> {
   UpscaleCubit(this._queue) : super(const UpscaleState()) {
     _queueChanges = _queue.stream.listen(_onQueueChanged);
@@ -41,16 +51,26 @@ class UpscaleCubit extends Cubit<UpscaleState> {
     if (paths.isEmpty) return ImageOffer.ignored;
     if (state.phase is UpscaleRunning) return ImageOffer.busy;
     if (paths.length > 1) return ImageOffer.tooManyFiles;
+    if (state.phase case UpscaleFinished(exporting: true)) {
+      return ImageOffer.exporting;
+    }
+    if (state.phase case UpscaleFinished(exported: false)) {
+      return ImageOffer.needsDiscardConfirmation;
+    }
     if (state.image != null) return ImageOffer.needsReplaceConfirmation;
     _choose(paths.single);
     return ImageOffer.chosen;
   }
 
-  /// Replaces the chosen image with [path], once the user has confirmed. The
-  /// settings are kept.
+  /// Replaces the chosen image with [path], once the user has confirmed, and
+  /// discards any result. The settings are kept.
   void replace(String path) {
-    if (state.phase is UpscaleRunning) return;
+    if (state.phase case UpscaleRunning() || UpscaleFinished(exporting: true)) {
+      return;
+    }
+    final finished = state.phase;
     _choose(path);
+    if (finished is UpscaleFinished) _queue.discard(finished.jobId);
   }
 
   void _choose(String path) => emit(
@@ -106,40 +126,129 @@ class UpscaleCubit extends Cubit<UpscaleState> {
     }
   }
 
-  /// Leaves the finished result, back to the image and its settings.
+  /// Leaves the finished result, back to the image and its settings, and
+  /// discards the result. The user has confirmed, or Exported it.
   void changeSettings() {
-    if (state.phase is! UpscaleFinished) return;
+    final finished = state.phase;
+    if (finished is! UpscaleFinished || finished.exporting) return;
     emit(state.copyWith(phase: const UpscaleIdle()));
+    _queue.discard(finished.jobId);
   }
 
-  void _onQueueChanged(JobQueueState queue) {
-    final phase = state.phase;
-    if (phase is! UpscaleRunning) return;
-    final job = queue.job(phase.job.id);
-    if (job == null) return;
-    switch (job.status) {
-      case JobQueued() || JobRunning():
-        emit(state.copyWith(phase: UpscaleRunning(job)));
-      case JobFailed(:final code):
-        emit(state.copyWith(phase: const UpscaleIdle(), errorCode: () => code));
-      case JobCancelled():
-        emit(state.copyWith(phase: const UpscaleIdle()));
-      case JobSucceeded():
-        emit(state.copyWith(phase: _phaseOf(job)));
+  /// Exports the result to [destination], with the result's extension added
+  /// unless the name already ends in it, so the file's name always tells its
+  /// format. Returns where the result went; null when there is no result or
+  /// an Export is already under way.
+  ///
+  /// While the copy runs, the result can't be left or Exported again.
+  ///
+  /// Throws [FileSystemException] if the copy fails.
+  Future<String?> export(String destination) async {
+    final finished = state.phase;
+    final extension = state.resultExtension;
+    if (finished is! UpscaleFinished ||
+        finished.exporting ||
+        extension == null) {
+      return null;
+    }
+    final target = _withExtension(destination, extension);
+    final done = Completer<void>();
+    _exportDone = done.future;
+    emit(state.copyWith(phase: finished.withExporting(true)));
+    try {
+      await _queue.export(finished.jobId, target);
+      return target;
+    } finally {
+      if (state.phase case final UpscaleFinished shown
+          when shown.jobId == finished.jobId) {
+        emit(state.copyWith(phase: shown.withExporting(false)));
+      }
+      _exportDone = null;
+      done.complete();
     }
   }
 
-  /// The finished phase of a Job that succeeded; null otherwise.
-  static UpscalePhase? _phaseOf(Job job) => switch (job.status) {
-    JobSucceeded(:final output) => UpscaleFinished(
+  Future<void>? _exportDone;
+
+  /// Where [export] puts the result for the [chosen] path, and whether that
+  /// replaces a file the Save dialog didn't ask about: one whose name only
+  /// the added extension makes. Null before a result.
+  ({String target, bool replacesUnasked})? exportTarget(String chosen) {
+    final extension = state.resultExtension;
+    if (extension == null) return null;
+    final target = _withExtension(chosen, extension);
+    return (
+      target: target,
+      replacesUnasked: target != chosen && File(target).existsSync(),
+    );
+  }
+
+  /// Completes once the Export under way, if any, has finished.
+  Future<void> exportFinished() => _exportDone ?? Future<void>.value();
+
+  /// [path] ending in [extension], which is added unless the name already
+  /// ends in it or a spelling of it (`.jpeg` for `.jpg`), in any case.
+  static String _withExtension(String path, String extension) {
+    if (extension.isEmpty) return path;
+    final name = path.split(RegExp(r'[\\/]')).last;
+    final dot = name.lastIndexOf('.');
+    final given = dot <= 0 ? '' : name.substring(dot + 1).toLowerCase();
+    String spelling(String e) => e == 'jpeg' ? 'jpg' : e;
+    return spelling(given) == spelling(extension.toLowerCase())
+        ? path
+        : '$path.$extension';
+  }
+
+  void _onQueueChanged(JobQueueState queue) {
+    switch (state.phase) {
+      case UpscaleRunning(job: Job(:final id)):
+        final job = queue.job(id);
+        if (job == null) return;
+        switch (job.status) {
+          case JobQueued() || JobRunning():
+            emit(state.copyWith(phase: UpscaleRunning(job)));
+          case JobFailed(:final code):
+            emit(
+              state.copyWith(phase: const UpscaleIdle(), errorCode: () => code),
+            );
+          case JobCancelled():
+            emit(state.copyWith(phase: const UpscaleIdle()));
+          case JobSucceeded(:final output):
+            emit(state.copyWith(phase: _finished(job, output)));
+        }
+      case final UpscaleFinished finished:
+        if (queue.job(finished.jobId)?.status
+            case JobSucceeded(:final exportedTo)
+            when exportedTo != finished.exportedTo) {
+          emit(state.copyWith(phase: finished.withExport(exportedTo)));
+        }
+      case UpscaleIdle():
+        return;
+    }
+  }
+
+  /// The finished phase of [job], which produced [output].
+  UpscaleFinished _finished(Job job, JobOutput output) {
+    final outputFacts = readImageFacts(output.outputPath);
+    final previewFacts = readImageFacts(output.previewPath);
+    final outputSize = outputFacts != null
+        ? (width: outputFacts.width, height: outputFacts.height)
+        : state.resultSize ?? (width: 1, height: 1);
+    return UpscaleFinished(
+      jobId: job.id,
       output: output,
       elapsed: switch ((job.startedAt, job.finishedAt)) {
         (final start?, final end?) => end.difference(start),
         _ => Duration.zero,
       },
-    ),
-    _ => null,
-  };
+      outputSize: outputSize,
+      previewDiffers:
+          !output.outputPath.toLowerCase().endsWith('.png') ||
+          previewFacts != null &&
+              math.max(previewFacts.width, previewFacts.height) <
+                  math.max(outputSize.width, outputSize.height),
+    );
+  }
 
   @override
   Future<void> close() async {
