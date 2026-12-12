@@ -70,6 +70,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
       (job) => job.withStatus(const JobRunning(), startedAt: clock.now()),
     );
     JobStatus outcome;
+    Future<void>? engineExited;
     try {
       final model = engine.jobModel;
       final device = preferredDevice(engine.devices);
@@ -104,11 +105,19 @@ class JobQueueCubit extends Cubit<JobQueueState> {
       );
       outcome = JobSucceeded(output);
     } on JobFailedException catch (e) {
+      engineExited = e.engineExited;
       outcome = e.code == cancelledCode
           ? const JobCancelled()
           : JobFailed(e.code);
     } on FileSystemException {
       outcome = const JobFailed('internal');
+    }
+    // The Engine removes what it wrote when it stops a Job itself, but not
+    // when it stops partway. Its process has usually exited by now; if not,
+    // it may still write them, so they are deleted again once it has.
+    if (outcome is! JobSucceeded) {
+      _workingFolder.discard(job.id);
+      unawaited(engineExited?.then((_) => _workingFolder.discard(job.id)));
     }
     if (isClosed) return;
     _update(job.id, (job) => job.withStatus(outcome, finishedAt: clock.now()));

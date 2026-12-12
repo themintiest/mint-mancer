@@ -194,6 +194,21 @@ void main() {
     });
   }
 
+  testWidgets('Error: engine_crashed fits in Vietnamese at the minimum size', (
+    tester,
+  ) async {
+    setVietnamese(tester);
+    final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+    await pumpApp(tester, engines.start, windowSize: minimumWindowSize);
+    await startJob(tester);
+
+    engines.current.crash();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('error-card')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('No usable Model, image chosen fits in Vietnamese at the minimum '
       'size', (tester) async {
     setVietnamese(tester);

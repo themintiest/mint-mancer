@@ -115,13 +115,48 @@ const fakeEngineLaunch = EngineLaunch(
   packagesSource: LaunchSource.variable,
 );
 
+/// Each time the App starts the Engine, as it does again after the Engine
+/// stops, a new [FakeEngine] made by [make]. Start them with [start] in place
+/// of the App's Engine starter, or with [spawn] in place of the process start
+/// inside it.
+class FakeEngines {
+  FakeEngines(this.make);
+
+  final FakeEngine Function() make;
+
+  /// Every fake started so far, oldest first.
+  final started = <FakeEngine>[];
+
+  /// The fake started last.
+  FakeEngine get current => started.last;
+
+  /// An [EngineStarter] that starts a new fake.
+  Future<EngineProcess> start() async => _add(make());
+
+  /// An [EngineSpawn] that starts a new fake.
+  Future<EngineProcess> spawn(EngineLaunch launch) =>
+      _add(make()).spawn(launch);
+
+  FakeEngine _add(FakeEngine engine) {
+    started.add(engine);
+    return engine;
+  }
+}
+
 /// Stands in for the Engine process. It validates every message against the
 /// protocol schema, writes [stderrText] to stderr as it starts, answers
 /// `engine.hello` with [hello] (with a null [hello] it exits with
 /// [exitCodeWithoutHello] without answering), and holds each `job.run` until the test ends
 /// the Job with [succeed], [fail] or [crash], reporting [progress] meanwhile.
 /// It answers `job.cancel` at once and then fails the Job with `cancelled`,
-/// as the real Engine does, unless [cancelStopsJob] is false.
+/// as the real Engine does, unless [cancelStopsJob] is false. With
+/// [hangsOnCancel] it neither answers `job.cancel` nor stops the Job, as an
+/// Engine stuck inside a Runtime would. With [exitsAfterHello] it exits as
+/// soon as it has answered `engine.hello`. It writes [stdoutBeforeHello],
+/// when given, to stdout before it answers, as an Engine whose library
+/// prints would. Without [hello], it closes stdout at once and exits on its
+/// own [exitAfterStdoutCloses] later, as Python shutting down does. Once killed, it exits after
+/// [exitDelay], as a process stuck in a driver call takes a while to.
 ///
 /// Start it with [start] in place of the App's Engine starter, or with
 /// [spawn] in place of the process start inside it, to see the [arguments]
@@ -136,6 +171,11 @@ class FakeEngine implements EngineProcess {
     this.exitCodeWithoutHello = 1,
     this.validateResponses = true,
     this.cancelStopsJob = true,
+    this.hangsOnCancel = false,
+    this.exitsAfterHello = false,
+    this.exitDelay = Duration.zero,
+    this.stdoutBeforeHello,
+    this.exitAfterStdoutCloses = Duration.zero,
   }) {
     if (stderrText.isNotEmpty) _stderr.add(utf8.encode(stderrText));
     _stdin.stream
@@ -149,6 +189,11 @@ class FakeEngine implements EngineProcess {
   final int exitCodeWithoutHello;
   final bool validateResponses;
   final bool cancelStopsJob;
+  final bool hangsOnCancel;
+  final bool exitsAfterHello;
+  final Duration exitDelay;
+  final String? stdoutBeforeHello;
+  final Duration exitAfterStdoutCloses;
   final _stdin = StreamController<List<int>>();
   final _stdout = StreamController<List<int>>();
   final _stderr = StreamController<List<int>>();
@@ -156,6 +201,9 @@ class FakeEngine implements EngineProcess {
 
   /// Whether the App ended the process.
   bool killed = false;
+
+  /// How many times the App asked to end the process.
+  int killCount = 0;
 
   /// Every request the App sent.
   final requests = <Map<String, Object?>>[];
@@ -206,7 +254,9 @@ class FakeEngine implements EngineProcess {
   EngineLaunch get launch => _spawnedWith ?? fakeEngineLaunch;
 
   @override
-  StreamSink<List<int>> get stdin => _stdin.sink;
+  StreamSink<List<int>> get stdin => _stdinSink;
+
+  late final _stdinSink = _FakeStdin(_stdin.sink, () => _exit.isCompleted);
 
   @override
   Stream<List<int>> get stdout => _stdout.stream;
@@ -219,8 +269,48 @@ class FakeEngine implements EngineProcess {
 
   @override
   void kill() {
+    killCount++;
+    if (killed) return;
     killed = true;
-    _end(1);
+    _exitAfterDelay();
+  }
+
+  Timer? _exitTimer;
+
+  void _exitAfterDelay() {
+    if (_exitTimer != null) return;
+    if (exitDelay == Duration.zero) {
+      _end(1);
+    } else {
+      _exitTimer = Timer(exitDelay, () => _end(1));
+    }
+  }
+
+  /// Whether the process has exited.
+  bool get exited => _exit.isCompleted;
+
+  /// Writes [bytes] to stdout as they are, such as a line that isn't JSON or
+  /// bytes that aren't UTF-8.
+  void sendRaw(List<int> bytes) => _stdout.add(bytes);
+
+  /// Writes the start of the running Job's output and its Preview, as the
+  /// Engine has when it stops partway through writing them. Returns their
+  /// paths. It goes on writing them until the process exits, as a killed
+  /// process does until Windows has ended it.
+  List<String> writePartialOutput() {
+    final output = _runningParams['output_path']! as String;
+    final dot = output.lastIndexOf('.');
+    _partialOutput = [output, '${output.substring(0, dot)}.preview.png'];
+    _writePartialOutput();
+    return _partialOutput;
+  }
+
+  var _partialOutput = const <String>[];
+
+  void _writePartialOutput() {
+    for (final path in _partialOutput) {
+      File(path).writeAsBytesSync([0x89, 0x50, 0x4e, 0x47]);
+    }
   }
 
   /// Reports progress of the running Job.
@@ -264,7 +354,18 @@ class FakeEngine implements EngineProcess {
   }
 
   /// The Engine process dies.
-  void crash() => _end(1);
+  /// The process exits, while its stdout and stderr stay open, as when a
+  /// child process it started holds on to them.
+  void exitLeavingPipesOpen() {
+    if (!_exit.isCompleted) _exit.complete(1);
+  }
+
+  /// With an [exitDelay], its stdout closes at once, while the process and
+  /// its stderr end only after the delay.
+  void crash() {
+    if (exitDelay != Duration.zero) unawaited(_stdout.close());
+    _exitAfterDelay();
+  }
 
   Map<String, Object?> get _runningParams {
     final job = runningJob;
@@ -285,9 +386,15 @@ class FakeEngine implements EngineProcess {
     switch (request['method']) {
       case 'engine.hello':
         expectValid(request, 'EngineHelloRequest');
+        if (stdoutBeforeHello case final text?) sendRaw(utf8.encode(text));
         final result = hello;
         if (result == null) {
-          _end(exitCodeWithoutHello);
+          if (exitAfterStdoutCloses == Duration.zero) {
+            _end(exitCodeWithoutHello);
+          } else {
+            unawaited(_stdout.close());
+            Timer(exitAfterStdoutCloses, () => _end(exitCodeWithoutHello));
+          }
           return;
         }
         _send({
@@ -295,12 +402,14 @@ class FakeEngine implements EngineProcess {
           'id': request['id'],
           'result': result,
         }, validateResponses ? 'EngineHelloResponse' : null);
+        if (exitsAfterHello) _end(1);
       case 'job.run':
         expectValid(request, 'JobRunRequest');
         expectSync(runningJob, isNull, reason: 'a Job is already running');
         runningJob = request;
       case 'job.cancel':
         expectValid(request, 'JobCancelRequest');
+        if (hangsOnCancel) return;
         _send({
           'jsonrpc': '2.0',
           'id': request['id'],
@@ -327,9 +436,52 @@ class FakeEngine implements EngineProcess {
 
   void _end(int code) {
     if (_exit.isCompleted) return;
+    _writePartialOutput();
     _exit.complete(code);
     unawaited(_stdout.close());
     unawaited(_stderr.close());
     unawaited(_stdin.close());
+    unawaited(_stdinSink.close());
   }
+}
+
+/// The fake Engine's stdin. Once the process has exited, a write fails the
+/// way a broken pipe does: through [done], as a real process's stdin
+/// reports it.
+class _FakeStdin implements StreamSink<List<int>> {
+  _FakeStdin(this._sink, this._exited);
+
+  final StreamSink<List<int>> _sink;
+  final bool Function() _exited;
+  final _done = Completer<void>();
+
+  @override
+  void add(List<int> data) {
+    if (_exited()) {
+      if (!_done.isCompleted) {
+        _done.completeError(
+          const FileSystemException('The pipe is being closed'),
+        );
+      }
+      return;
+    }
+    _sink.add(data);
+  }
+
+  @override
+  void addError(Object error, [StackTrace? stackTrace]) =>
+      _sink.addError(error, stackTrace);
+
+  @override
+  Future<void> addStream(Stream<List<int>> stream) => _sink.addStream(stream);
+
+  @override
+  Future<void> close() {
+    unawaited(_sink.close());
+    if (!_done.isCompleted) _done.complete();
+    return _done.future;
+  }
+
+  @override
+  Future<void> get done => _done.future;
 }

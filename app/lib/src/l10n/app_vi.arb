@@ -82,6 +82,7 @@
   "errorOutOfMemory": "Không đủ bộ nhớ để phóng to ảnh này. Hãy thử tỷ lệ nhỏ hơn, hoặc đóng bớt các chương trình khác rồi thử lại.",
   "errorUnsupportedInput": "MintMancer không mở được tệp này. Tệp có thể bị hỏng, hoặc không phải ảnh PNG, JPEG hay WebP.",
   "errorGeneric": "Đã xảy ra lỗi và quá trình phóng to bị dừng. MintMancer đã tự khôi phục, bạn có thể thử lại.",
+  "errorEngineCrashed": "Bộ phận xử lý của MintMancer bị dừng đột ngột. MintMancer đang khởi động lại bộ phận này, bạn có thể thử lại khi đã sẵn sàng.",
   "errorModelUnavailable": "Hiện không dùng được mô hình phóng to ảnh. Hãy khởi động lại MintMancer rồi thử lại. Nếu lỗi vẫn tiếp diễn, hãy cài đặt lại MintMancer.",
   "imageFormatPng": "PNG",
   "imageFormatJpeg": "JPEG",

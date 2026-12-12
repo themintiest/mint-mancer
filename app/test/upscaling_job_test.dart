@@ -662,18 +662,6 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
     });
 
-    testWidgets('the Engine stops: shows the generic message', (tester) async {
-      await pumpEnglishApp(tester);
-      await startJob(tester);
-
-      engine.crash();
-      await tester.pumpAndSettle();
-
-      expect(find.text(genericError), findsOneWidget);
-      expect(find.text('Upscaling…'), findsNothing);
-      expect(find.text('beach.png'), findsOneWidget);
-    });
-
     testWidgets('a new image clears the error', (tester) async {
       await pumpEnglishApp(tester);
       await startJob(tester);

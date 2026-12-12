@@ -139,7 +139,8 @@ class EngineLaunch {
   };
 }
 
-/// Why the Engine failed before its handshake completed.
+/// Why the Engine failed before its handshake completed, or why an Engine
+/// that had completed it stopped.
 ///
 /// Holds technical text for diagnostics, never shown on screen. Paths in it
 /// may contain the user's home folder.

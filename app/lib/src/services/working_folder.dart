@@ -25,4 +25,24 @@ class WorkingFolder {
     return '${directory.absolute.path}${Platform.pathSeparator}'
         '$jobId.$extension';
   }
+
+  /// Deletes every file of Job [jobId]: its output and its Preview, whole
+  /// or partly written, named `<jobId>.<…>`. Never throws: a file that can't
+  /// be deleted is left.
+  void discard(String jobId) {
+    try {
+      for (final entity in directory.listSync()) {
+        final name = entity.uri.pathSegments.last;
+        if (entity is File && name.startsWith('$jobId.')) {
+          try {
+            entity.deleteSync();
+          } on FileSystemException {
+            // In use by another program; left behind.
+          }
+        }
+      }
+    } on FileSystemException {
+      // The folder doesn't exist: nothing to delete.
+    }
+  }
 }
