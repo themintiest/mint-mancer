@@ -197,6 +197,36 @@ void main() {
     expect(copied, contains('    Fatal Python error: Segmentation fault\n'));
   });
 
+  testWidgets('copies stderr that keeps arriving for a while after the '
+      'Engine exits', (tester) async {
+    final clipboard = mockClipboard(tester);
+    await pumpEnglishApp(tester);
+    engines.current.crash();
+    await tester.pumpAndSettle();
+    final restarted = engines.current..exitLeavingPipesOpen();
+
+    // The traceback reaches the App in chunks, each within 150 ms of the
+    // last, past the 1 s the App gives stdout after the exit.
+    await tester.pump(const Duration(milliseconds: 1100));
+    for (final line in [
+      'Fatal Python error: Segmentation fault\n',
+      'Current thread 0x1 (most recent call first):\n',
+      '  File "upscale.py", line 1 in run\n',
+    ]) {
+      restarted.writeStderr(line);
+      await tester.pump(const Duration(milliseconds: 150));
+    }
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(engineFailed(), findsOneWidget);
+    expect(restarted.pipesRead, isFalse);
+
+    final copied = await copyDiagnostics(tester, clipboard);
+
+    expect(copied, contains('    Fatal Python error: Segmentation fault\n'));
+    expect(copied, contains('in run\n'));
+  });
+
   testWidgets('sends nothing to an Engine that has exited, even while its '
       'stdout stays open', (tester) async {
     await pumpEnglishApp(tester);

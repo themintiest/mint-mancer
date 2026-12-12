@@ -221,9 +221,9 @@ class EngineConnection {
   /// take effect, so that the next Engine doesn't start while this one still
   /// holds the Device's memory.
   ///
-  /// With [drainStderr], once the process has exited, stderr gets
-  /// [_stderrWait] to deliver the rest of its output: a child process can
-  /// hold it open long after. Then both pipes stop being read.
+  /// With [drainStderr], once the process has exited, stderr gets to deliver
+  /// the rest of its output ([_drainStderr]). Then both pipes stop being
+  /// read.
   Future<void> _completeDoneOnExit({
     required bool drainStderr,
     required bool killed,
@@ -234,16 +234,45 @@ class EngineConnection {
       _process.kill();
       if (!killed) await exit.timeout(_exitWait, onTimeout: () {});
     }
-    if (drainStderr && _exitCode != null) {
-      await _stderrDone.future.timeout(_stderrWait, onTimeout: () {});
-    }
+    if (drainStderr && _exitCode != null) await _drainStderr();
     unawaited(_subscription.cancel());
     unawaited(_stderrSubscription.cancel());
     _done.complete();
   }
 
-  /// How long stderr may still deliver output after the process has exited.
-  static const _stderrWait = Duration(milliseconds: 200);
+  /// Waits until stderr closes, or until it has delivered nothing for
+  /// [_stderrQuiet], or for [_exitWait] at most: a child process can hold it
+  /// open long after the exit, while the end of a traceback can still be on
+  /// its way.
+  Future<void> _drainStderr() async {
+    if (_stderrDone.isCompleted) return;
+    final quiet = Completer<void>();
+    void restart() {
+      _stderrQuietTimer?.cancel();
+      _stderrQuietTimer = Timer(_stderrQuiet, () {
+        if (!quiet.isCompleted) quiet.complete();
+      });
+    }
+
+    _onStderrOutput = restart;
+    restart();
+    try {
+      await Future.any([_stderrDone.future, quiet.future])
+          .timeout(_exitWait, onTimeout: () {});
+    } finally {
+      _onStderrOutput = null;
+      _stderrQuietTimer?.cancel();
+    }
+  }
+
+  /// How long stderr may stay silent after the process has exited before the
+  /// App stops reading it.
+  static const _stderrQuiet = Duration(milliseconds: 200);
+
+  Timer? _stderrQuietTimer;
+
+  /// Called on each piece of stderr output while [_drainStderr] waits.
+  void Function()? _onStderrOutput;
 
   void _onLine(String line) {
     // Stdout can still deliver lines after it broke and the connection
@@ -289,6 +318,7 @@ class EngineConnection {
 
   void _onStderr(List<int> bytes) {
     if (_stderr.length < stderrCaptureBytes) _stderr.add(bytes);
+    _onStderrOutput?.call();
   }
 
   /// Stdout ended, or the process exited. A process that is shutting down

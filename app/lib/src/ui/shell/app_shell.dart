@@ -91,14 +91,18 @@ class _AppShellState extends State<AppShell> {
             for (final file in details.files) file.path,
           ]),
           // A content-area toast would cover the Workspace's side panel, so
-          // it goes the moment the Workspace is shown again; the Workspace's
+          // it goes, with any queued behind it, the moment the Workspace is
+          // shown again; the Workspace's
           // own toasts show on its canvas.
           child: BlocListener<NavigationCubit, Destination>(
             listenWhen: (previous, current) =>
                 current is WorkspaceDestination &&
                 previous is! WorkspaceDestination,
-            listener: (_, _) =>
-                _contentMessages.currentState?.removeCurrentSnackBar(),
+            // Clearing first drops any toast queued behind the current one,
+            // which removing the current one would otherwise show.
+            listener: (_, _) => _contentMessages.currentState
+              ?..clearSnackBars()
+              ..removeCurrentSnackBar(),
             child: Scaffold(
               body: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,

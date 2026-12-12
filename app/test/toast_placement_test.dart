@@ -138,6 +138,43 @@ void main() {
     expect(find.text('Diagnostics copied to the clipboard.'), findsOneWidget);
   });
 
+  testWidgets('no queued content-area toast shows once the Workspace is '
+      'back', (tester) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final clipboard = mockClipboard(tester);
+    images = ImageFiles(tempFolder());
+    engine = FakeEngine(hello: helloResult());
+    await pumpApp(tester, engine.start);
+    await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+    await tester.tap(find.text('About'));
+    await tester.pumpAndSettle();
+
+    // The second toast waits in the queue while the first one hides.
+    Future<void> copy() async {
+      clipboard.text = null;
+      await tester.tap(find.text('Copy diagnostics'));
+      for (var i = 0; i < 100 && clipboard.text == null; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+    }
+
+    await copy();
+    await tester.pumpAndSettle();
+    await copy();
+    await tester.tap(find.text('Image'));
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Diagnostics copied to the clipboard.'), findsNothing);
+    await tester.tap(upscaleButton());
+    await tester.pumpAndSettle();
+    expect(engine.jobRuns, hasLength(1));
+  });
+
   for (final (name, size) in [
     ('default', defaultWindowSize),
     ('minimum', minimumWindowSize),
