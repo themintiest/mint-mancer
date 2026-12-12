@@ -106,6 +106,8 @@ void main() {
       'PyTorch',
       'Real-ESRGAN',
       'RealESRGAN_x4plus',
+      'BasicSR',
+      'SPAN',
       'Be Vietnam Pro',
       'Python',
     ]) {

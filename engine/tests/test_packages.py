@@ -223,6 +223,33 @@ def test_a_model_with_no_implementation_in_this_engine_is_unsupported(
     assert_model_unavailable(engine, tmp_path, "SwinIR_x4")
 
 
+@pytest.mark.parametrize("architecture", ["realesrgan", "span"])
+def test_a_supported_model_without_pytorch_waits_for_its_runtime(
+    local_app_data: Path, tmp_path: Path, packages_dir: Path, architecture: str
+):
+    """As in CI, where PyTorch isn't installed: the Engine has the Model's implementation,
+    so the Model lacks only its Runtime."""
+    no_torch = tmp_path / "no-torch"
+    (no_torch / "torch").mkdir(parents=True)
+    # Found before an installed PyTorch, so `torch` doesn't import on any machine.
+    (no_torch / "torch" / "__init__.py").write_text(
+        'raise ImportError("PyTorch is hidden from this Engine")\n', encoding="utf-8"
+    )
+    models = [fake_model("a_x4", 4, architecture=architecture, runtime="torch")]
+    write_package(packages_dir, *model_manifest(f"{architecture}-x4", models=models))
+    engine = EngineProcess(
+        local_app_data, {**os.environ, "PYTHONPATH": str(no_torch)}, packages_dir
+    )
+    try:
+        model = by_id(hello(engine)["models"])["a_x4"]
+
+        assert model["status"] == "unusable"
+        assert model["reason"] == {"code": "runtime_unavailable", "params": {"runtime": "torch"}}
+        assert_model_unavailable(engine, tmp_path, "a_x4")
+    finally:
+        engine.stop()
+
+
 def test_a_missing_weights_file_is_reported_and_its_models_are_unusable(
     start_engine_with_fake: StartEngine, tmp_path: Path, packages_dir: Path
 ):
