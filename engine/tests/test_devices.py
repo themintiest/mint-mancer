@@ -30,7 +30,7 @@ from package_folders import FAKE_SPARE_RUNTIME, fake_model, model_manifest, writ
 type StartEngine = Callable[..., EngineProcess]
 
 
-@pytest.mark.parametrize("probe", ["crash", "hang"])
+@pytest.mark.parametrize("probe", ["crash", "crash-garbled", "hang"])
 def test_a_probe_that_crashes_or_hangs_leaves_the_engine_running_without_gpus(
     start_engine_with_fake: StartEngine, tmp_path: Path, probe: str
 ):
@@ -92,6 +92,33 @@ def test_discrete_gpus_are_listed_before_integrated_ones(
     gpus = [d["id"] for d in engine.request(HELLO)["result"]["devices"] if d["kind"] == "gpu"]
 
     assert gpus == [GPU_UUID, CPU_TYPE_UUID]
+
+
+def test_text_that_a_driver_prints_before_the_probes_output_is_ignored(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """A Vulkan driver or layer can print to the probe's stdout before it reports."""
+    probe = tmp_path / "probe.txt"
+    banner = b"Vulkan layer: overlay 1.2 loaded\r\n"
+    probe.write_bytes(banner + probe_output(tmp_path, physical_device()).read_bytes())
+
+    devices = hello_devices(start_engine_with_fake(vulkan_probe=probe))
+
+    assert devices[GPU_UUID]["status"] == "usable"
+
+
+def test_nvidia_smi_output_that_isnt_text_leaves_the_engine_running(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    gpu = physical_device(vendor_id=NVIDIA, device_id=0x2F04, name="NVIDIA GeForce RTX 5070")
+    smi = tmp_path / "smi.bin"
+    smi.write_bytes(b"\x81\x8d\x8f\x90\x9d\xff\n")
+
+    devices = hello_devices(
+        start_engine_with_fake(vulkan_probe=probe_output(tmp_path, gpu), nvidia_smi=smi)
+    )
+
+    assert devices[GPU_UUID]["status"] == "usable"
 
 
 def test_a_probe_that_finds_no_gpu_says_so(start_engine_with_fake: StartEngine, tmp_path: Path):
@@ -229,6 +256,32 @@ def test_an_nvidia_gpu_that_cuda_doesnt_see_is_unusable_for_pytorch(
     )
 
     assert devices[GPU_UUID]["reason"] == {"code": "no_cuda", "params": {}}
+
+
+def test_an_nvidia_gpu_whose_driver_version_is_unknown_is_left_to_cuda(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """nvidia-smi can be missing or fail while CUDA works; then CUDA decides."""
+    if not _torch_installed():
+        pytest.skip("PyTorch isn't installed: uv sync --group torch-cuda")
+    uuid = next(iter(sorted(nvidia_smi_uuids())), None) if NVIDIA_SMI.is_file() else None
+    if uuid is None:
+        pytest.skip("No NVIDIA GPU")
+    gpu = physical_device(uuid, vendor_id=NVIDIA, device_id=0x2F04, name="NVIDIA GeForce")
+    smi = tmp_path / "smi.txt"
+    smi.write_text("", encoding="utf-8")
+
+    devices = hello_devices(
+        start_engine_with_fake(
+            vulkan_probe=probe_output(tmp_path, gpu),
+            nvidia_smi=smi,
+            runtime_broken=1,
+            spare_runtime_broken=1,
+        )
+    )
+
+    assert devices[uuid]["status"] == "usable"
+    assert "driver_version" not in devices[uuid]
 
 
 def _torch_installed() -> bool:

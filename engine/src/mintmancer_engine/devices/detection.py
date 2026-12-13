@@ -106,7 +106,8 @@ def _run_probe() -> list[PhysicalDevice] | DeviceReason:
             command,
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=_PROBE_TIMEOUT_SECONDS,
             check=False,
         )
@@ -122,7 +123,9 @@ def _run_probe() -> list[PhysicalDevice] | DeviceReason:
         )
         return DeviceReason("detection_failed")
     try:
-        return _parse_probe(json.loads(result.stdout))
+        # The probe's report is its last line; a driver may have printed before it.
+        lines = [line for line in result.stdout.splitlines() if line.strip()]
+        return _parse_probe(json.loads(lines[-1] if lines else ""))
     except (ValueError, TypeError, KeyError):
         logger.exception("Unexpected output from the Vulkan probe: %r", result.stdout)
         return DeviceReason("detection_failed")
@@ -208,7 +211,8 @@ def _query_nvidia_smi(field: str, timeout: float) -> dict[str, str]:
             [str(smi), f"--query-gpu=uuid,{field}", "--format=csv,noheader"],
             stdin=subprocess.DEVNULL,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
             check=False,
         )

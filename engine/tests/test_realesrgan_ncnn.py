@@ -32,13 +32,23 @@ DEV_PACKAGE = "realesrgan-x4plus"
 REGISTERED_GPU_BYTES_PER_PIXEL = 44 * 1024
 TILE_OVERLAP = 10
 REFERENCES = Path(__file__).resolve().parent / "references"
-# PyTorch's output for the CPU test's input: see references/README.md.
-CPU_REFERENCE = REFERENCES / "realesrgan_x4plus_600x40.png"
+# PyTorch's output on the CPU for the CPU tests' inputs: see references/README.md.
+ONE_TILE_REFERENCE = REFERENCES / "realesrgan_x4plus_200x40.png"
+SEVERAL_TILES_REFERENCE = REFERENCES / "realesrgan_x4plus_600x40.png"
 # How closely ncnn's 8-bit output matches PyTorch's in FP32. On the CPU, ncnn is FP32 too:
 # 55.2 dB on the reference, largest difference 2. On Vulkan it computes in FP16: 47.9 dB
 # on one 300 px tile of the sample, largest difference 12.
 CPU_MIN_PSNR = 50.0
 VULKAN_MIN_PSNR = 45.0
+# The tile size the several-tile reference was cut into. The CPU's tiles follow the free
+# RAM, so another machine cuts elsewhere (CI's runner: 241 px), and tiles cut at different
+# places differ next to their seams by up to 55 levels. The comparison leaves out the
+# output within SEAM_BAND input pixels of either tiling's seams; seams themselves are
+# measured on their own.
+REFERENCE_TILE = 256
+SEAM_BAND = 16
+# At least this share of the output's width is compared.
+MIN_KEPT_WIDTH = 0.5
 # Beyond the average: at most this share of output values differ by more than SMALL, and
 # none by more than LARGE, so that a fault in one place, such as a misplaced tile, can't
 # hide in the PSNR.
@@ -90,24 +100,49 @@ def test_the_engine_reports_ncnn_available_and_the_model_usable(
     assert next(d for d in result["devices"] if d["id"] == "cpu")["status"] == "usable"
 
 
-def test_the_model_on_the_cpu_matches_the_reference(
+def test_the_model_on_the_cpu_matches_pytorch_on_one_tile(
     start_engine: StartEngine, packages_dir: Path, tmp_path: Path
 ):
-    """The real Model on the CPU over an image of three tiles, against a reference that the
-    Engine made with the same Model on PyTorch on the CPU, in the same three tiles."""
+    """The real Model on the CPU, as one tile, against PyTorch's output on the CPU: their
+    arithmetic alone, with no seam."""
     engine = start_engine(packages_dir, import_paths=install_ncnn(packages_dir))
-    # 600 px wide: three tiles of the CPU's at most 256 px.
-    write_sample(tmp_path / "input.png", 600, 40)
+    write_sample(tmp_path / "input.png", 200, 40)
 
     progress = run(engine, tmp_path, 1, "cpu")
 
-    # Temporary, shown when the test fails: how the Job was tiled, and ncnn's options.
-    print("tiles:", [p["params"]["done"] for p in progress])  # noqa: T201
-    print(*(line for line in engine.log().splitlines() if "ncnn" in line), sep="\n")  # noqa: T201
-    assert len(progress) >= 3
-    assert "ncnn network loaded on cpu" in engine.log()
-    reference = np.asarray(Image.open(CPU_REFERENCE).convert("RGB"))
+    assert len(progress) == 1, (
+        f"The Job ran as {len(progress)} tiles, so this no longer tests one tile: "
+        f"{[p['params']['done'] for p in progress]}"
+    )
+    reference = np.asarray(Image.open(ONE_TILE_REFERENCE).convert("RGB"))
     assert_matches(read_image(tmp_path / "output.png"), reference, CPU_MIN_PSNR)
+
+
+def test_the_model_on_the_cpu_runs_an_image_of_several_tiles(
+    start_engine: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    """The real Model on the CPU over an image of several tiles, against PyTorch's output on
+    the CPU, away from both tilings' seams."""
+    engine = start_engine(packages_dir, import_paths=install_ncnn(packages_dir))
+    width, height, scale = 600, 40, 4
+    write_sample(tmp_path / "input.png", width, height)
+
+    progress = run(engine, tmp_path, 1, "cpu")
+
+    assert len(progress) > 1, "The Job ran as one tile, so this no longer tests several"
+    # One row of tiles: each progress report ends a tile's columns.
+    seams = [p["params"]["done"] // height for p in progress[:-1]]
+    seams += list(range(REFERENCE_TILE, width, REFERENCE_TILE))
+    kept = np.ones(width * scale, dtype=bool)
+    for seam in seams:
+        kept[max(seam - SEAM_BAND, 0) * scale : (seam + SEAM_BAND) * scale] = False
+    assert kept.mean() >= MIN_KEPT_WIDTH, (
+        f"Only {kept.mean():.0%} of the output is away from the seams {sorted(seams)}"
+    )
+    reference = np.asarray(Image.open(SEVERAL_TILES_REFERENCE).convert("RGB"))
+    output = read_image(tmp_path / "output.png")
+    assert output.shape == reference.shape
+    assert_matches(output[:, kept], reference[:, kept], CPU_MIN_PSNR)
 
 
 def test_the_engine_keeps_running_when_it_lets_go_of_a_model_on_ncnn(

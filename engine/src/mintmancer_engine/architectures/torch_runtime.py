@@ -36,9 +36,12 @@ def torch_check(devices: Sequence[Device]) -> RuntimeReport:
 
 
 def _driver_refusal(gpu: Device, has_cuda: bool) -> DeviceReason | None:
-    """Why PyTorch's CUDA build can't use `gpu`, from its vendor and NVIDIA driver alone."""
-    if not has_cuda or gpu.vendor_id != NVIDIA or gpu.driver_version is None:
+    """Why PyTorch's CUDA build can't use `gpu`, from its vendor and NVIDIA driver alone.
+    When the driver's version is unknown (nvidia-smi missing or failing), CUDA decides."""
+    if not has_cuda or gpu.vendor_id != NVIDIA:
         return DeviceReason("no_cuda")
+    if gpu.driver_version is None:
+        return None
     if _version_key(gpu.driver_version) < _version_key(MIN_DRIVER_VERSION):
         return DeviceReason(
             "driver_too_old", {"found": gpu.driver_version, "required": MIN_DRIVER_VERSION}

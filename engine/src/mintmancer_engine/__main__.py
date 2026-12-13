@@ -49,9 +49,10 @@ def main() -> int:
     with engine_log(__version__) as protocol_out:
         # Imported once the log is set up, so that a failure to import is logged too.
         # Discovery imports nothing but the standard library.
+        from mintmancer_engine.devices import limit_dll_search
         from mintmancer_engine.packages import discover_packages, sound_import_paths
 
-        _limit_dll_search()
+        limit_dll_search()
         installed = discover_packages(packages_dir, __version__)
         # Before the Engine imports its own dependencies, so that its own site-packages
         # comes first for every module.
@@ -66,27 +67,6 @@ def main() -> int:
             availability=check_availability(installed),
         )
     return 0
-
-
-def _limit_dll_search() -> None:
-    """Load DLLs only from System32, the Python's own folder and folders added on purpose
-    (`os.add_dll_directory`, as PyTorch adds its own), never from the working folder or
-    PATH. A DLL loaded by bare name, as ncnn loads a Vulkan driver when the Vulkan loader
-    fails, would otherwise be searched for there. Before any Runtime or Vulkan is loaded."""
-    logger = logging.getLogger(__name__)
-    if sys.platform != "win32":
-        return
-    import ctypes
-
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    if kernel32.SetDefaultDllDirectories(_LOAD_LIBRARY_SEARCH_DEFAULT_DIRS_AND_SYSTEM32):
-        logger.info("DLL search: System32 and the Engine's own folders only")
-    else:
-        logger.warning("SetDefaultDllDirectories failed: %s", ctypes.get_last_error())
-
-
-# LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS
-_LOAD_LIBRARY_SEARCH_DEFAULT_DIRS_AND_SYSTEM32 = 0x00000800 | 0x00001000
 
 
 def _add_import_paths(folders: Sequence[Path]) -> None:
