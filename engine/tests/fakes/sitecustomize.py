@@ -78,6 +78,9 @@ class FakeNearestTiles:
     def load(self, model: Model, device: DeviceFacts) -> None:
         self.scale = model.native_scale
 
+    def end_image(self) -> None:
+        pass
+
     def upscale_tile(self, tile: np.ndarray) -> np.ndarray:
         if self.stderr:
             os.write(2, self.stderr.encode("utf-8") + b"\n")

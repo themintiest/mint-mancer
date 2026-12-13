@@ -56,6 +56,11 @@ class TileUpscaler(Protocol):
         """Return `tile` enlarged by the Native scale. Raise OutOfMemory when it doesn't fit."""
         ...
 
+    def end_image(self) -> None:
+        """Called after the last tile of each image, whether it was done, failed or was
+        cancelled: let go of memory kept for the image's tiles."""
+        ...
+
 
 def tiled(
     factory: Callable[[], TileUpscaler], *, bytes_per_pixel: BytesPerPixel = DEFAULT_BYTES_PER_PIXEL
@@ -118,11 +123,19 @@ class _Tiled:
         height, width, channels = image.shape
         scale = self._scale
         output = np.empty((height * scale, width * scale, channels), dtype=np.float32)
-        total = height * width
-        done = 0
         # Sized for each Job's own snapshot of free memory: what other programs use can
         # change between the Jobs of one loaded Model.
         tile = initial_tile_size(ctx.device, self._bytes_per_pixel)
+        try:
+            self._upscale_regions(image, output, ctx, tile)
+        finally:
+            self._tiles.end_image()
+        return output
+
+    def _upscale_regions(self, image: Image, output: Image, ctx: Context, tile: int) -> None:
+        height, width = image.shape[:2]
+        total = height * width
+        done = 0
         pending = deque([_Region(0, 0, width, height)])
         while pending:
             ctx.raise_if_cancelled()
@@ -143,7 +156,6 @@ class _Tiled:
                 continue
             done += region.area
             ctx.report(done, total)
-        return output
 
     def _upscale_region(self, image: Image, output: Image, region: _Region) -> None:
         height, width = image.shape[:2]

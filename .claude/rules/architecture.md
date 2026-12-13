@@ -37,7 +37,7 @@ Imports point downward only. Each side has a static check that reads the source 
 | `packages` (finding installed Packages under `--packages-dir` and reading their manifests, read-only; which `--import-path` folders belong to sound Runtime packages) | nothing |
 | `logs` (the rotating log file, stdout and stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
 
-- `torch` is imported only in `architectures` and `devices`.
+- `torch` is imported only in `architectures` and `devices`, and `ncnn` only in `architectures`.
 - A Device is the hardware: one GPU, or the CPU. A GPU's id is its Vulkan `deviceUUID`, which for NVIDIA equals the CUDA UUID. `devices` first touches Vulkan in a child process, the probe (the Engine's own Python on a fixed module, with a timeout), once at startup; only after the probe has succeeded does it create a Vulkan instance in the Engine's own process, on the same `System32\vulkan-1.dll`, loaded by its full path. A probe that crashes or hangs means no GPUs, with a reason.
 - Each Runtime's check reports whether the Runtime works and which Devices it can use, with a reason for each other one. A Device is usable when an available Runtime can use it. `rpc` takes the Devices from `jobs`, and `jobs` chooses each Job's Runtime among those that have the Model's weights and can use its Device.
 - No module imports a Runtime (`torch`, `onnxruntime`, `ncnn`, …) at the top level, only inside a function: the Engine starts and runs with no Runtime installed. `test_import_boundaries.py` enforces it.

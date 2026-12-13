@@ -10,8 +10,10 @@ ready for `--packages-dir .dev-packages`:
     uv run python scripts/build_model_packages.py --runtimes ncnn --out <packages folder>
 
 `--runtimes` keeps only the weights of the Runtimes named; a Package left with no weights
-isn't built. A file already in place with the right checksum isn't downloaded again. Each
-manifest is checked against protocol/package.schema.json before it is written.
+isn't built. A file already in place with the right checksum isn't downloaded again, and
+`--downloads` names a folder to keep every download in, under its checksum, for the next
+run. Each manifest is checked against protocol/package.schema.json before it is
+written.
 """
 
 import argparse
@@ -173,32 +175,32 @@ def download(source: Download, target: Path) -> None:
         partial.replace(target)
 
 
-class Zips:
-    """The zips that files are extracted from, each downloaded at most once in a run."""
+class Downloads:
+    """Every file downloaded, each at most once, kept in `folder` under its checksum."""
 
     def __init__(self, folder: Path) -> None:
         self._folder = folder
-        self._paths: dict[Download, Path] = {}
 
     def path(self, source: Download) -> Path:
-        if source not in self._paths:
-            target = self._folder / f"{len(self._paths)}.zip"
+        target = self._folder / source.sha256
+        if target.is_file() and sha256_of(target) == source.sha256:
+            logger.info("%s is already downloaded", source.url.rsplit("/", 1)[-1])
+        else:
             download(source, target)
-            self._paths[source] = target
-        return self._paths[source]
+        return target
 
 
-def fetch(source: Source, target: Path, zips: Zips) -> None:
+def fetch(source: Source, target: Path, downloads: Downloads) -> None:
     """Put the file from `source` at `target`, checked, unless it is already in place."""
     if target.is_file() and sha256_of(target) == source.sha256:
         logger.info("%s is already in place", target.name)
         return
     match source:
         case Download():
-            download(source, target)
+            shutil.copyfile(downloads.path(source), target)
         case FromZip(zip=archive, member=member):
             with (
-                zipfile.ZipFile(zips.path(archive)) as opened,
+                zipfile.ZipFile(downloads.path(archive)) as opened,
                 tempfile.TemporaryDirectory(dir=target.parent) as scratch,
             ):
                 partial = Path(scratch) / target.name
@@ -236,14 +238,17 @@ def manifest(package: ModelPackage) -> dict[str, object]:
 
 
 def install(
-    package: ModelPackage, packages_folder: Path, validator: Draft202012Validator, zips: Zips
+    package: ModelPackage,
+    packages_folder: Path,
+    validator: Draft202012Validator,
+    downloads: Downloads,
 ) -> None:
     contents = manifest(package)
     validator.validate(contents)
     folder = packages_folder / package.id / package.version
     folder.mkdir(parents=True, exist_ok=True)
     for path, source in package.files.items():
-        fetch(source, folder / path, zips)
+        fetch(source, folder / path, downloads)
     (folder / "package.json").write_text(json.dumps(contents, indent=2) + "\n", encoding="utf-8")
     logger.info("Installed %s %s in %s", package.id, package.version, packages_folder)
 
@@ -265,22 +270,27 @@ def main() -> None:
         default=list(RUNTIMES),
         help=f"Runtimes to include weights for, comma-separated (default: {','.join(RUNTIMES)})",
     )
+    parser.add_argument(
+        "--downloads", type=Path, help="a folder to keep downloads in, for the next run"
+    )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
 
     schema = json.loads(PACKAGE_SCHEMA.read_text(encoding="utf-8"))
     validator = Draft202012Validator(schema)
     args.out.mkdir(parents=True, exist_ok=True)
-    # The zips go to a temporary folder of their own, never into the packages folder, where
-    # the Engine would take any folder for a Package.
+    # Downloads go to a folder of their own, never into the packages folder, where the
+    # Engine would take any folder for a Package.
     with tempfile.TemporaryDirectory() as scratch:
-        zips = Zips(Path(scratch))
+        folder = args.downloads or Path(scratch)
+        folder.mkdir(parents=True, exist_ok=True)
+        downloads = Downloads(folder)
         for package in PACKAGES:
             selected = for_runtimes(package, args.runtimes)
             if selected is None:
                 logger.info("Skipping %s: it has no weights for %s", package.id, args.runtimes)
             else:
-                install(selected, args.out, validator, zips)
+                install(selected, args.out, validator, downloads)
 
 
 if __name__ == "__main__":

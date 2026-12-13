@@ -40,6 +40,9 @@ class SpanTorch:
         net.fuse()
         self._net, self._device = place_network(net, device.id)
 
+    def end_image(self) -> None:
+        """PyTorch gives back each tile's memory after the tile."""
+
     def upscale_tile(self, tile: Image) -> Image:
         import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
 
