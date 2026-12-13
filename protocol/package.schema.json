@@ -2,12 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://mintmancer.invalid/package.schema.json",
   "title": "MintMancer Package manifest (package.json)",
-  "description": "The manifest at the root of an installed Package: `<packages folder>/<id>/<version>/package.json`. A Package carries files and this description of them, never MintMancer code. Every path in the manifest is relative to the Package's folder, uses forward slashes, and names a file listed in `files` (a Runtime package's `import_paths` name folders). The Engine reads manifests read-only and checks that the files are present; it does not compute checksums at startup. A Model's weights checksum is checked when the Model loads.",
+  "description": "The manifest at the root of an installed Package: `<packages folder>/<id>/<version>/package.json`. A Package carries files and this description of them, never MintMancer code. Every path in the manifest is relative to the Package's folder, uses forward slashes, and names a file listed in `files` (a Runtime package's `import_paths` name folders). The Engine reads manifests read-only and checks that the files are present; it does not compute checksums at startup. A Model's weights checksums are checked when the Model loads, for the Runtime it runs on.",
   "type": "object",
   "properties": {
     "format": {
-      "description": "The manifest format. Only 1 exists.",
-      "const": 1
+      "description": "The manifest format: 2. Format 1, which gave each Model one Runtime and one weights file, isn't read.",
+      "const": 2
     },
     "id": {
       "description": "The Package id. It equals the name of the Package's parent folder.",
@@ -98,7 +98,7 @@
       "type": "object",
       "properties": {
         "id": {
-          "description": "The license identifier: the SPDX identifier where one exists, for example `BSD-3-Clause`.",
+          "description": "The license identifier: an SPDX license expression, for example `BSD-3-Clause` or `MIT OR Apache-2.0`.",
           "type": "string",
           "minLength": 1
         },
@@ -113,6 +113,7 @@
       "additionalProperties": false
     },
     "Model": {
+      "description": "A Model, listed once whatever Runtimes it runs on.",
       "type": "object",
       "properties": {
         "id": {
@@ -121,16 +122,26 @@
           "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
         },
         "architecture": { "description": "For example `realesrgan`.", "$ref": "#/$defs/Name" },
-        "runtime": { "description": "For example `torch`.", "$ref": "#/$defs/Name" },
         "native_scale": { "type": "integer", "minimum": 1 },
         "content_type": {
           "description": "What the Model is trained for, for example `photo` or `anime`.",
           "$ref": "#/$defs/Name"
         },
         "license": { "$ref": "#/$defs/License" },
-        "weights": { "description": "The weights file.", "$ref": "#/$defs/RelativePath" }
+        "weights": {
+          "description": "The Model's weights for each Runtime it runs on, by Runtime id (for example `torch` or `ncnn`), in order of preference: the files that Runtime loads, for example one `.pth` for PyTorch, or a `.param` and a `.bin` for ncnn.",
+          "type": "object",
+          "minProperties": 1,
+          "propertyNames": { "$ref": "#/$defs/Name" },
+          "additionalProperties": {
+            "type": "array",
+            "minItems": 1,
+            "uniqueItems": true,
+            "items": { "$ref": "#/$defs/RelativePath" }
+          }
+        }
       },
-      "required": ["id", "architecture", "runtime", "native_scale", "content_type", "license", "weights"],
+      "required": ["id", "architecture", "native_scale", "content_type", "license", "weights"],
       "additionalProperties": false
     }
   }

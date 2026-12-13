@@ -18,6 +18,7 @@ from conftest import EngineProcess, assert_valid
 from package_folders import (
     FAKE_MODEL_PACKAGE,
     FAKE_RUNTIME,
+    FAKE_SPARE_RUNTIME,
     LICENSE_TEXT,
     fake_model,
     manifest_errors,
@@ -204,20 +205,61 @@ def test_a_model_whose_runtime_is_unavailable_is_unusable(
     assert by_id(result["packages"])[FAKE_MODEL_PACKAGE]["status"] == "ok"
     model = by_id(result["models"])["fake_x2"]
     assert model["status"] == "unusable"
-    assert model["reason"] == {"code": "runtime_unavailable", "params": {"runtime": FAKE_RUNTIME}}
+    assert model["runtimes"] == [FAKE_RUNTIME]
+    assert model["reason"] == {"code": "runtime_unavailable", "params": {}}
     assert_model_unavailable(engine, tmp_path, "fake_x2")
     assert_valid(engine.request(HELLO), "EngineHelloResponse")
+
+
+def _two_runtime_model(model_id: str = "fake_both") -> list[dict[str, Any]]:
+    """A Model with weights for both of the fake's Runtimes, and for one this Engine lacks."""
+    weights = {
+        "elsewhere": [f"elsewhere/{model_id}.bin"],
+        FAKE_RUNTIME: [f"fake/{model_id}.bin"],
+        FAKE_SPARE_RUNTIME: [f"fake_spare/{model_id}.param", f"fake_spare/{model_id}.bin"],
+    }
+    return [fake_model(model_id, 2, weights=weights)]
+
+
+@pytest.mark.parametrize("broken", [None, FAKE_RUNTIME, FAKE_SPARE_RUNTIME])
+def test_a_model_with_weights_for_several_runtimes_is_usable_when_one_of_them_is_available(
+    start_engine_with_fake: StartEngine, tmp_path: Path, packages_dir: Path, broken: str | None
+):
+    write_package(packages_dir, *model_manifest("both", models=_two_runtime_model()))
+    env = {} if broken is None else {f"MINTMANCER_{broken.upper()}_RUNTIME_BROKEN": "1"}
+    engine = start_engine_with_fake(env=env)
+
+    model = by_id(hello(engine)["models"])["fake_both"]
+
+    assert model["runtimes"] == ["elsewhere", FAKE_RUNTIME, FAKE_SPARE_RUNTIME]
+    assert model["status"] == "usable"
+    assert_valid(response_to(engine, job_run(tmp_path, "fake_both")), "JobRunResponse")
+
+
+def test_a_model_whose_runtimes_are_all_unavailable_is_unusable(
+    start_engine_with_fake: StartEngine, tmp_path: Path, packages_dir: Path
+):
+    write_package(packages_dir, *model_manifest("both", models=_two_runtime_model()))
+    engine = start_engine_with_fake(runtime_broken=1, spare_runtime_broken=1)
+
+    model = by_id(hello(engine)["models"])["fake_both"]
+
+    assert model["status"] == "unusable"
+    assert model["reason"] == {"code": "runtime_unavailable", "params": {}}
+    assert_model_unavailable(engine, tmp_path, "fake_both")
 
 
 def test_a_model_with_no_implementation_in_this_engine_is_unsupported(
     start_engine_with_fake: StartEngine, tmp_path: Path, packages_dir: Path
 ):
-    models = [fake_model("SwinIR_x4", 4, architecture="swinir", runtime="torch")]
+    weights = {"torch": ["SwinIR_x4.pth"], FAKE_RUNTIME: ["SwinIR_x4.bin"]}
+    models = [fake_model("SwinIR_x4", 4, architecture="swinir", weights=weights)]
     write_package(packages_dir, *model_manifest("swinir", models=models))
     engine = start_engine_with_fake()
 
     model = by_id(hello(engine)["models"])["SwinIR_x4"]
 
+    assert model["runtimes"] == ["torch", FAKE_RUNTIME]
     assert model["status"] == "unusable"
     assert model["reason"] == {"code": "unsupported", "params": {}}
     assert_model_unavailable(engine, tmp_path, "SwinIR_x4")
@@ -244,7 +286,7 @@ def test_a_supported_model_without_pytorch_waits_for_its_runtime(
         model = by_id(hello(engine)["models"])["a_x4"]
 
         assert model["status"] == "unusable"
-        assert model["reason"] == {"code": "runtime_unavailable", "params": {"runtime": "torch"}}
+        assert model["reason"] == {"code": "runtime_unavailable", "params": {}}
         assert_model_unavailable(engine, tmp_path, "a_x4")
     finally:
         engine.stop()
@@ -315,6 +357,16 @@ def _with_model(manifest: dict[str, Any], **changes: Any) -> dict[str, Any]:
     return {**manifest, "models": [{**manifest["models"][0], **changes}]}
 
 
+def _with_weights(manifest: dict[str, Any], *paths: Any) -> dict[str, Any]:
+    return _with_model(manifest, weights={FAKE_RUNTIME: list(paths)})
+
+
+def _format_1(manifest: dict[str, Any]) -> dict[str, Any]:
+    """`manifest` as format 1 wrote it: one Runtime and one weights file for each Model."""
+    model = {**manifest["models"][0], "runtime": FAKE_RUNTIME, "weights": "weights/fake_x2.bin"}
+    return {**manifest, "format": 1, "models": [model]}
+
+
 def _invalid_manifests() -> dict[str, dict[str, Any]]:
     manifest, _ = model_manifest("bad-models")
     runtime, _ = runtime_manifest("bad-models")
@@ -323,16 +375,29 @@ def _invalid_manifests() -> dict[str, dict[str, Any]]:
         "no files": _without(manifest, "files"),
         "no license": _without(manifest, "license"),
         "unknown kind": {**manifest, "kind": "plugin"},
-        "unknown format": {**manifest, "format": 2},
+        "unknown format": {**manifest, "format": 3},
+        "format 1": _format_1(manifest),
+        "format 1 Runtime package": {**runtime, "format": 1},
+        "format 2 with a format-1 Model": {**_format_1(manifest), "format": 2},
         "unknown key": {**manifest, "code": "print('hi')"},
         "Model package with a runtime": {**manifest, "runtime": runtime["runtime"]},
         "Runtime package with no runtime": _without(runtime, "runtime"),
         "Runtime with no import path or executable": {**runtime, "runtime": {"id": "fake"}},
         "bad checksum": {**manifest, "files": [{"path": "LICENSE.txt", "sha256": "abc"}]},
-        "path outside the Package": _with_model(manifest, weights="../outside.bin"),
-        "absolute path": _with_model(manifest, weights="/weights/fake_x2.bin"),
-        "drive path": _with_model(manifest, weights="C:/weights/fake_x2.bin"),
-        "backslash path": _with_model(manifest, weights="weights\\fake_x2.bin"),
+        "path outside the Package": _with_weights(manifest, "../outside.bin"),
+        "absolute path": _with_weights(manifest, "/weights/fake_x2.bin"),
+        "drive path": _with_weights(manifest, "C:/weights/fake_x2.bin"),
+        "backslash path": _with_weights(manifest, "weights\\fake_x2.bin"),
+        "weights as one path": _with_model(manifest, weights="weights/fake_x2.bin"),
+        "weights for no Runtime": _with_model(manifest, weights={}),
+        "a Runtime with no weights files": _with_weights(manifest),
+        "a weights file listed twice": _with_weights(
+            manifest, "weights/fake_x2.bin", "weights/fake_x2.bin"
+        ),
+        "a Runtime id that isn't a name": _with_model(
+            manifest, weights={"Fake!": ["weights/fake_x2.bin"]}
+        ),
+        "a Model with a runtime": _with_model(manifest, runtime=FAKE_RUNTIME),
         "native scale 0": _with_model(manifest, native_scale=0),
         "native scale as text": _with_model(manifest, native_scale="4"),
         "version not numeric": {**manifest, "compatible_engine": {"min": "one"}},
@@ -372,7 +437,7 @@ def _write_unreadable(folder: Path, case: str) -> None:
             folder.mkdir(parents=True)
             (folder / "package.json").write_bytes(b"\xff\xfe\x00{")
         case "a path not listed in files":
-            write_package(folder.parents[1], _with_model(manifest, weights="other.bin"), files)
+            write_package(folder.parents[1], _with_weights(manifest, "other.bin"), files)
         case "a folder that doesn't match its id":
             write_package(folder.parents[1], manifest, files, package_id="other-models")
         case _:

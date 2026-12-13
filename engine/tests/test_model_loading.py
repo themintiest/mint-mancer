@@ -13,7 +13,13 @@ import pytest
 from conftest import EngineProcess, assert_valid
 from gpu_memory import cuda_device, memory_held_elsewhere, require_torch
 from job_requests import HELLO, assert_job_failed, assert_no_output, job_run, run_job, write_image
-from package_folders import model_manifest, write_package
+from package_folders import (
+    FAKE_RUNTIME,
+    FAKE_SPARE_RUNTIME,
+    fake_model,
+    model_manifest,
+    write_package,
+)
 
 type StartEngine = Callable[..., EngineProcess]
 
@@ -48,6 +54,70 @@ def test_a_model_whose_weights_dont_match_their_checksum_is_unavailable(
     assert len(mismatch) == 1
     assert "fake_x2" in mismatch[0]
     assert "match" in mismatch[0]
+
+
+# A Model whose weights for the fake Runtime are two files, as ncnn's are, and for the
+# spare Runtime one file.
+TWO_FILE_WEIGHTS = {
+    FAKE_RUNTIME: ["weights/fake_x2.param", "weights/fake_x2.bin"],
+    FAKE_SPARE_RUNTIME: ["weights/fake_x2.spare"],
+}
+
+
+def install_with_altered(packages_dir: Path, altered: str) -> Path:
+    """`fake_x2`, with the weights of TWO_FILE_WEIGHTS, installed with the weights file
+    `altered` changed after its manifest was written."""
+    manifest, files = model_manifest(models=[fake_model("fake_x2", 2, weights=TWO_FILE_WEIGHTS)])
+    files[altered] = b"weights, altered"
+    write_package(packages_dir, manifest, files)
+    return packages_dir
+
+
+@pytest.mark.parametrize("altered", TWO_FILE_WEIGHTS[FAKE_RUNTIME])
+def test_every_weights_file_of_the_chosen_runtime_is_checked(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path, altered: str
+):
+    write_image(tmp_path / "input.png", 40, 30)
+    engine = start_engine_with_fake(packages=install_with_altered(packages_dir, altered))
+
+    _, response = run_job(engine, job_run(tmp_path, model="fake_x2"))
+
+    assert_job_failed(response, "model_unavailable")
+    assert_no_output(tmp_path)
+    assert loads(engine, "fake_x2") == 0
+    mismatch = [line for line in engine.log().splitlines() if "checksum" in line]
+    assert len(mismatch) == 1
+    assert Path(altered).name in mismatch[0]
+
+
+@pytest.mark.parametrize(
+    ("altered", "broken", "outcome"),
+    [
+        # The fake Runtime runs the Job, so only its files matter.
+        ("weights/fake_x2.spare", None, "succeeds"),
+        # With the fake Runtime unavailable, the spare Runtime runs it, with its own file.
+        ("weights/fake_x2.bin", FAKE_RUNTIME, "succeeds"),
+        ("weights/fake_x2.spare", FAKE_RUNTIME, "model_unavailable"),
+    ],
+)
+def test_only_the_weights_of_the_runtime_that_runs_the_job_are_checked(
+    start_engine_with_fake: StartEngine,
+    packages_dir: Path,
+    tmp_path: Path,
+    altered: str,
+    broken: str | None,
+    outcome: str,
+):
+    write_image(tmp_path / "input.png", 40, 30)
+    env = {} if broken is None else {f"MINTMANCER_{broken.upper()}_RUNTIME_BROKEN": "1"}
+    engine = start_engine_with_fake(packages=install_with_altered(packages_dir, altered), env=env)
+
+    _, response = run_job(engine, job_run(tmp_path, model="fake_x2"))
+
+    if outcome == "succeeds":
+        assert_valid(response, "JobRunResponse")
+    else:
+        assert_job_failed(response, outcome)
 
 
 def test_the_engine_keeps_running_after_a_checksum_mismatch(

@@ -1,7 +1,7 @@
 """Running real Models in `gpu` tests: their development Model packages, a photo-like sample
 image, and checking an upscaled result.
 
-A development Model package is built by `scripts/build_dev_model_package.py` into
+A development Model package is built by `scripts/build_model_packages.py` into
 `engine/.dev-packages/`. A test that needs one installs it into its own temporary packages
 folder, and is skipped when PyTorch or the package is missing.
 """
@@ -23,7 +23,7 @@ def install_dev_package(packages_dir: Path, package_id: str) -> Path:
     require_torch()
     manifests = sorted((DEV_PACKAGES / package_id).glob("*/package.json"))
     if not manifests:
-        pytest.skip(f"No development Model package {package_id}: build_dev_model_package.py")
+        pytest.skip(f"No development Model package {package_id}: build_model_packages.py")
     source = manifests[-1].parent
     manifest = json.loads(manifests[-1].read_text(encoding="utf-8"))
     files = {entry["path"]: (source / entry["path"]).read_bytes() for entry in manifest["files"]}

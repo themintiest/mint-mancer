@@ -6,19 +6,21 @@ PyTorch is imported only inside these functions, so the Engine starts without it
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Any
 
-from mintmancer_engine.architectures.contract import OutOfMemory
+from mintmancer_engine.architectures.contract import Model, OutOfMemory
 
 
-def read_network_weights(weights: Path) -> Mapping[str, Any]:
-    """The network's weights in a checkpoint, loaded with `weights_only=True`, so nothing in it
-    is unpickled. In a BasicSR checkpoint they are `params_ema` when there is one, as
-    Real-ESRGAN prefers, else `params`; any other checkpoint is the weights themselves."""
+def read_network_weights(model: Model) -> Mapping[str, Any]:
+    """The network's weights in the Model's one checkpoint file, loaded with
+    `weights_only=True`, so nothing in it is unpickled. In a BasicSR checkpoint they are
+    `params_ema` when there is one, as Real-ESRGAN prefers, else `params`; any other
+    checkpoint is the weights themselves."""
     import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
 
-    checkpoint = torch.load(weights, map_location="cpu", weights_only=True)
+    if len(model.weights) != 1:
+        raise ValueError(f"a PyTorch Model has one weights file, not {len(model.weights)}")
+    checkpoint = torch.load(model.weights[0].path, map_location="cpu", weights_only=True)
     for key in ("params_ema", "params"):
         if key in checkpoint:
             return checkpoint[key]

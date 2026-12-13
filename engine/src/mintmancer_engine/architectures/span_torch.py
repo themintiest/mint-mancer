@@ -33,7 +33,7 @@ class SpanTorch:
         self._device: Any = None  # torch.device
 
     def load(self, model: Model, device: DeviceFacts) -> None:
-        weights = read_network_weights(model.weights)
+        weights = read_network_weights(model)
         num_in_ch, num_out_ch, feature_channels = _network_sizes(weights, model.native_scale)
         net = build_span(num_in_ch, num_out_ch, feature_channels, upscale=model.native_scale)
         net.load_state_dict(weights, strict=True)

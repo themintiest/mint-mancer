@@ -12,6 +12,7 @@ from mintmancer_engine.architectures.contract import (
     Model,
     OutOfMemory,
     UpscalerFactory,
+    WeightsFile,
 )
 from mintmancer_engine.architectures.registry import REGISTRY
 from mintmancer_engine.architectures.runtimes import RUNTIME_CHECKS, RuntimeCheck
@@ -29,5 +30,6 @@ __all__ = [
     "RuntimeCheck",
     "TileUpscaler",
     "UpscalerFactory",
+    "WeightsFile",
     "tiled",
 ]
