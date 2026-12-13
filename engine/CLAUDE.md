@@ -31,11 +31,14 @@ The core Engine runs with no Runtime and no Model installed. It finds Models in 
 
    Any `uv sync` without `--inexact`, a plain `uv sync` included, removes it again; `uv sync --group torch-cuda` brings it back. The checks above keep it: neither `uv sync --inexact` nor `uv run` removes packages.
 
-2. **Model packages**: `scripts/build_dev_model_package.py` builds two Model packages, in the production format, into `engine/.dev-packages/` (gitignored): `realesrgan-x4plus` (`RealESRGAN_x4plus`, Real-ESRGAN) and `span-nomos8k-otf-medium` (`4xNomos8k_span_otf_medium`, SPAN). It downloads each one's weights and license, and checks each file against its pinned SHA-256:
+2. **Model packages**: `scripts/build_model_packages.py` builds two Model packages, in the production format (format 2: each Model listed once, with its weights files for each Runtime it runs on), into `engine/.dev-packages/` (gitignored): `realesrgan-x4plus` (`RealESRGAN_x4plus`, Real-ESRGAN, with weights for PyTorch and ncnn) and `span-nomos8k-otf-medium` (`4xNomos8k_span_otf_medium`, SPAN, with weights for PyTorch). It downloads each one's weights and license, and checks each file against its pinned SHA-256; the ncnn weights come from Real-ESRGAN's ncnn release zip, whose checksum is pinned too. `--runtimes` keeps only the weights of the Runtimes named (`torch`, `ncnn`), skipping a Package left with none, and `--out` names another packages folder:
 
    ```sh
-   uv run python scripts/build_dev_model_package.py
+   uv run python scripts/build_model_packages.py
+   uv run python scripts/build_model_packages.py --runtimes ncnn --out <packages folder>
    ```
+
+   A Model is usable when one of the Runtimes it has weights for is available and has an implementation for its Architecture; it runs on the first such Runtime in its manifest's order. The Engine reads format 2 only: rebuild development packages made by the script's earlier version.
 
    The Engine lists Packages sorted by id, and the App runs every Job with the first usable Model, so with both installed the App uses Real-ESRGAN. To try SPAN in the App, point `MINTMANCER_PACKAGES_DIR` at a folder that holds a copy of `span-nomos8k-otf-medium` alone. Give a new development Model package an id that sorts after `realesrgan-x4plus`, so it doesn't replace Real-ESRGAN in the App unnoticed.
 
