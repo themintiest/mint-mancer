@@ -464,6 +464,9 @@ void main() {
     for (final (name, content) in [
       ('of the wrong type', '{"device": 7}'),
       ('empty', '{"device": ""}'),
+      // Earlier versions named a GPU by its CUDA index; GPUs are now named by
+      // their hardware id, so such a choice can't name any Device any more.
+      ('an earlier version\'s CUDA index', '{"device": "cuda:0"}'),
     ]) {
       testWidgets('a saved choice that is $name means Automatic', (
         tester,

@@ -100,7 +100,8 @@ def _gpus() -> list[Device]:
 
 def _run_probe() -> list[PhysicalDevice] | DeviceReason:
     """The physical devices the probe found, or why there are none."""
-    command = [sys.executable, "-I", "-m", PROBE_MODULE]
+    # -B: the probe, like the Engine, writes no bytecode.
+    command = [sys.executable, "-I", "-B", "-m", PROBE_MODULE]
     try:
         result = subprocess.run(  # noqa: S603  # the Engine's own Python on a fixed module
             command,
