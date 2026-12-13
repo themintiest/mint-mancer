@@ -101,6 +101,9 @@ def test_the_model_on_the_cpu_matches_the_reference(
 
     progress = run(engine, tmp_path, 1, "cpu")
 
+    # Temporary, shown when the test fails: how the Job was tiled, and ncnn's options.
+    print("tiles:", [p["params"]["done"] for p in progress])  # noqa: T201
+    print(*(line for line in engine.log().splitlines() if "ncnn" in line), sep="\n")  # noqa: T201
     assert len(progress) >= 3
     assert "ncnn network loaded on cpu" in engine.log()
     reference = np.asarray(Image.open(CPU_REFERENCE).convert("RGB"))
