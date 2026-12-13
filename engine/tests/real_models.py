@@ -1,13 +1,18 @@
-"""Running real Models in `gpu` tests: their development Model packages, a photo-like sample
-image, and checking an upscaled result.
+"""Running real Models: their development Packages, a photo-like sample image, and checking
+an upscaled result.
 
-A development Model package is built by `scripts/build_model_packages.py` into
-`engine/.dev-packages/`. A test that needs one installs it into its own temporary packages
-folder, and is skipped when PyTorch or the package is missing.
+Development Model packages are built by `scripts/build_model_packages.py`, and the ncnn
+Runtime package by `scripts/build_runtime_packages.py`, into `engine/.dev-packages/`. A
+test that needs one installs it into its own temporary packages folder, and is skipped when
+it is missing, or when PyTorch is missing for a test on PyTorch. CI builds the ncnn Runtime
+package and the ncnn weights, and sets MINTMANCER_REQUIRE_DEV_PACKAGES so that a test fails
+instead of being skipped when one is missing.
 """
 
 import json
+import os
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -18,17 +23,55 @@ from PIL import Image, ImageDraw, ImageFilter
 DEV_PACKAGES = Path(__file__).resolve().parents[1] / ".dev-packages"
 
 
-def install_dev_package(packages_dir: Path, package_id: str) -> Path:
-    """Install the latest development Model package `package_id` into `packages_dir`."""
-    require_torch()
+def install_dev_package(packages_dir: Path, package_id: str, runtime: str = "torch") -> Path:
+    """Install the latest development Model package `package_id` into `packages_dir`, with
+    the weights of `runtime` only, so that its Model runs on that Runtime. For PyTorch, skip
+    when PyTorch isn't installed."""
+    if runtime == "torch":
+        require_torch()
+    copy_dev_package(packages_dir, package_id, runtime)
+    return packages_dir
+
+
+def install_ncnn(packages_dir: Path, model_package: str = "realesrgan-x4plus") -> list[Path]:
+    """Install the development ncnn Runtime package, and Model package `model_package` with
+    its ncnn weights only, into `packages_dir`. Returns the Runtime package's import-path
+    folders, as the App passes them."""
+    runtime = copy_dev_package(packages_dir, "ncnn")
+    install_dev_package(packages_dir, model_package, "ncnn")
+    manifest = json.loads((runtime / "package.json").read_text(encoding="utf-8"))
+    return [runtime / folder for folder in manifest["runtime"]["import_paths"]]
+
+
+def copy_dev_package(packages_dir: Path, package_id: str, runtime: str | None = None) -> Path:
+    """Install the latest development Package `package_id` into `packages_dir`, and return
+    its folder there. For a Model package, `runtime` keeps the weights of that Runtime only."""
     manifests = sorted((DEV_PACKAGES / package_id).glob("*/package.json"))
     if not manifests:
-        pytest.skip(f"No development Model package {package_id}: build_model_packages.py")
+        message = f"No development Package {package_id}: see engine/CLAUDE.md"
+        if os.environ.get("MINTMANCER_REQUIRE_DEV_PACKAGES"):
+            pytest.fail(message)
+        pytest.skip(message)
     source = manifests[-1].parent
     manifest = json.loads(manifests[-1].read_text(encoding="utf-8"))
+    if runtime is not None:
+        manifest = only_runtime(manifest, runtime)
     files = {entry["path"]: (source / entry["path"]).read_bytes() for entry in manifest["files"]}
-    write_package(packages_dir, manifest, files)
-    return packages_dir
+    return write_package(packages_dir, manifest, files)
+
+
+def only_runtime(manifest: dict[str, Any], runtime: str) -> dict[str, Any]:
+    """A Model package's manifest with the weights of `runtime` only."""
+    models = []
+    left_out: set[str] = set()
+    for model in manifest["models"]:
+        weights = model["weights"]
+        if runtime not in weights:
+            pytest.skip(f"{model['id']} has no weights for {runtime}")
+        left_out |= {path for r, paths in weights.items() if r != runtime for path in paths}
+        models.append({**model, "weights": {runtime: weights[runtime]}})
+    files = [entry for entry in manifest["files"] if entry["path"] not in left_out]
+    return {**manifest, "files": files, "models": models}
 
 
 def write_sample(path: Path, width: int, height: int) -> np.ndarray:

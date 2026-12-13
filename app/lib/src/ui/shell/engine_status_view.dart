@@ -80,7 +80,7 @@ class _DeviceCard extends StatelessWidget {
           : null,
       message: switch (fallback) {
         null => null,
-        CpuFallback.noNvidiaGpu => l10n.cpuWarningNoNvidiaGpu,
+        CpuFallback.noGpu => l10n.cpuWarningNoNvidiaGpu,
         CpuFallback.driverTooOld => l10n.cpuWarningDriverTooOld(
           choice.driverFound!,
           choice.driverRequired!,

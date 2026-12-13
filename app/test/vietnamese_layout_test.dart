@@ -190,10 +190,10 @@ void main() {
       hello: helloResult(
         devices: [
           {
-            'id': 'cuda',
-            'kind': 'cuda',
+            'id': 'gpu',
+            'kind': 'gpu',
             'status': 'unusable',
-            'reason': {'code': 'no_nvidia_gpu', 'params': <String, Object?>{}},
+            'reason': {'code': 'no_gpu', 'params': <String, Object?>{}},
           },
           {'id': 'cpu', 'kind': 'cpu', 'status': 'usable'},
         ],
@@ -203,8 +203,8 @@ void main() {
       hello: helloResult(
         devices: [
           {
-            'id': 'cuda',
-            'kind': 'cuda',
+            'id': 'gpu',
+            'kind': 'gpu',
             'status': 'unusable',
             'reason': {
               'code': 'detection_failed',
@@ -311,7 +311,7 @@ void main() {
     ('Device chosen in Settings', 'cpu', [usableGpu, cpu]),
     (
       'Device chosen in Settings unavailable, driver too old',
-      'cuda:0',
+      gpuId,
       [
         {
           ...usableGpu,

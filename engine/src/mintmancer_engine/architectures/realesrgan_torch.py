@@ -45,6 +45,9 @@ class RealEsrganTorch:
         self._net, self._device = place_network(net, device.id)
         self._scale = model.native_scale
 
+    def end_image(self) -> None:
+        """PyTorch gives back each tile's memory after the tile."""
+
     def upscale_tile(self, tile: Image) -> Image:
         with running_tile(self._device):
             return self._upscale(tile)

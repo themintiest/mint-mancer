@@ -100,6 +100,23 @@ def test_the_output_is_resampled_from_the_native_scale_to_the_target_scale(
     assert (output == (200, 40, 90)).all()
 
 
+def test_cpu_tiles_are_sized_from_the_free_memory(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    pixels = write_image(tmp_path / "input.png", 300, 280)
+    # Tiles of the usual CPU size need far more memory than the free RAM at 64 GiB per
+    # pixel, so the first tile is already of the smallest size, 32 px: 10 x 9 tiles. That
+    # many tiles never run out of memory first, which would also leave its log line.
+    engine = start_engine_with_fake(cpu_bytes_per_pixel=64 * 2**30)
+
+    notifications, response = run_job(engine, job_run(tmp_path))
+
+    assert_valid(response, "JobRunResponse")
+    assert np.array_equal(read_image(tmp_path / "output.png"), nearest(pixels, 2))
+    assert len(notifications) == 10 * 9
+    assert "Out of memory" not in engine.log()
+
+
 def test_tiles_shrink_after_out_of_memory_until_the_job_succeeds(
     start_engine_with_fake: StartEngine, tmp_path: Path
 ):

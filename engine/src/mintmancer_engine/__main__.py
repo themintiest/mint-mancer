@@ -49,8 +49,10 @@ def main() -> int:
     with engine_log(__version__) as protocol_out:
         # Imported once the log is set up, so that a failure to import is logged too.
         # Discovery imports nothing but the standard library.
+        from mintmancer_engine.devices import limit_dll_search
         from mintmancer_engine.packages import discover_packages, sound_import_paths
 
+        limit_dll_search()
         installed = discover_packages(packages_dir, __version__)
         # Before the Engine imports its own dependencies, so that its own site-packages
         # comes first for every module.

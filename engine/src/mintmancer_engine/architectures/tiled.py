@@ -8,7 +8,7 @@ memory. Progress is counted in input pixels, and cancellation is checked before 
 import logging
 import math
 from collections import deque
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -32,14 +32,19 @@ OVERLAP = 10
 # Tile sides, in input pixels.
 MIN_TILE = 32
 MAX_TILE = 1024
-# On the CPU memory is rarely the limit; a moderate fixed size keeps progress moving.
+# The largest tile on the CPU, where a tile takes seconds: a moderate size keeps progress
+# moving and cancellation prompt. Smaller when the free memory needs it.
 CPU_TILE = 256
-# Share of a GPU's free memory a tile may plan to use. The rest absorbs the estimate's
-# error and whatever else is using the GPU.
-GPU_MEMORY_SHARE = 0.5
+# Share of a Device's free memory a tile may plan to use. The rest absorbs the estimate's
+# error and whatever else is using the Device.
+MEMORY_SHARE = 0.5
 # A generic estimate of Device memory used per input pixel of a tile. An implementation
 # that knows better passes its own to tiled().
 DEFAULT_BYTES_PER_PIXEL = 16 * 1024
+
+# Device memory per input pixel of a tile: one figure for every Device, or one for each
+# Device kind (`gpu`, `cpu`).
+type BytesPerPixel = int | Mapping[str, int]
 
 
 class TileUpscaler(Protocol):
@@ -51,11 +56,17 @@ class TileUpscaler(Protocol):
         """Return `tile` enlarged by the Native scale. Raise OutOfMemory when it doesn't fit."""
         ...
 
+    def end_image(self) -> None:
+        """Called after the last tile of each image, whether it was done, failed or was
+        cancelled: let go of memory kept for the image's tiles."""
+        ...
+
 
 def tiled(
-    factory: Callable[[], TileUpscaler], *, bytes_per_pixel: int = DEFAULT_BYTES_PER_PIXEL
+    factory: Callable[[], TileUpscaler], *, bytes_per_pixel: BytesPerPixel = DEFAULT_BYTES_PER_PIXEL
 ) -> UpscalerFactory:
-    """Register a TileUpscaler as an ImageUpscaler."""
+    """Register a TileUpscaler as an ImageUpscaler. Its tiles are sized from the Job's
+    snapshot of the Device's free memory and `bytes_per_pixel`."""
 
     def make() -> ImageUpscaler:
         return _Tiled(factory(), bytes_per_pixel)
@@ -63,11 +74,17 @@ def tiled(
     return make
 
 
-def initial_tile_size(device: DeviceFacts, bytes_per_pixel: int) -> int:
+def initial_tile_size(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> int:
+    largest = CPU_TILE if device.kind == "cpu" else MAX_TILE
     if device.free_memory_bytes is None:
-        return CPU_TILE
-    side = math.isqrt(int(device.free_memory_bytes * GPU_MEMORY_SHARE) // bytes_per_pixel)
-    return max(MIN_TILE, min(MAX_TILE, side))
+        return min(largest, CPU_TILE)
+    per_pixel = (
+        bytes_per_pixel
+        if isinstance(bytes_per_pixel, int)
+        else bytes_per_pixel.get(device.kind, DEFAULT_BYTES_PER_PIXEL)
+    )
+    side = math.isqrt(int(device.free_memory_bytes * MEMORY_SHARE) // per_pixel)
+    return max(MIN_TILE, min(largest, side))
 
 
 @dataclass(frozen=True)
@@ -93,7 +110,7 @@ class _Region:
 
 
 class _Tiled:
-    def __init__(self, tiles: TileUpscaler, bytes_per_pixel: int) -> None:
+    def __init__(self, tiles: TileUpscaler, bytes_per_pixel: BytesPerPixel) -> None:
         self._tiles = tiles
         self._bytes_per_pixel = bytes_per_pixel
         self._scale = 0
@@ -106,11 +123,19 @@ class _Tiled:
         height, width, channels = image.shape
         scale = self._scale
         output = np.empty((height * scale, width * scale, channels), dtype=np.float32)
-        total = height * width
-        done = 0
         # Sized for each Job's own snapshot of free memory: what other programs use can
         # change between the Jobs of one loaded Model.
         tile = initial_tile_size(ctx.device, self._bytes_per_pixel)
+        try:
+            self._upscale_regions(image, output, ctx, tile)
+        finally:
+            self._tiles.end_image()
+        return output
+
+    def _upscale_regions(self, image: Image, output: Image, ctx: Context, tile: int) -> None:
+        height, width = image.shape[:2]
+        total = height * width
+        done = 0
         pending = deque([_Region(0, 0, width, height)])
         while pending:
             ctx.raise_if_cancelled()
@@ -131,7 +156,6 @@ class _Tiled:
                 continue
             done += region.area
             ctx.report(done, total)
-        return output
 
     def _upscale_region(self, image: Image, output: Image, region: _Region) -> None:
         height, width = image.shape[:2]

@@ -288,7 +288,7 @@ void main() {
       expect(job['task'], 'image_upscaling');
       expect(job['input_path'], endsWith('photo.jpg'));
       expect(job['model'], 'RealESRGAN_x4plus');
-      expect(job['device'], 'cuda:0');
+      expect(job['device'], gpuId);
       expect(job['params'], {'target_scale': 3, 'output_format': 'png'});
       final output = job['output_path']! as String;
       expect(output, startsWith(workingFolder.absolute.path));
@@ -318,13 +318,10 @@ void main() {
         hello: helloResult(
           devices: [
             {
-              'id': 'cuda',
-              'kind': 'cuda',
+              'id': 'gpu',
+              'kind': 'gpu',
               'status': 'unusable',
-              'reason': {
-                'code': 'no_nvidia_gpu',
-                'params': <String, Object?>{},
-              },
+              'reason': {'code': 'no_gpu', 'params': <String, Object?>{}},
             },
             cpu,
           ],

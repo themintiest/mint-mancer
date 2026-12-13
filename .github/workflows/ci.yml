@@ -45,7 +45,30 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run pyright
+      # The real RealESRGAN_x4plus on ncnn, on the CPU: the ncnn Runtime package and the
+      # Model's ncnn weights, built by the same scripts as on a development machine. Their
+      # downloads are cached under their pinned checksums, so a run doesn't need GitHub
+      # Releases to be reachable once they are cached.
+      - name: Pinned checksums of the ncnn downloads
+        id: pins
+        shell: bash
+        run: |
+          wheel=$(uv export --frozen --only-group ncnn --no-emit-project --no-header \
+            --no-annotate | grep -o 'sha256:[0-9a-f]*' | sort | sha256sum | cut -c1-16)
+          zips=$(grep -o '"[0-9a-f]\{64\}"' scripts/build_model_packages.py | sort \
+            | sha256sum | cut -c1-16)
+          echo "key=ncnn-downloads-$wheel-$zips" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: ${{ steps.pins.outputs.key }}
+      - run: uv run python scripts/build_runtime_packages.py --downloads "${{ runner.temp }}/downloads"
+      - run: uv run python scripts/build_model_packages.py --runtimes ncnn --downloads "${{ runner.temp }}/downloads"
       - run: uv run pytest
+        env:
+          # A test of a real Model fails, instead of being skipped, when its development
+          # Package is missing.
+          MINTMANCER_REQUIRE_DEV_PACKAGES: "1"
 
   dco:
     name: DCO sign-off

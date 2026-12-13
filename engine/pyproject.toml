@@ -18,6 +18,12 @@ dev = [
     "pytest>=8",
     "ruff>=0.17.6",
 ]
+# The ncnn wheel that scripts/build_runtime_packages.py builds the ncnn Runtime package from,
+# pinned here with its hashes. Never synced into the Engine's environment: the Engine finds
+# ncnn only through a Runtime package's `--import-path`.
+ncnn = [
+    "ncnn==1.0.20261020",
+]
 # PyTorch with CUDA 12.8 for development on a GPU (Blackwell GPUs need cu128 or newer).
 # Optional: the core Engine needs none of it, and CI never installs it.
 # Install with `uv sync --group torch-cuda`.

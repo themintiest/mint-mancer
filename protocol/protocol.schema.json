@@ -74,18 +74,32 @@
     },
 
     "Device": {
-      "description": "A Device. The App treats `id` as opaque and passes it back unchanged. A `cuda` entry with no `name` stands for the absence of a usable NVIDIA GPU (reason `no_nvidia_gpu` or `detection_failed`).",
+      "description": "A Device: one GPU or the CPU. A GPU's `id` is its Vulkan `deviceUUID` (for NVIDIA, its CUDA UUID); the CPU's is `cpu`. The App treats `id` as opaque and passes it back unchanged. A `gpu` entry with no `name` stands for the absence of GPUs (reason `no_gpu`, `no_vulkan_driver` or `detection_failed`). A Device is usable when an available Runtime can use it.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1 },
-        "kind": { "enum": ["cuda", "cpu"] },
+        "kind": { "enum": ["gpu", "cpu"] },
         "name": { "type": "string", "minLength": 1 },
         "memory_bytes": {
-          "description": "Total memory of a GPU.",
+          "description": "The size of a GPU's device-local memory.",
           "type": "integer",
           "minimum": 0
         },
-        "driver_version": { "type": "string", "minLength": 1 },
+        "vendor_id": {
+          "description": "A GPU's PCI vendor id, as Vulkan reports it, for example 4318 (0x10DE) for NVIDIA.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "device_id": {
+          "description": "A GPU's PCI device id, as Vulkan reports it.",
+          "type": "integer",
+          "minimum": 0
+        },
+        "driver_version": {
+          "description": "An NVIDIA GPU's driver version, as nvidia-smi reports it.",
+          "type": "string",
+          "minLength": 1
+        },
         "status": { "enum": ["usable", "unusable"] },
         "reason": { "$ref": "#/$defs/DeviceReason" }
       },
@@ -97,20 +111,70 @@
     },
 
     "DeviceReason": {
-      "description": "Why a Device is unusable.",
+      "description": "Why a Device is unusable: why there is no GPU, or else why no available Runtime can use it, as the first available Runtime that refuses it says.",
       "oneOf": [
         {
-          "description": "No NVIDIA GPU was found.",
+          "description": "No GPU was found. Only on the `gpu` entry with no `name`.",
           "type": "object",
           "properties": {
-            "code": { "const": "no_nvidia_gpu" },
+            "code": { "const": "no_gpu" },
             "params": { "type": "object", "additionalProperties": false }
           },
           "required": ["code", "params"],
           "additionalProperties": false
         },
         {
-          "description": "The NVIDIA driver is older than the Engine needs.",
+          "description": "No Vulkan driver is installed, or it finds no GPU it supports, so no GPU can be used. Only on the `gpu` entry with no `name`.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "no_vulkan_driver" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "Detecting the GPUs failed: the Vulkan probe crashed, hung or failed. Only on the `gpu` entry with no `name`. Technical detail goes to the Engine's log only.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "detection_failed" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "No Runtime is available, so nothing can use this Device.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "runtime_unavailable" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "ncnn, the first available Runtime that refuses this GPU, needs FP16 storage or arithmetic on it, and the GPU's Vulkan driver offers neither.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "no_fp16" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "PyTorch, the first available Runtime that refuses this GPU, can't use it: it isn't an NVIDIA GPU, or this PyTorch has no CUDA.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "no_cuda" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "PyTorch, the only available Runtime that could use this NVIDIA GPU, needs a newer driver for its CUDA build.",
           "type": "object",
           "properties": {
             "code": { "const": "driver_too_old" },
@@ -123,16 +187,6 @@
               "required": ["found", "required"],
               "additionalProperties": false
             }
-          },
-          "required": ["code", "params"],
-          "additionalProperties": false
-        },
-        {
-          "description": "An NVIDIA driver is installed, but GPU detection failed. Technical detail goes to the Engine's log only.",
-          "type": "object",
-          "properties": {
-            "code": { "const": "detection_failed" },
-            "params": { "type": "object", "additionalProperties": false }
           },
           "required": ["code", "params"],
           "additionalProperties": false

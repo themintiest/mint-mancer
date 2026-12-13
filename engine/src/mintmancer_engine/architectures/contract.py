@@ -40,10 +40,12 @@ class Model:
 
 @dataclass(frozen=True)
 class DeviceFacts:
-    """The Device a Model runs on, as plain data. `id` is opaque to everything but its Runtime.
+    """The Device a Model runs on, as plain data: the hardware, whatever Runtime reaches it.
 
-    `free_memory_bytes` is a snapshot taken before the Job (None when unknown, as for the
-    CPU). It is a hint for sizing work, not a guarantee.
+    `id` is a GPU's Vulkan `deviceUUID`, or `cpu`; each Runtime maps it to its own way of
+    naming the Device. `kind` is `gpu` or `cpu`. `free_memory_bytes` is a snapshot taken
+    before the Job: free GPU memory, or available RAM for the CPU (None when unknown). It is
+    a hint for sizing work, not a guarantee.
     """
 
     id: str

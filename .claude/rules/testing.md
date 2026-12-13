@@ -10,12 +10,13 @@ Test behaviour through the two public seams, and assert only on what the other s
 
 ## Seam 2: the upscaling contract
 
-- The Engine's tests use a fake upscaler, a nearest-neighbour upscaler registered through `tiled()`, so the whole suite runs on CPU. It lives in `engine/tests/fakes/` and is injected into the real Engine process as `sitecustomize` through `PYTHONPATH`, so the Engine carries no test code. It registers its own Runtime, `fake`, whose check can be made to fail; its Models come from a Model package that the tests install, as every Model does. It can simulate running out of memory above a tile size, slow tiles, unexpected failures and an unavailable Runtime.
-- A test that needs a real GPU or real Model weights is marked `@pytest.mark.gpu`. It is skipped by default; run it with `uv run pytest -m gpu`.
+- The Engine's tests use a fake upscaler, a nearest-neighbour upscaler registered through `tiled()`, so the whole suite runs on CPU. It lives in `engine/tests/fakes/` and is injected into the real Engine process as `sitecustomize` through `PYTHONPATH`, so the Engine carries no test code. It registers its own Runtime, `fake`, whose check can be made to fail; its Models come from a Model package that the tests install, as every Model does. It can simulate running out of memory above a tile size, slow tiles, unexpected failures, an unavailable Runtime and a Runtime that can use only the CPU. To give the Engine hardware the machine doesn't have, it can also replace the two fixed tools the Engine starts, the Vulkan probe and `nvidia-smi`, with scripts of its own: a probe that crashes, hangs or reports given GPUs, and an `nvidia-smi` that reports given drivers.
+- A test that needs a real GPU or PyTorch is marked `@pytest.mark.gpu`. It is skipped by default; run it with `uv run pytest -m gpu`.
+- The real `RealESRGAN_x4plus` on ncnn on the CPU is not marked: it runs in CI, which builds the ncnn Runtime package and the Model's ncnn weights first. Like every test of a real Model, it installs development Packages into its temporary packages folder, and is skipped where they aren't built, except in CI (`MINTMANCER_REQUIRE_DEV_PACKAGES`), where it fails.
 
 ## Fakes
 
-Fakes stand in at exactly two points: the upscaling contract (Engine) and the Engine process (App). Everything else is real.
+Fakes stand in at exactly two points: the upscaling contract (Engine) and the Engine process (App), plus the Engine's fixed tools that report hardware, which the fake upscaler replaces. Everything else is real.
 
 ## Bugs
 

@@ -1,24 +1,38 @@
-"""Device detection, with no Runtime installed.
+"""Device detection, with no Runtime installed: hardware facts only.
 
-NVIDIA GPUs are found with ``nvidia-smi``, which every NVIDIA driver installs. It
-reports each GPU's name, total memory and the driver version without CUDA or a
-Runtime. The CPU is always a usable Device.
+A Device is the hardware: one GPU, or the CPU. GPUs come from the Vulkan probe, a child
+process that runs once at startup (`vulkan_probe`), and a GPU's id is its Vulkan
+`deviceUUID`, which for NVIDIA equals the CUDA UUID. Physical devices of type CPU are left
+out: the CPU is its own Device, `cpu`. `nvidia-smi` adds what only NVIDIA's driver says:
+its version. Which Runtimes can use which Devices is for each Runtime's check to say.
 """
 
+import json
 import logging
 import os
 import platform
 import subprocess
+import sys
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from mintmancer_engine.devices.vulkan_api import PhysicalDevice
+from mintmancer_engine.devices.vulkan_devices import allow_in_process_vulkan
+
 logger = logging.getLogger(__name__)
 
-# The oldest Windows driver that supports CUDA 12.8 (GA), the CUDA version of the
-# PyTorch build MintMancer uses. Older drivers can't run that build.
-MIN_DRIVER_VERSION = "570.65"
-
+PROBE_MODULE = "mintmancer_engine.devices.vulkan_probe"
+# The probe takes about 0.15 s; the margin covers a slow first driver load.
+_PROBE_TIMEOUT_SECONDS = 10
 _NVIDIA_SMI_TIMEOUT_SECONDS = 15
+# For a Job's free-memory snapshot, which takes about 30 ms: when it takes far longer, the
+# Job goes on with Vulkan's figure alone.
+_NVIDIA_SMI_SNAPSHOT_TIMEOUT_SECONDS = 3
+NVIDIA = 0x10DE
+
+GPU = "gpu"
+CPU = "cpu"
 
 
 @dataclass(frozen=True)
@@ -29,23 +43,134 @@ class DeviceReason:
 
 @dataclass(frozen=True)
 class Device:
+    """A Device and its hardware facts.
+
+    `reason` is set only on the entry that stands for the GPUs that weren't found, which has
+    no name: why there is none. The FP16 features are a GPU's, as the probe reports them.
+    """
+
     id: str
     kind: str
     name: str | None = None
     memory_bytes: int | None = None
-    # Free memory when the Devices were detected: a snapshot, for sizing a Job's work.
-    free_memory_bytes: int | None = None
+    vendor_id: int | None = None
+    device_id: int | None = None
+    vulkan_api_version: int | None = None
+    fp16_storage: bool = False
+    fp16_arithmetic: bool = False
+    # The NVIDIA driver's version, from nvidia-smi.
     driver_version: str | None = None
     reason: DeviceReason | None = None
 
-    @property
-    def usable(self) -> bool:
-        return self.reason is None
-
 
 def detect_devices() -> list[Device]:
-    """Every detected Device: NVIDIA GPUs (or why there is none), then the CPU."""
-    return [*_detect_nvidia_gpus(), _cpu()]
+    """Every Device: the GPUs the Vulkan probe found (or why there is none), then the CPU."""
+    return [*_gpus(), Device(id=CPU, kind=CPU, name=_cpu_name())]
+
+
+def _gpus() -> list[Device]:
+    probed = _run_probe()
+    if isinstance(probed, DeviceReason):
+        return [Device(id=GPU, kind=GPU, reason=probed)]
+    allow_in_process_vulkan()
+    # Discrete GPUs first: the loader lists the one that drives the display first, often an
+    # integrated GPU on a laptop, and the App offers the first usable GPU.
+    gpus = sorted((d for d in probed if d.type != "cpu"), key=lambda d: d.type != "discrete")
+    if not gpus:
+        return [Device(id=GPU, kind=GPU, reason=DeviceReason("no_gpu"))]
+    drivers = _nvidia_driver_versions() if any(d.vendor_id == NVIDIA for d in gpus) else {}
+    for gpu in gpus:
+        logger.info("GPU %s: %s (%s)", gpu.uuid, gpu.name, gpu.type)
+    return [
+        Device(
+            id=gpu.uuid,
+            kind=GPU,
+            name=gpu.name,
+            memory_bytes=gpu.heap_bytes,
+            vendor_id=gpu.vendor_id,
+            device_id=gpu.device_id,
+            vulkan_api_version=gpu.api_version,
+            fp16_storage=gpu.fp16_storage,
+            fp16_arithmetic=gpu.fp16_arithmetic,
+            driver_version=drivers.get(gpu.uuid),
+        )
+        for gpu in gpus
+    ]
+
+
+def _run_probe() -> list[PhysicalDevice] | DeviceReason:
+    """The physical devices the probe found, or why there are none."""
+    # -B: the probe, like the Engine, writes no bytecode.
+    command = [sys.executable, "-I", "-B", "-m", PROBE_MODULE]
+    try:
+        result = subprocess.run(  # noqa: S603  # the Engine's own Python on a fixed module
+            command,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=_PROBE_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        logger.warning("The Vulkan probe didn't finish within %s s", _PROBE_TIMEOUT_SECONDS)
+        return DeviceReason("detection_failed")
+    except OSError:
+        logger.exception("The Vulkan probe could not be run")
+        return DeviceReason("detection_failed")
+    if result.returncode != 0:
+        logger.warning(
+            "The Vulkan probe exited with %s: %s", _exit_code(result.returncode), result.stderr
+        )
+        return DeviceReason("detection_failed")
+    try:
+        # The probe's report is its last line; a driver may have printed before it.
+        lines = [line for line in result.stdout.splitlines() if line.strip()]
+        return _parse_probe(json.loads(lines[-1] if lines else ""))
+    except (ValueError, TypeError, KeyError):
+        logger.exception("Unexpected output from the Vulkan probe: %r", result.stdout)
+        return DeviceReason("detection_failed")
+
+
+def _parse_probe(output: Mapping[str, object]) -> list[PhysicalDevice] | DeviceReason:
+    if "unavailable" in output:
+        logger.info("Vulkan is unavailable: %s", output.get("detail"))
+        no_driver = output["unavailable"] == "no_vulkan_driver"
+        return DeviceReason("no_vulkan_driver" if no_driver else "detection_failed")
+    devices = output["devices"]
+    if not isinstance(devices, list):
+        raise TypeError("devices must be a list")
+    return [_physical_device(entry) for entry in devices]  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]  # checked field by field
+
+
+def _physical_device(entry: Mapping[str, object]) -> PhysicalDevice:
+    def typed[T](name: str, kind: type[T]) -> T:
+        value = entry[name]
+        if not isinstance(value, kind) or (kind is int and isinstance(value, bool)):
+            raise TypeError(f"{name} must be {kind.__name__}")
+        return value
+
+    def optional_int(name: str) -> int | None:
+        return None if entry[name] is None else typed(name, int)
+
+    return PhysicalDevice(
+        uuid=typed("uuid", str),
+        type=typed("type", str),
+        vendor_id=typed("vendor_id", int),
+        device_id=typed("device_id", int),
+        name=typed("name", str),
+        api_version=typed("api_version", int),
+        fp16_storage=typed("fp16_storage", bool),
+        fp16_arithmetic=typed("fp16_arithmetic", bool),
+        heap_index=optional_int("heap_index"),
+        heap_bytes=optional_int("heap_bytes"),
+        memory_budget=typed("memory_budget", bool),
+    )
+
+
+def _exit_code(code: int) -> str:
+    """An exit code as Windows writes it: an NTSTATUS such as 0xC0000005 in hex."""
+    return f"0x{code & 0xFFFFFFFF:08X}" if code < 0 or code > 0xFFFF else str(code)
 
 
 def _nvidia_smi_path() -> Path | None:
@@ -59,64 +184,51 @@ def _nvidia_smi_path() -> Path | None:
     return next((path for path in candidates if path.is_file()), None)
 
 
-def _detect_nvidia_gpus() -> list[Device]:
+def _nvidia_driver_versions() -> dict[str, str]:
+    """The NVIDIA driver's version for each NVIDIA GPU, by its UUID; empty when unknown."""
+    return _query_nvidia_smi("driver_version", _NVIDIA_SMI_TIMEOUT_SECONDS)
+
+
+def nvidia_free_memory_bytes(uuid: str) -> int | None:
+    """The free memory of the NVIDIA GPU with this UUID, as its driver reports it, counting
+    what every process uses. None when nvidia-smi is missing, fails, is slow or doesn't
+    list the GPU."""
+    free = _query_nvidia_smi("memory.free", _NVIDIA_SMI_SNAPSHOT_TIMEOUT_SECONDS).get(uuid)
+    try:
+        return None if free is None else int(free.removesuffix(" MiB")) * 1024 * 1024
+    except ValueError:
+        logger.warning("Unexpected free memory from nvidia-smi: %r", free)
+        return None
+
+
+def _query_nvidia_smi(field: str, timeout: float) -> dict[str, str]:
+    """nvidia-smi's value of `field` for each NVIDIA GPU, by its UUID; empty when unknown."""
     smi = _nvidia_smi_path()
     if smi is None:
-        return [Device(id="cuda", kind="cuda", reason=DeviceReason("no_nvidia_gpu"))]
+        logger.warning("nvidia-smi isn't installed")
+        return {}
     try:
         result = subprocess.run(  # noqa: S603  # fixed executable and arguments, no shell
-            [
-                str(smi),
-                "--query-gpu=index,name,memory.total,memory.free,driver_version",
-                "--format=csv,noheader,nounits",
-            ],
+            [str(smi), f"--query-gpu=uuid,{field}", "--format=csv,noheader"],
+            stdin=subprocess.DEVNULL,
             capture_output=True,
-            text=True,
-            timeout=_NVIDIA_SMI_TIMEOUT_SECONDS,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
             check=False,
         )
     except (OSError, subprocess.TimeoutExpired):
         logger.exception("nvidia-smi could not be run")
-        return [Device(id="cuda", kind="cuda", reason=DeviceReason("detection_failed"))]
-
+        return {}
     if result.returncode != 0:
-        # nvidia-smi exits non-zero when the driver finds no GPU, or when the driver is
-        # broken. Both mean there is no usable NVIDIA GPU; the log keeps the detail.
         logger.warning("nvidia-smi exited with %s: %s", result.returncode, result.stdout.strip())
-        return [Device(id="cuda", kind="cuda", reason=DeviceReason("detection_failed"))]
-
-    try:
-        gpus = [_parse_gpu_line(line) for line in result.stdout.splitlines() if line.strip()]
-    except ValueError:
-        logger.exception("Unexpected nvidia-smi output: %r", result.stdout)
-        return [Device(id="cuda", kind="cuda", reason=DeviceReason("detection_failed"))]
-    if not gpus:
-        return [Device(id="cuda", kind="cuda", reason=DeviceReason("no_nvidia_gpu"))]
-    return gpus
-
-
-def _parse_gpu_line(line: str) -> Device:
-    index, name, memory_mib, free_mib, driver = (part.strip() for part in line.split(","))
-    reason = None
-    if _version_key(driver) < _version_key(MIN_DRIVER_VERSION):
-        reason = DeviceReason("driver_too_old", {"found": driver, "required": MIN_DRIVER_VERSION})
-    return Device(
-        id=f"cuda:{int(index)}",
-        kind="cuda",
-        name=name,
-        memory_bytes=int(memory_mib) * 1024 * 1024,
-        free_memory_bytes=int(free_mib) * 1024 * 1024,
-        driver_version=driver,
-        reason=reason,
-    )
-
-
-def _version_key(version: str) -> tuple[int, ...]:
-    return tuple(int(part) for part in version.split("."))
-
-
-def _cpu() -> Device:
-    return Device(id="cpu", kind="cpu", name=_cpu_name())
+        return {}
+    values: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        uuid, _, value = line.partition(",")
+        if value.strip():
+            values[uuid.strip().lower().removeprefix("gpu-")] = value.strip()
+    return values
 
 
 def _cpu_name() -> str:

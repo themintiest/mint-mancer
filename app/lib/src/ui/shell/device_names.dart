@@ -8,7 +8,7 @@ String deviceName(AppLocalizations l10n, Device device) {
   final name =
       device.name ??
       switch (device.kind) {
-        DeviceKind.cuda => l10n.deviceGpuUnnamed,
+        DeviceKind.gpu => l10n.deviceGpuUnnamed,
         _ => l10n.deviceUnnamed,
       };
   final memory = device.memoryBytes;

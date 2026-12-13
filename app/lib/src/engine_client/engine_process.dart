@@ -30,9 +30,9 @@ abstract interface class EngineProcess {
 typedef EngineStarter = Future<EngineProcess> Function();
 
 /// Starts the Engine's process as [launch] says: [EngineLaunch.python] with
-/// [EngineLaunch.arguments] in [EngineLaunch.workingDirectory], and
-/// [EngineLaunch.environment] on top of the App's own environment. Throws
-/// [ProcessException] when it can't be started.
+/// [EngineLaunch.arguments] in [EngineLaunch.workingDirectory], with exactly
+/// [EngineLaunch.environment] as its environment. Throws [ProcessException]
+/// when it can't be started.
 ///
 /// Tests replace it with a fake Engine.
 typedef EngineSpawn = Future<EngineProcess> Function(EngineLaunch launch);
@@ -99,6 +99,7 @@ class EngineLaunch {
     required this.packagesFolder,
     required this.packagesSource,
     this.runtimePackages = const [],
+    this.appEnvironment = const {},
   });
 
   /// The absolute path to the Python interpreter.
@@ -113,6 +114,10 @@ class EngineLaunch {
   /// The installed Runtime packages read in [packagesFolder], by id: those
   /// on the import path and those skipped.
   final List<RuntimePackage> runtimePackages;
+
+  /// The App's own environment variables, which the Engine inherits except
+  /// for [removedVariables].
+  final Map<String, String> appEnvironment;
 
   /// The folder the Engine starts in: [python]'s own, so that native code
   /// that loads a DLL by name never finds one in the folder the App happened
@@ -134,11 +139,25 @@ class EngineLaunch {
       for (final folder in package.importPaths) ...['--import-path', folder],
   ];
 
-  /// The environment variables set for the Engine, on top of the App's own:
-  /// none. Isolated mode ignores every `PYTHON*` variable, so the Engine's
-  /// import path comes from [arguments] alone.
-  Map<String, String> get environment => const {};
+  /// The Engine's whole environment: the App's own, without
+  /// [removedVariables]. Isolated mode ignores every `PYTHON*` variable, so
+  /// the Engine's import path comes from [arguments] alone.
+  Map<String, String> get environment => {
+    for (final MapEntry(:key, :value) in appEnvironment.entries)
+      if (!removedVariables.contains(key.toUpperCase())) key: value,
+  };
 }
+
+/// The environment variables the Engine is started without, by their names in
+/// capitals (Windows ignores their case). Each makes ncnn load a Vulkan driver
+/// DLL itself, which bypasses the Vulkan loader that the Engine checked its
+/// GPUs through. They are removed, not set empty: an empty variable is still
+/// set.
+const removedVariables = {
+  'VK_ICD_FILENAMES',
+  'VK_DRIVER_FILES',
+  'NCNN_VULKAN_DRIVER',
+};
 
 /// Why the Engine failed before its handshake completed, or why an Engine
 /// that had completed it stopped.
@@ -248,6 +267,7 @@ EngineStarter engineProcessStarter({
     packagesFolder: packagesFolder,
     packagesSource: packagesSource,
     runtimePackages: await readRuntimePackages(packagesFolder),
+    appEnvironment: variables,
   );
   try {
     return await spawn(launch);
@@ -324,6 +344,7 @@ Future<EngineProcess> spawnEngineProcess(EngineLaunch launch) async {
       launch.arguments,
       workingDirectory: launch.workingDirectory,
       environment: launch.environment,
+      includeParentEnvironment: false,
     ),
     launch,
   );

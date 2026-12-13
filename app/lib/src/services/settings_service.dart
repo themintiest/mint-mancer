@@ -58,6 +58,9 @@ class Settings {
       const Settings().lastWorkspace,
     ),
     device: switch (json['device']) {
+      // Earlier versions named a GPU by its CUDA index (`cuda:0`); GPUs are
+      // now named by their hardware id, so such a choice names no Device.
+      final String id when id.startsWith('cuda:') => null,
       final String id when id.isNotEmpty => id,
       _ => null,
     },

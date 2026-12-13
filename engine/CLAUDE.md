@@ -38,11 +38,22 @@ The core Engine runs with no Runtime and no Model installed. It finds Models in 
    uv run python scripts/build_model_packages.py --runtimes ncnn --out <packages folder>
    ```
 
+   `--downloads <folder>` keeps every download there under its pinned checksum, so a later run needs no network.
+
    A Model is usable when one of the Runtimes it has weights for is available and has an implementation for its Architecture; it runs on the first such Runtime in its manifest's order. The Engine reads format 2 only: rebuild development packages made by the script's earlier version.
 
    The Engine lists Packages sorted by id, and the App runs every Job with the first usable Model, so with both installed the App uses Real-ESRGAN. To try SPAN in the App, point `MINTMANCER_PACKAGES_DIR` at a folder that holds a copy of `span-nomos8k-otf-medium` alone. Give a new development Model package an id that sorts after `realesrgan-x4plus`, so it doesn't replace Real-ESRGAN in the App unnoticed.
 
    The script is a developer tool outside the Engine package and is never imported by it. Its network use has a narrow `ruff` exemption in `pyproject.toml`; the Engine's network ban is unchanged.
+
+3. **ncnn**: `scripts/build_runtime_packages.py` builds the ncnn Runtime package into `engine/.dev-packages/ncnn/<version>/`, in the production format. It installs the ncnn wheel pinned with its hashes in `uv.lock` (the `ncnn` dependency group, which is never synced into the Engine's environment) without its declared dependencies, and leaves out the wheel's `model_zoo` and `utils` folders, its only code that downloads. The Runtime package's import path is its `site-packages` folder, which the App passes as `--import-path`:
+
+   ```sh
+   uv run python scripts/build_runtime_packages.py
+   uv run python -m mintmancer_engine --packages-dir .dev-packages --import-path .dev-packages/ncnn/<version>/site-packages
+   ```
+
+   CI runs this script and `build_model_packages.py --runtimes ncnn`, with their downloads cached under the pinned checksums; the installer's build is to use the same script. To move to another ncnn version, `uv add --group ncnn --no-sync ncnn==<version>`, check the Runtime check's FP16 rule against that version's `src/gpu.cpp`, and rerun the `gpu` tests.
 
 The Engine has no development mode: discovery, Runtime checks and the registry work the same with these as with installed Packages.
 
@@ -65,4 +76,5 @@ Code lives in `src/mintmancer_engine/<module>/`, with modules and import directi
 - Black-box tests through the process and stdio. See `.claude/rules/testing.md`.
 - `tests/test_import_boundaries.py` enforces the layering, where `torch` may be imported, that no Runtime is imported at the top level, what tests may import, generic file names, and that no `__init__.py` defines a function or class. Update its map when adding a module.
 - Tests install Packages into a temporary packages folder with `tests/package_folders.py`, which checks each manifest against `protocol/package.schema.json`.
-- `uv run pytest -m gpu` runs the real `RealESRGAN_x4plus` and `4xNomos8k_span_otf_medium` Models on the CUDA and CPU Devices, and measures SPAN's memory use per pixel against its bytes per pixel in the registry. It needs PyTorch and the development Model packages (see above); its tests skip without them. On Windows the NVIDIA driver lets a process spill past the GPU's memory into system memory instead of failing, so the out-of-memory test caps PyTorch's share with `PYTORCH_CUDA_ALLOC_CONF=per_process_memory_fraction:…`.
+- `uv run pytest` runs the real `RealESRGAN_x4plus` on ncnn on the CPU, against a reference output from PyTorch (`tests/references/`), when the ncnn Runtime package and the ncnn weights are built (see above); it skips without them, except in CI, which builds them and sets `MINTMANCER_REQUIRE_DEV_PACKAGES` so that a missing one fails.
+- `uv run pytest -m gpu` runs the real `RealESRGAN_x4plus` and `4xNomos8k_span_otf_medium` Models on the GPU and CPU Devices: on PyTorch, and Real-ESRGAN on ncnn with Vulkan against PyTorch on CUDA. It measures SPAN's memory use per pixel, and Real-ESRGAN's on Vulkan, against their bytes per pixel in the registry, and checks that the Engine exits cleanly after using Vulkan. It needs PyTorch and the development Packages (see above); its tests skip without them. On Windows the NVIDIA driver lets a process spill past the GPU's memory into system memory instead of failing, so the out-of-memory test caps PyTorch's share with `PYTORCH_CUDA_ALLOC_CONF=per_process_memory_fraction:…`.

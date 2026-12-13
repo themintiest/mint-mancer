@@ -2,11 +2,11 @@
 
 from collections.abc import Callable
 
-from mintmancer_engine.devices import Device, detect_devices
 from mintmancer_engine.jobs import (
     TASKS,
     Availability,
     Busy,
+    DeviceStatus,
     InvalidJob,
     JobFailed,
     JobOutcome,
@@ -36,7 +36,7 @@ def hello(
     return {
         "protocol_version": PROTOCOL_VERSION,
         "engine_version": engine_version,
-        "devices": [_device_json(device) for device in detect_devices()],
+        "devices": [_device_json(device) for device in availability.devices],
         "packages": [_package_json(package) for package in availability.packages],
         "runtimes": [_runtime_json(runtime) for runtime in availability.runtimes],
         "models": [_model_json(model) for model in availability.models],
@@ -75,20 +75,18 @@ def cancel_job(jobs: JobRunner, params: Json, request_id: int | str | None) -> J
     return {}
 
 
-def _device_json(device: Device) -> Json:
+def _device_json(status: DeviceStatus) -> Json:
+    device = status.device
     message: Json = {"id": device.id, "kind": device.kind}
-    if device.name is not None:
-        message["name"] = device.name
-    if device.memory_bytes is not None:
-        message["memory_bytes"] = device.memory_bytes
-    if device.driver_version is not None:
-        message["driver_version"] = device.driver_version
-    if device.reason is None:
-        message["status"] = "usable"
-    else:
-        message["status"] = "unusable"
-        message["reason"] = {"code": device.reason.code, "params": dict(device.reason.params)}
-    return message
+    optional = {
+        "name": device.name,
+        "memory_bytes": device.memory_bytes,
+        "vendor_id": device.vendor_id,
+        "device_id": device.device_id,
+        "driver_version": device.driver_version,
+    }
+    message.update({key: value for key, value in optional.items() if value is not None})
+    return _with_reason(message, status.reason, "usable", "unusable")
 
 
 def _with_reason(message: Json, reason: Reason | None, ok: str, not_ok: str) -> Json:

@@ -32,12 +32,22 @@ def place_network(net: Any, device_id: str) -> tuple[Any, Any]:  # noqa: ANN401 
     `torch.device`. Raises OutOfMemory when the network doesn't fit."""
     import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
 
-    # The Device's id is "cpu" or "cuda:<index>", which PyTorch reads as it is.
-    target = torch.device(device_id)
+    target = torch.device(device_id) if device_id == "cpu" else cuda_device(device_id)
     try:
         return net.eval().requires_grad_(False).to(target), target
     except torch.cuda.OutOfMemoryError as error:
         raise OutOfMemory from error
+
+
+def cuda_device(device_id: str) -> Any:  # noqa: ANN401  # a torch.device
+    """The CUDA device of the GPU whose Vulkan `deviceUUID` is `device_id`: for an NVIDIA GPU,
+    the same UUID that CUDA reports. Raises LookupError when CUDA has no such GPU."""
+    import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
+
+    for index in range(torch.cuda.device_count()):
+        if str(torch.cuda.get_device_properties(index).uuid) == device_id:
+            return torch.device("cuda", index)
+    raise LookupError(f"CUDA has no GPU {device_id}")
 
 
 @contextmanager

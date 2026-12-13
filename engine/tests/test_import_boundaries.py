@@ -26,7 +26,7 @@ FAKES_MAY_IMPORT = {"architectures"}
 # A module missing from this map fails the check: add it here and to
 # .claude/rules/architecture.md in the same change.
 ALLOWED_IMPORTS: dict[str, set[str]] = {
-    "rpc": {"jobs", "devices"},
+    "rpc": {"jobs"},
     "jobs": {"pipeline", "architectures", "imaging", "devices", "packages"},
     "pipeline": {"architectures", "imaging"},
     "architectures": {"devices"},
@@ -36,8 +36,9 @@ ALLOWED_IMPORTS: dict[str, set[str]] = {
     "logs": set(),
 }
 
-# Only these Engine modules may import torch.
+# Only these Engine modules may import torch, and only these ncnn.
 TORCH_ALLOWED = {"architectures", "devices"}
+NCNN_ALLOWED = {"architectures"}
 
 # Runtimes and their companion libraries. The Engine must import and run with none of
 # them installed, so none is imported at the top level of any module: only inside a
@@ -112,6 +113,17 @@ def test_only_architectures_and_devices_import_torch():
         if name.split(".")[0] == "torch"
     ]
     assert not violations, "torch imported outside architectures/devices:\n" + "\n".join(violations)
+
+
+def test_only_architectures_imports_ncnn():
+    violations = [
+        str(path.relative_to(ENGINE))
+        for owner, path in source_files()
+        if owner not in NCNN_ALLOWED
+        for name in imported_modules(path)
+        if name.split(".")[0] == "ncnn"
+    ]
+    assert not violations, "ncnn imported outside architectures:\n" + "\n".join(violations)
 
 
 def top_level_imports(path: Path) -> list[str]:
