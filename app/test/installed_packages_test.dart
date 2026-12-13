@@ -632,4 +632,71 @@ void main() {
       });
     }
   });
+
+  group('the Vulkan driver variables', () {
+    /// The variables that make ncnn load a Vulkan driver DLL itself instead of
+    /// going through the Vulkan loader, in the case the App's environment has
+    /// them in: Windows' variable names ignore case.
+    const driverVariables = {
+      'VK_ICD_FILENAMES': r'C:\elsewhere\icd.json',
+      'vk_driver_files': r'C:\elsewhere\icd.json',
+      'Ncnn_Vulkan_Driver': r'C:\elsewhere\driver.dll',
+    };
+
+    testWidgets('are removed from the Engine\'s environment, which keeps every '
+        'other variable of the App\'s', (tester) async {
+      final engine = await startApp(
+        tester,
+        environment: {
+          enginePythonVariable: python,
+          packagesFolderVariable: tempFolder().path,
+          'SystemRoot': r'C:\Windows',
+          ...driverVariables,
+        },
+      );
+
+      final names = engine.environment!.keys.map((k) => k.toUpperCase());
+      expect(names, isNot(contains('VK_ICD_FILENAMES')));
+      expect(names, isNot(contains('VK_DRIVER_FILES')));
+      expect(names, isNot(contains('NCNN_VULKAN_DRIVER')));
+      expect(engine.environment, containsPair('SystemRoot', r'C:\Windows'));
+      expect(engine.environment, containsPair(enginePythonVariable, python));
+    });
+
+    test('never reach the started process, which gets exactly the '
+        'environment the App chose for it', () async {
+      // cmd.exe stands in for the Engine's Python: it ignores the Engine's
+      // arguments and runs `set` from stdin, listing its environment.
+      final systemRoot = Platform.environment['SystemRoot']!;
+      final launch = EngineLaunch(
+        python: '$systemRoot\\System32\\cmd.exe',
+        pythonSource: LaunchSource.variable,
+        packagesFolder: tempFolder().path,
+        packagesSource: LaunchSource.variable,
+        appEnvironment: {
+          'SystemRoot': systemRoot,
+          'MINTMANCER_TEST_MARKER': 'kept',
+          ...driverVariables,
+        },
+      );
+
+      final process = await spawnEngineProcess(launch);
+      process.stdin.add(utf8.encode('set\r\nexit\r\n'));
+      await process.stdin.close();
+      final output = await process.stdout.transform(utf8.decoder).join();
+      await process.exitCode;
+
+      final names = [
+        for (final line in const LineSplitter().convert(output))
+          if (line.contains('=')) line.split('=').first.toUpperCase(),
+      ];
+      expect(names, contains('MINTMANCER_TEST_MARKER'));
+      expect(names, isNot(contains('VK_ICD_FILENAMES')));
+      expect(names, isNot(contains('VK_DRIVER_FILES')));
+      expect(names, isNot(contains('NCNN_VULKAN_DRIVER')));
+      // Nothing else of the test's own environment is inherited.
+      expect(Platform.environment.keys, contains('USERNAME'));
+      expect(names, isNot(contains('USERNAME')));
+    });
+  });
 }

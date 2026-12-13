@@ -1,12 +1,17 @@
 """The handshake and the JSON-RPC framing, through the real Engine process."""
 
 import json
+import re
+import subprocess
 
 import pytest
 from conftest import SCHEMA, EngineProcess, assert_valid
+from gpu_memory import NVIDIA_SMI
 from jsonschema import Draft202012Validator
 
 HELLO = {"jsonrpc": "2.0", "id": 1, "method": "engine.hello"}
+UUID = r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
+NVIDIA = 0x10DE
 
 
 def test_the_protocol_schema_is_valid():
@@ -26,23 +31,28 @@ def test_hello_reports_the_protocol_version_devices_models_and_tasks(engine: Eng
     assert result["models"] == []
 
 
-def test_hello_always_lists_a_usable_cpu(engine: EngineProcess):
+def test_hello_lists_the_cpu_by_its_hardware_id(engine: EngineProcess):
     devices = engine.request(HELLO)["result"]["devices"]
 
     cpus = [d for d in devices if d["kind"] == "cpu"]
     assert len(cpus) == 1
-    assert cpus[0]["status"] == "usable"
+    assert cpus[0]["id"] == "cpu"
     assert cpus[0]["name"]
 
 
-def test_hello_lists_an_nvidia_gpu_or_says_why_there_is_none(engine: EngineProcess):
+def test_hello_lists_each_gpu_by_its_vulkan_uuid_or_says_why_there_is_none(engine: EngineProcess):
     devices = engine.request(HELLO)["result"]["devices"]
 
-    gpus = [d for d in devices if d["kind"] == "cuda"]
+    gpus = [d for d in devices if d["kind"] == "gpu"]
     assert gpus
     for gpu in gpus:
-        if gpu["status"] == "unusable":
-            assert gpu["reason"]["code"] in {"no_nvidia_gpu", "driver_too_old", "detection_failed"}
+        if "name" in gpu:
+            assert re.fullmatch(UUID, gpu["id"])
+            assert isinstance(gpu["vendor_id"], int)
+            assert isinstance(gpu["device_id"], int)
+        else:
+            assert gpu["status"] == "unusable"
+            assert gpu["reason"]["code"] in {"no_gpu", "no_vulkan_driver", "detection_failed"}
 
 
 def test_hello_accepts_empty_params_and_string_ids(engine: EngineProcess):
@@ -101,10 +111,23 @@ def test_the_engine_exits_cleanly_when_stdin_closes(engine: EngineProcess):
 
 
 @pytest.mark.gpu
-def test_a_supported_nvidia_gpu_is_usable(engine: EngineProcess):
+def test_an_nvidia_gpu_has_its_cuda_uuid_as_its_id(engine: EngineProcess):
     devices = engine.request(HELLO)["result"]["devices"]
 
-    usable = [d for d in devices if d["kind"] == "cuda" and d["status"] == "usable"]
-    assert usable
-    assert usable[0]["name"]
-    assert usable[0]["memory_bytes"] > 0
+    nvidia = [d for d in devices if d["kind"] == "gpu" and d.get("vendor_id") == NVIDIA]
+    assert nvidia
+    assert {d["id"] for d in nvidia} <= nvidia_smi_uuids()
+    assert nvidia[0]["name"]
+    assert nvidia[0]["memory_bytes"] > 0
+    assert nvidia[0]["driver_version"]
+
+
+def nvidia_smi_uuids() -> set[str]:
+    """The UUIDs of the NVIDIA GPUs, as nvidia-smi gives them, without its `GPU-` prefix."""
+    result = subprocess.run(
+        [str(NVIDIA_SMI), "--query-gpu=uuid", "--format=csv,noheader"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return {line.strip().removeprefix("GPU-") for line in result.stdout.splitlines() if line}

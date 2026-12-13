@@ -26,7 +26,7 @@ FAKES_MAY_IMPORT = {"architectures"}
 # A module missing from this map fails the check: add it here and to
 # .claude/rules/architecture.md in the same change.
 ALLOWED_IMPORTS: dict[str, set[str]] = {
-    "rpc": {"jobs", "devices"},
+    "rpc": {"jobs"},
     "jobs": {"pipeline", "architectures", "imaging", "devices", "packages"},
     "pipeline": {"architectures", "imaging"},
     "architectures": {"devices"},

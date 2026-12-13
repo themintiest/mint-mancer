@@ -123,7 +123,8 @@ def start_engine_with_fake(
     By default its packages folder is `packages_dir` with the fake Model package
     (`fake_x2`, `fake_x4`) installed; pass `packages=` another folder to start it with that
     one instead. Keyword arguments configure the fake, for example `oom_above=64` sets
-    MINTMANCER_FAKE_OOM_ABOVE. `env` sets other environment variables.
+    MINTMANCER_FAKE_OOM_ABOVE. `env` sets other environment variables, `cwd` the folder it
+    starts in, and `import_paths` its `--import-path` folders.
     """
     started: list[EngineProcess] = []
 
@@ -131,6 +132,8 @@ def start_engine_with_fake(
         *,
         env: dict[str, str] | None = None,
         packages: Path | None = None,
+        cwd: Path | None = None,
+        import_paths: Sequence[Path] = (),
         **fake_settings: object,
     ) -> EngineProcess:
         if packages is None:
@@ -144,7 +147,7 @@ def start_engine_with_fake(
         for name, value in fake_settings.items():
             full_env[f"MINTMANCER_FAKE_{name.upper()}"] = str(value)
         full_env.update(env or {})
-        process = EngineProcess(local_app_data, full_env, packages)
+        process = EngineProcess(local_app_data, full_env, packages, cwd, import_paths=import_paths)
         started.append(process)
         return process
 
@@ -156,12 +159,15 @@ def start_engine_with_fake(
 @pytest.fixture
 def start_engine(local_app_data: Path) -> Iterator[Callable[..., EngineProcess]]:
     """Start the real Engine, without the fake upscaler, on a packages folder. `env` sets
-    environment variables on top of this process's own."""
+    environment variables on top of this process's own, and `import_paths` are its
+    `--import-path` folders."""
     started: list[EngineProcess] = []
 
-    def start(packages: Path, env: dict[str, str] | None = None) -> EngineProcess:
+    def start(
+        packages: Path, env: dict[str, str] | None = None, import_paths: Sequence[Path] = ()
+    ) -> EngineProcess:
         full_env = None if env is None else {**os.environ, **env}
-        process = EngineProcess(local_app_data, full_env, packages)
+        process = EngineProcess(local_app_data, full_env, packages, import_paths=import_paths)
         started.append(process)
         return process
 

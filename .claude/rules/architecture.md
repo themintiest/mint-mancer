@@ -6,6 +6,7 @@
 - Each message is one line of UTF-8 JSON. `x-protocol-version` in the schema is the protocol version; the App and the Engine each hold it as a constant, tested to match. Change the version only for a change that breaks the other side; new codes don't need one.
 - What crosses the boundary: the command line the App starts the Engine with, `python -I -m mintmancer_engine --packages-dir <packages folder>` followed by one `--import-path <folder>` for each import-path folder of the Runtime packages the App chose; JSON-RPC messages; the file paths that a Job names; and the paths of installed Packages' license files in `engine.hello`. Image bytes and shared source code stay on their own side.
 - The App starts the Engine's Python in isolated mode (`-I`), in that Python's own folder, and sets no `PYTHON*` variables: the Engine's import path holds its own site-packages and then the `--import-path` folders, which the Engine appends before it imports its own dependencies. It appends only the folders that a Runtime package it discovered as sound lists in its manifest, logs every other folder as refused, and reads no `.pth` file in any of them.
+- The App starts the Engine without `VK_ICD_FILENAMES`, `VK_DRIVER_FILES` and `NCNN_VULKAN_DRIVER` in its environment (removed, not set empty), which would make ncnn load a Vulkan driver DLL itself instead of going through the Vulkan loader. Every other variable of the App's own environment reaches the Engine.
 - The Package manifest, `package.json`, has its own schema, `protocol/package.schema.json`. Tests validate every manifest they install against it.
 - The Engine's stdout carries JSON-RPC messages only. Logging goes to the log file and stderr. (`ruff` rule T201 bans `print`.) At startup `logs` points the process's stdout into the log and hands `rpc` a private copy of the original, so a library or native code that prints can't break the protocol.
 - All user-facing text comes from the App. The Engine sends codes and parameters, and the schema lists every code. The App maps each code to a localized message.
@@ -27,16 +28,18 @@ Imports point downward only. Each side has a static check that reads the source 
 
 | Module | May import |
 |---|---|
-| `rpc` (stdio framing, dispatch, schema validation) | `jobs`, `devices` |
+| `rpc` (stdio framing, dispatch, schema validation) | `jobs` |
 | `jobs` (`job.run` / `job.cancel`, the Task mapping, which Runtimes and Models are usable, mapping errors to protocol codes) | `pipeline`, `architectures`, `imaging`, `devices`, `packages` |
 | `pipeline` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation, and the Model cache, which checks a Model's weights checksum before loading it) | `architectures`, `imaging` |
 | `architectures` (the upscaling contract, the `tiled()` adapter, the registry, every implementation, and one usability check per Runtime) | `devices` |
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
-| `devices` (Device detection) | nothing |
+| `devices` (Device detection: hardware facts with no Runtime's requirements in them, the Vulkan probe, the Engine's own Vulkan instance, free-memory snapshots) | nothing |
 | `packages` (finding installed Packages under `--packages-dir` and reading their manifests, read-only; which `--import-path` folders belong to sound Runtime packages) | nothing |
 | `logs` (the rotating log file, stdout and stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
 
 - `torch` is imported only in `architectures` and `devices`.
+- A Device is the hardware: one GPU, or the CPU. A GPU's id is its Vulkan `deviceUUID`, which for NVIDIA equals the CUDA UUID. `devices` first touches Vulkan in a child process, the probe (the Engine's own Python on a fixed module, with a timeout), once at startup; only after the probe has succeeded does it create a Vulkan instance in the Engine's own process, on the same `System32\vulkan-1.dll`, loaded by its full path. A probe that crashes or hangs means no GPUs, with a reason.
+- Each Runtime's check reports whether the Runtime works and which Devices it can use, with a reason for each other one. A Device is usable when an available Runtime can use it. `rpc` takes the Devices from `jobs`, and `jobs` chooses each Job's Runtime among those that have the Model's weights and can use its Device.
 - No module imports a Runtime (`torch`, `onnxruntime`, `ncnn`, …) at the top level, only inside a function: the Engine starts and runs with no Runtime installed. `test_import_boundaries.py` enforces it.
 - A Package carries files (Model weights, a Runtime's installed Python files or executables) and a manifest, never MintMancer code. Every implementation ships in the Engine; installing a Package makes an existing registry entry usable.
 - A Runtime is available only when it works (for PyTorch: `torch` imports), never because a Package or a flag says so. A Model is usable only when its Model package is sound, its Runtime is available and the registry has its (Architecture, Runtime) entry. A broken Package is reported in `engine.hello`, never a crash.

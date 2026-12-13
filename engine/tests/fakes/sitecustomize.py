@@ -11,6 +11,8 @@ two Runtimes. Its Models (`fake_x2`, `fake_x4`) come from a Model package that t
 install, as every Model does. Environment variables configure it:
 
 - MINTMANCER_FAKE_OOM_ABOVE: raise OutOfMemory for tiles whose longer side exceeds this.
+- MINTMANCER_FAKE_CPU_BYTES_PER_PIXEL: the CPU memory the fake's tiles are said to need
+  per input pixel, so that tiled() sizes CPU tiles from it and the free memory.
 - MINTMANCER_FAKE_TILE_DELAY: seconds to sleep per tile, to give cancellation time.
 - MINTMANCER_FAKE_FAIL: when set, every tile raises an unexpected error, whose message
   is the variable's value.
@@ -18,15 +20,34 @@ install, as every Model does. Environment variables configure it:
   as a native library would.
 - MINTMANCER_FAKE_RUNTIME_BROKEN: when set, the `fake` Runtime is unavailable, as a
   Runtime that fails to import is.
+- MINTMANCER_FAKE_RUNTIME_CPU_ONLY: when set, the `fake` Runtime can use only the CPU, and
+  refuses every GPU as PyTorch refuses one without CUDA (`no_cuda`).
 - MINTMANCER_FAKE_SPARE_RUNTIME_BROKEN: when set, the `fake_spare` Runtime is unavailable.
 - MINTMANCER_FAKE_RUNTIME_RAISES: when set, the `fake` Runtime's check raises, as a
   check can fail in a way nobody planned for.
+- MINTMANCER_FAKE_RUNTIME_LOADS_DLL: a DLL that the `fake` Runtime's check loads by the
+  name given, with Windows' default DLL search, as a Runtime that loads a driver by bare
+  name does. The check logs whether it loaded.
 - MINTMANCER_FAKE_RUNTIME_STDOUT: text that the `fake` Runtime's check prints, and writes
   straight to file descriptor 1, as a library might when it is imported.
+
+Two of the fixed tools the Engine starts can be replaced too, so that tests can give it
+hardware this machine doesn't have. The Engine's command line for them is rewritten to
+run a script in this folder instead:
+
+- MINTMANCER_FAKE_VULKAN_PROBE: the Vulkan probe is `vulkan_probe.py`, which crashes
+  (`crash`), hangs (`hang`) or writes the probe output in the file this names.
+- MINTMANCER_FAKE_NVIDIA_SMI: nvidia-smi is `nvidia_smi.py`, which writes the text in the
+  file this names. The Engine runs nvidia-smi only when the real one is installed.
 """
 
+import ctypes
+import logging
 import os
+import subprocess
+import sys
 import time
+from pathlib import Path
 
 import numpy as np
 
@@ -34,8 +55,10 @@ from mintmancer_engine.architectures import (
     REGISTRY,
     RUNTIME_CHECKS,
     DeviceFacts,
+    DeviceReason,
     Model,
     OutOfMemory,
+    RuntimeReport,
     tiled,
 )
 
@@ -67,21 +90,54 @@ class FakeNearestTiles:
         return tile.repeat(self.scale, axis=0).repeat(self.scale, axis=1)
 
 
-def fake_runtime_works() -> bool:
+def fake_runtime_works(devices) -> RuntimeReport:
     banner = os.environ.get("MINTMANCER_FAKE_RUNTIME_STDOUT")
     if banner:
         print(f"print: {banner}", flush=True)  # noqa: T201  # what a noisy library does
         os.write(1, f"fd 1: {banner}\n".encode())
     if "MINTMANCER_FAKE_RUNTIME_RAISES" in os.environ:
         raise RuntimeError("the fake Runtime's check was told to raise")
-    return "MINTMANCER_FAKE_RUNTIME_BROKEN" not in os.environ
+    dll = os.environ.get("MINTMANCER_FAKE_RUNTIME_LOADS_DLL")
+    if dll:
+        try:
+            ctypes.WinDLL(dll, winmode=0)  # LoadLibraryExW with no search flags
+            logging.getLogger("fake").info("Fake Runtime: %s loaded", dll)
+        except OSError:
+            logging.getLogger("fake").info("Fake Runtime: %s not found", dll)
+    if "MINTMANCER_FAKE_RUNTIME_BROKEN" in os.environ:
+        return RuntimeReport(available=False)
+    refused = {}
+    if "MINTMANCER_FAKE_RUNTIME_CPU_ONLY" in os.environ:
+        refused = {d.id: DeviceReason("no_cuda") for d in devices if d.kind != "cpu"}
+    return RuntimeReport(available=True, refused=refused)
 
 
-def fake_spare_runtime_works() -> bool:
-    return "MINTMANCER_FAKE_SPARE_RUNTIME_BROKEN" not in os.environ
+def fake_spare_runtime_works(devices) -> RuntimeReport:
+    return RuntimeReport(available="MINTMANCER_FAKE_SPARE_RUNTIME_BROKEN" not in os.environ)
 
 
-REGISTRY[(ARCHITECTURE, RUNTIME)] = tiled(FakeNearestTiles)
-REGISTRY[(ARCHITECTURE, SPARE_RUNTIME)] = tiled(FakeNearestTiles)
+_FAKES = Path(__file__).resolve().parent
+_PROBE_MODULE = "mintmancer_engine.devices.vulkan_probe"
+_run = subprocess.run
+
+
+def _run_fake_tools(args, *more, **options):
+    """subprocess.run, with the Vulkan probe and nvidia-smi replaced when the tests say so."""
+    probe = os.environ.get("MINTMANCER_FAKE_VULKAN_PROBE")
+    smi = os.environ.get("MINTMANCER_FAKE_NVIDIA_SMI")
+    if isinstance(args, list) and args[-2:] == ["-m", _PROBE_MODULE] and probe:
+        args = [sys.executable, "-I", str(_FAKES / "vulkan_probe.py"), probe]
+    elif isinstance(args, list) and Path(str(args[0])).name.lower() == "nvidia-smi.exe" and smi:
+        args = [sys.executable, "-I", str(_FAKES / "nvidia_smi.py"), smi]
+    return _run(args, *more, **options)
+
+
+subprocess.run = _run_fake_tools
+_BYTES_PER_PIXEL = {
+    "gpu": 16 * 1024,
+    "cpu": int(os.environ.get("MINTMANCER_FAKE_CPU_BYTES_PER_PIXEL", 16 * 1024)),
+}
+REGISTRY[(ARCHITECTURE, RUNTIME)] = tiled(FakeNearestTiles, bytes_per_pixel=_BYTES_PER_PIXEL)
+REGISTRY[(ARCHITECTURE, SPARE_RUNTIME)] = tiled(FakeNearestTiles, bytes_per_pixel=_BYTES_PER_PIXEL)
 RUNTIME_CHECKS[RUNTIME] = fake_runtime_works
 RUNTIME_CHECKS[SPARE_RUNTIME] = fake_spare_runtime_works

@@ -2,14 +2,14 @@ import 'package:mintmancer/src/services/protocol_types.dart';
 
 /// Why Jobs run on the processor (CPU) when the App chose the Device itself.
 enum CpuFallback {
-  /// No NVIDIA GPU was found (`no_nvidia_gpu`).
-  noNvidiaGpu,
+  /// No GPU was found (`no_gpu`).
+  noGpu,
 
   /// The NVIDIA driver is too old (`driver_too_old`); see
   /// [DeviceChoice.driverFound] and [DeviceChoice.driverRequired].
   driverTooOld,
 
-  /// Checking the NVIDIA GPU failed (`detection_failed`).
+  /// Detecting the GPUs failed (`detection_failed`).
   detectionFailed,
 
   /// No GPU can be used, for a reason this App doesn't recognize, or for none
@@ -49,7 +49,7 @@ class DeviceChoice {
 }
 
 /// Chooses the Device Jobs run on: the one with id [chosen] when it is set
-/// and usable, otherwise the first usable CUDA GPU, otherwise the first usable
+/// and usable, otherwise the first usable GPU, otherwise the first usable
 /// Device (the CPU).
 DeviceChoice chooseDevice(List<Device> devices, String? chosen) {
   if (chosen != null) {
@@ -60,7 +60,7 @@ DeviceChoice chooseDevice(List<Device> devices, String? chosen) {
   }
   final overrideUnavailable = chosen != null;
   final gpu = devices
-      .where((d) => d.usable && d.kind == DeviceKind.cuda)
+      .where((d) => d.usable && d.kind == DeviceKind.gpu)
       .firstOrNull;
   if (gpu != null) {
     return DeviceChoice(device: gpu, overrideUnavailable: overrideUnavailable);
@@ -74,7 +74,7 @@ DeviceChoice chooseDevice(List<Device> devices, String? chosen) {
   final found = reason?.params['found'];
   final required = reason?.params['required'];
   final fallback = switch (reason?.code) {
-    'no_nvidia_gpu' => CpuFallback.noNvidiaGpu,
+    'no_gpu' => CpuFallback.noGpu,
     'driver_too_old' when found != null && required != null =>
       CpuFallback.driverTooOld,
     'detection_failed' => CpuFallback.detectionFailed,

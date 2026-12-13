@@ -25,12 +25,17 @@ void expectValid(Object? message, String definition) {
   );
 }
 
+/// The id of [usableGpu]: its Vulkan `deviceUUID`.
+const gpuId = '96ac80ed-ea61-e7be-757f-f7f26ba4849b';
+
 /// A usable GPU, as the Engine reports it.
 const usableGpu = <String, Object?>{
-  'id': 'cuda:0',
-  'kind': 'cuda',
+  'id': gpuId,
+  'kind': 'gpu',
   'name': 'NVIDIA GeForce RTX 5070',
   'memory_bytes': 12884901888,
+  'vendor_id': 0x10DE,
+  'device_id': 0x2F04,
   'driver_version': '621.40',
   'status': 'usable',
 };
@@ -246,8 +251,8 @@ class FakeEngine implements EngineProcess {
   /// [spawn]; null until it has.
   List<String>? get arguments => _spawnedWith?.arguments;
 
-  /// The environment variables the App set for this fake, on top of its own
-  /// environment, when it started it through [spawn]; null until it has.
+  /// The whole environment the App started this fake with through [spawn];
+  /// null until it has.
   Map<String, String>? get environment => _spawnedWith?.environment;
 
   /// The folder the App started this fake in through [spawn]; null until it

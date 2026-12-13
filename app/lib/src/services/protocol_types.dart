@@ -1,5 +1,5 @@
-/// The kind of a [Device].
-enum DeviceKind { cuda, cpu, other }
+/// The kind of a [Device]: a GPU, the CPU, or a kind this App doesn't know.
+enum DeviceKind { gpu, cpu, other }
 
 /// Why a [Device] can't be used: a code from the protocol schema, and its
 /// parameters. Codes this App doesn't know are kept as they are.
@@ -10,15 +10,18 @@ class DeviceReason {
   final Map<String, String> params;
 }
 
-/// A Device the Engine detected.
+/// A Device the Engine detected: one GPU, or the CPU.
 ///
-/// [id] is opaque: pass it back to the Engine unchanged.
+/// [id] is opaque: pass it back to the Engine unchanged. A GPU with no [name]
+/// stands for the absence of GPUs, and [reason] says why there is none.
 class Device {
   const Device({
     required this.id,
     required this.kind,
     this.name,
     this.memoryBytes,
+    this.vendorId,
+    this.deviceId,
     this.driverVersion,
     this.reason,
   });
@@ -27,6 +30,12 @@ class Device {
   final DeviceKind kind;
   final String? name;
   final int? memoryBytes;
+
+  /// A GPU's PCI vendor and device ids, as Vulkan reports them.
+  final int? vendorId;
+  final int? deviceId;
+
+  /// An NVIDIA GPU's driver version.
   final String? driverVersion;
 
   /// Why the Device can't be used, or null when it can.

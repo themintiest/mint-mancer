@@ -6,8 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mintmancer_engine.architectures import DeviceFacts, Model
-from mintmancer_engine.devices import detect_devices
-from mintmancer_engine.jobs.availability import Availability
+from mintmancer_engine.devices import free_memory_bytes
+from mintmancer_engine.jobs.availability import Availability, DeviceStatus
 from mintmancer_engine.jobs.tasks import TASKS, TaskRun
 
 _JOB_RUN_PARAMS = {"job_id", "task", "input_path", "output_path", "model", "device", "params"}
@@ -18,7 +18,8 @@ class InvalidJob(Exception):
 
 
 class ModelUnavailable(Exception):
-    """The `job.run` names a Model that isn't installed, or isn't usable."""
+    """The `job.run` names a Model that isn't installed, or isn't usable, or that no Runtime
+    can run on the Job's Device."""
 
 
 @dataclass(frozen=True)
@@ -35,8 +36,9 @@ class PreparedJob:
 def prepare_job(params: Mapping[str, object], availability: Availability) -> PreparedJob:
     """Check the `job.run` parameters.
 
-    Raises InvalidJob when they are invalid, and then ModelUnavailable when the Model named
-    can't be used.
+    Raises InvalidJob when they are invalid or name an unknown Device; then ModelUnavailable
+    when the Model named can't be used; then InvalidJob when the Device can't be used; then
+    ModelUnavailable when no Runtime can run the Model on the Device.
     """
     unknown = params.keys() - _JOB_RUN_PARAMS
     if unknown:
@@ -55,8 +57,16 @@ def prepare_job(params: Mapping[str, object], availability: Availability) -> Pre
         run = task.prepare(task_params)  # pyright: ignore[reportUnknownArgumentType]  # checked to be a dict above
     except ValueError as error:
         raise InvalidJob(str(error)) from error
-    device = _usable_device(_string(params, "device"))
-    model = availability.usable_model(model_id)
+    device = availability.device(_string(params, "device"))
+    if device is None:
+        raise InvalidJob("unknown device")
+    # An unusable Model is reported as such whatever the Device, even when no Runtime is
+    # available and so no Device is usable either.
+    if not availability.model_usable(model_id):
+        raise ModelUnavailable(model_id)
+    if device.reason is not None:
+        raise InvalidJob("unusable device")
+    model = availability.model_for(model_id, device)
     if model is None:
         raise ModelUnavailable(model_id)
     return PreparedJob(
@@ -65,17 +75,15 @@ def prepare_job(params: Mapping[str, object], availability: Availability) -> Pre
         input_path=input_path,
         output_path=output_path,
         model=model,
-        device=device,
+        device=_facts(device),
         cancel=threading.Event(),
     )
 
 
-def _usable_device(device_id: str) -> DeviceFacts:
-    """The Device named, with a fresh snapshot of its free memory."""
-    device = next((d for d in detect_devices() if d.id == device_id), None)
-    if device is None or not device.usable:
-        raise InvalidJob("unknown or unusable device")
-    return DeviceFacts(id=device.id, kind=device.kind, free_memory_bytes=device.free_memory_bytes)
+def _facts(status: DeviceStatus) -> DeviceFacts:
+    """The Device, with a fresh snapshot of its free memory."""
+    device = status.device
+    return DeviceFacts(id=device.id, kind=device.kind, free_memory_bytes=free_memory_bytes(device))
 
 
 def _string(params: Mapping[str, object], name: str) -> str:

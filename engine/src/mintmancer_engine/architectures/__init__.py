@@ -15,19 +15,23 @@ from mintmancer_engine.architectures.contract import (
     WeightsFile,
 )
 from mintmancer_engine.architectures.registry import REGISTRY
-from mintmancer_engine.architectures.runtimes import RUNTIME_CHECKS, RuntimeCheck
+from mintmancer_engine.architectures.runtime_report import RuntimeCheck, RuntimeReport
+from mintmancer_engine.architectures.runtimes import RUNTIME_CHECKS
 from mintmancer_engine.architectures.tiled import TileUpscaler, tiled
+from mintmancer_engine.devices import DeviceReason
 
 __all__ = [
     "REGISTRY",
     "RUNTIME_CHECKS",
     "Context",
     "DeviceFacts",
+    "DeviceReason",
     "Image",
     "ImageUpscaler",
     "Model",
     "OutOfMemory",
     "RuntimeCheck",
+    "RuntimeReport",
     "TileUpscaler",
     "UpscalerFactory",
     "WeightsFile",

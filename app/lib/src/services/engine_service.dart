@@ -324,12 +324,14 @@ class EngineService {
     return Device(
       id: json['id'] as String? ?? '',
       kind: switch (json['kind']) {
-        'cuda' => DeviceKind.cuda,
+        'gpu' => DeviceKind.gpu,
         'cpu' => DeviceKind.cpu,
         _ => DeviceKind.other,
       },
       name: json['name'] as String?,
       memoryBytes: json['memory_bytes'] as int?,
+      vendorId: json['vendor_id'] as int?,
+      deviceId: json['device_id'] as int?,
       driverVersion: json['driver_version'] as String?,
       reason: json['status'] == 'usable'
           ? null

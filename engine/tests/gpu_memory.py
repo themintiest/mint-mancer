@@ -1,4 +1,4 @@
-"""A GPU's memory, as tests see and take it: the first usable CUDA Device, nvidia-smi's
+"""A GPU's memory, as tests see and take it: the first usable NVIDIA GPU, nvidia-smi's
 readings of its memory, and a separate process that holds memory, as another program
 on the machine would.
 """
@@ -35,17 +35,24 @@ def require_torch() -> None:
         pytest.skip("PyTorch isn't installed: uv sync --group torch-cuda")
 
 
+NVIDIA = 0x10DE
+
+
 def cuda_device(engine: EngineProcess) -> str:
-    """The id of the Engine's first usable CUDA Device, or skip."""
+    """The id of the Engine's first usable NVIDIA GPU, or skip."""
     devices = engine.request(HELLO)["result"]["devices"]
-    usable = [d["id"] for d in devices if d["kind"] == "cuda" and d["status"] == "usable"]
+    usable = [
+        d["id"]
+        for d in devices
+        if d["kind"] == "gpu" and d.get("vendor_id") == NVIDIA and d["status"] == "usable"
+    ]
     if not usable:
-        pytest.skip("No usable CUDA Device")
+        pytest.skip("No usable NVIDIA GPU")
     return usable[0]
 
 
 def memory_used(device: str) -> int:
-    """The bytes of GPU memory in use on `device` (`cuda:<index>`), by every process."""
+    """The bytes of GPU memory in use on `device` (its UUID), by every process."""
     return _memory(device, "used")
 
 
@@ -61,13 +68,16 @@ def memory_total(device: str) -> int:
 
 def _memory(device: str, reading: str) -> int:
     result = subprocess.run(
-        [str(NVIDIA_SMI), f"--query-gpu=index,memory.{reading}", "--format=csv,noheader,nounits"],
+        [str(NVIDIA_SMI), f"--query-gpu=uuid,memory.{reading}", "--format=csv,noheader,nounits"],
         capture_output=True,
         text=True,
         check=True,
     )
-    mib = dict(line.split(", ") for line in result.stdout.splitlines() if line.strip())
-    return int(mib[device.removeprefix("cuda:")]) * 1024 * 1024
+    mib = {
+        uuid.strip().lower().removeprefix("gpu-"): value
+        for uuid, value in (line.split(", ") for line in result.stdout.splitlines() if line.strip())
+    }
+    return int(mib[device]) * 1024 * 1024
 
 
 @contextmanager

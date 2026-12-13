@@ -2,6 +2,7 @@
 
 from mintmancer_engine.jobs.availability import (
     Availability,
+    DeviceStatus,
     LicenseFiles,
     ModelStatus,
     PackageStatus,
@@ -26,6 +27,7 @@ __all__ = [
     "TASKS",
     "Availability",
     "Busy",
+    "DeviceStatus",
     "InvalidJob",
     "JobFailed",
     "JobOutcome",

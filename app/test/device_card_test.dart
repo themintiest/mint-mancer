@@ -28,10 +28,10 @@ Map<String, Object?> unusableGpu(
   'reason': {'code': code, 'params': params},
 };
 
-/// The Engine's entry for the absence of a usable NVIDIA GPU, for [code].
+/// The Engine's entry for the absence of GPUs, for [code].
 Map<String, Object?> noGpu(String code) => {
-  'id': 'cuda',
-  'kind': 'cuda',
+  'id': 'gpu',
+  'kind': 'gpu',
   'status': 'unusable',
   'reason': {'code': code, 'params': <String, Object?>{}},
 };
@@ -118,6 +118,26 @@ void main() {
       expect(inCard(cpuName), findsNothing);
     });
 
+    testWidgets('prefers a usable GPU of any vendor over the CPU', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      const amdGpu = <String, Object?>{
+        'id': '0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f0',
+        'kind': 'gpu',
+        'name': 'AMD Radeon RX 6800',
+        'memory_bytes': 17179869184,
+        'vendor_id': 0x1002,
+        'device_id': 0x73BF,
+        'status': 'usable',
+      };
+      final engine = FakeEngine(hello: helloResult(devices: [cpu, amdGpu]));
+      await pumpApp(tester, engine.start);
+
+      expect(inCard('AMD Radeon RX 6800 · 16 GB'), findsOneWidget);
+      expect(await runJobDevice(tester, engine), amdGpu['id']);
+    });
+
     testWidgets('says the Engine is getting ready while it starts', (
       tester,
     ) async {
@@ -129,8 +149,8 @@ void main() {
 
     for (final (code, device, message) in [
       (
-        'no_nvidia_gpu',
-        noGpu('no_nvidia_gpu'),
+        'no_gpu',
+        noGpu('no_gpu'),
         'No NVIDIA graphics card was found, so MintMancer will use the '
             'processor (CPU). Upscaling will be much slower, often several '
             'minutes per image.',
@@ -218,7 +238,7 @@ void main() {
     ) async {
       useEnglish(tester);
       final engine = FakeEngine(
-        hello: helloResult(devices: [noGpu('no_nvidia_gpu'), cpu]),
+        hello: helloResult(devices: [noGpu('no_gpu'), cpu]),
       );
       await pumpApp(tester, engine.start);
 
@@ -353,10 +373,7 @@ void main() {
             hello: helloResult(
               devices: [
                 // The first Engine has the GPU; the restarted one doesn't.
-                if (engines.started.isEmpty)
-                  usableGpu
-                else
-                  noGpu('no_nvidia_gpu'),
+                if (engines.started.isEmpty) usableGpu else noGpu('no_gpu'),
                 cpu,
               ],
             ),
@@ -375,7 +392,7 @@ void main() {
         expect(inCard(cpuName), findsOneWidget);
         expect(inCard(overrideUnavailable), findsOneWidget);
         expect(await runJobDevice(tester, engines.current), 'cpu');
-        expect(settings.state.device, 'cuda:0');
+        expect(settings.state.device, gpuId);
       },
     );
 
@@ -395,7 +412,7 @@ void main() {
     });
 
     for (final (situation, devices) in [
-      ('missing', [noGpu('no_nvidia_gpu'), cpu]),
+      ('missing', [noGpu('no_gpu'), cpu]),
       (
         'unusable',
         [
@@ -413,7 +430,7 @@ void main() {
         final file = tempSettingsFile();
         await tester.runAsync(() async {
           await file.parent.create(recursive: true);
-          await file.writeAsString(jsonEncode({'device': 'cuda:0'}));
+          await file.writeAsString(jsonEncode({'device': gpuId}));
         });
         final engine = FakeEngine(hello: helloResult(devices: devices));
         final settings = await pumpApp(
@@ -425,7 +442,7 @@ void main() {
         expect(inCard(cpuName), findsOneWidget);
         expect(inCard(overrideUnavailable), findsOneWidget);
         expect(await runJobDevice(tester, engine), 'cpu');
-        expect(settings.state.device, 'cuda:0');
+        expect(settings.state.device, gpuId);
       });
     }
 
@@ -434,14 +451,14 @@ void main() {
       final file = tempSettingsFile();
       await tester.runAsync(() async {
         await file.parent.create(recursive: true);
-        await file.writeAsString(jsonEncode({'device': 'cuda:0'}));
+        await file.writeAsString(jsonEncode({'device': gpuId}));
       });
       final engine = FakeEngine(hello: helloResult());
       await pumpApp(tester, engine.start, settingsFile: file);
 
       expect(inCard(gpuName), findsOneWidget);
       expect(inCard(overrideUnavailable), findsNothing);
-      expect(await runJobDevice(tester, engine), 'cuda:0');
+      expect(await runJobDevice(tester, engine), gpuId);
     });
 
     for (final (name, content) in [
