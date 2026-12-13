@@ -13,20 +13,29 @@ type Image = NDArray[np.float32]
 
 
 @dataclass(frozen=True)
-class Model:
-    """What the Engine knows about one Model: enough to find and run its implementation.
+class WeightsFile:
+    """One file of a Model's weights, and its SHA-256 from its Model package's manifest."""
 
-    It comes from the Model's Model package. `weights_sha256` is from the Package's manifest.
-    The pipeline checks `weights` against it before an implementation loads them, so an
-    implementation doesn't check it again.
+    path: Path
+    sha256: str
+
+
+@dataclass(frozen=True)
+class Model:
+    """One Model as it runs on one Runtime: enough to find and run its implementation.
+
+    It comes from the Model's Model package, which can give the Model weights for several
+    Runtimes; `weights` are the files of `runtime` only, for example one `.pth` for PyTorch,
+    or a `.param` and a `.bin` for ncnn. The pipeline checks every one of them against its
+    checksum before an implementation loads them, so an implementation doesn't check them
+    again.
     """
 
     id: str
     architecture: str
     runtime: str
     native_scale: int
-    weights: Path
-    weights_sha256: str
+    weights: tuple[WeightsFile, ...]
 
 
 @dataclass(frozen=True)

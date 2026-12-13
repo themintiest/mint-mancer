@@ -6,8 +6,9 @@ The Engine itself carries no test code.
 
 The fake is a nearest-neighbour upscaler at the Model's Native scale, registered through
 `tiled()` like any tile-based implementation, for the `fake` Runtime with its own Runtime
-check. Its Models (`fake_x2`, `fake_x4`) come from a Model package that the tests install,
-as every Model does. Environment variables configure it:
+check, and again for a second Runtime, `fake_spare`, so that a Model can have weights for
+two Runtimes. Its Models (`fake_x2`, `fake_x4`) come from a Model package that the tests
+install, as every Model does. Environment variables configure it:
 
 - MINTMANCER_FAKE_OOM_ABOVE: raise OutOfMemory for tiles whose longer side exceeds this.
 - MINTMANCER_FAKE_TILE_DELAY: seconds to sleep per tile, to give cancellation time.
@@ -17,6 +18,7 @@ as every Model does. Environment variables configure it:
   as a native library would.
 - MINTMANCER_FAKE_RUNTIME_BROKEN: when set, the `fake` Runtime is unavailable, as a
   Runtime that fails to import is.
+- MINTMANCER_FAKE_SPARE_RUNTIME_BROKEN: when set, the `fake_spare` Runtime is unavailable.
 - MINTMANCER_FAKE_RUNTIME_RAISES: when set, the `fake` Runtime's check raises, as a
   check can fail in a way nobody planned for.
 - MINTMANCER_FAKE_RUNTIME_STDOUT: text that the `fake` Runtime's check prints, and writes
@@ -39,6 +41,7 @@ from mintmancer_engine.architectures import (
 
 ARCHITECTURE = "fake_nearest"
 RUNTIME = "fake"
+SPARE_RUNTIME = "fake_spare"
 
 
 class FakeNearestTiles:
@@ -74,5 +77,11 @@ def fake_runtime_works() -> bool:
     return "MINTMANCER_FAKE_RUNTIME_BROKEN" not in os.environ
 
 
+def fake_spare_runtime_works() -> bool:
+    return "MINTMANCER_FAKE_SPARE_RUNTIME_BROKEN" not in os.environ
+
+
 REGISTRY[(ARCHITECTURE, RUNTIME)] = tiled(FakeNearestTiles)
+REGISTRY[(ARCHITECTURE, SPARE_RUNTIME)] = tiled(FakeNearestTiles)
 RUNTIME_CHECKS[RUNTIME] = fake_runtime_works
+RUNTIME_CHECKS[SPARE_RUNTIME] = fake_spare_runtime_works

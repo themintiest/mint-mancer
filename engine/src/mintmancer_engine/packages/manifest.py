@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 MANIFEST_NAME = "package.json"
-MANIFEST_FORMAT = 1
+MANIFEST_FORMAT = 2
 
 _PACKAGE_ID = re.compile(r"[a-z0-9][a-z0-9._-]*")
 _NAME = re.compile(r"[a-z][a-z0-9_]*")
@@ -33,7 +33,6 @@ _MANIFEST_KEYS = {
 _MODEL_KEYS = {
     "id",
     "architecture",
-    "runtime",
     "native_scale",
     "content_type",
     "license",
@@ -67,14 +66,22 @@ class EngineVersions:
 
 
 @dataclass(frozen=True)
+class RuntimeWeights:
+    """A Model's weights for one Runtime: the files it loads, relative paths."""
+
+    runtime: str
+    files: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class ModelEntry:
     id: str
     architecture: str
-    runtime: str
     native_scale: int
     content_type: str
     license: License
-    weights: str
+    # One entry for each Runtime the Model runs on, in the manifest's order of preference.
+    weights: tuple[RuntimeWeights, ...]
 
 
 @dataclass(frozen=True)
@@ -286,11 +293,24 @@ def _models(value: object, files: dict[str, str]) -> tuple[ModelEntry, ...]:
             ModelEntry(
                 id=_matching(entry["id"], _MODEL_ID, "Model id"),
                 architecture=_matching(entry["architecture"], _NAME, "architecture"),
-                runtime=_matching(entry["runtime"], _NAME, "runtime"),
                 native_scale=scale,
                 content_type=_matching(entry["content_type"], _NAME, "content_type"),
                 license=_license(entry["license"], files),
-                weights=_listed_file(entry["weights"], files, "weights"),
+                weights=_weights(entry["weights"], files),
             )
         )
     return tuple(models)
+
+
+def _weights(value: object, files: dict[str, str]) -> tuple[RuntimeWeights, ...]:
+    """A Model's weights: Runtime id -> its files, each listed once and in `files`."""
+    entry = _object(value, "weights", required=set())
+    if not entry:
+        raise InvalidManifest("a Model has weights for at least one Runtime")
+    weights: list[RuntimeWeights] = []
+    for runtime, paths in entry.items():
+        listed = [_listed_file(path, files, "weights") for path in _list(paths, "weights")]
+        if len(set(listed)) != len(listed):
+            raise InvalidManifest(f"the weights for {runtime!r} list a file twice")
+        weights.append(RuntimeWeights(_matching(runtime, _NAME, "runtime"), tuple(listed)))
+    return tuple(weights)

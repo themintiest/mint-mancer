@@ -16,9 +16,10 @@ from mintmancer_engine import __version__
 PACKAGE_SCHEMA_PATH = Path(__file__).resolve().parents[2] / "protocol" / "package.schema.json"
 PACKAGE_SCHEMA: dict[str, Any] = json.loads(PACKAGE_SCHEMA_PATH.read_text(encoding="utf-8"))
 
-# The fake upscaler's Architecture and Runtime (tests/fakes/sitecustomize.py).
+# The fake upscaler's Architecture and its two Runtimes (tests/fakes/sitecustomize.py).
 FAKE_ARCHITECTURE = "fake_nearest"
 FAKE_RUNTIME = "fake"
+FAKE_SPARE_RUNTIME = "fake_spare"
 # The Model package with `fake_x2` and `fake_x4` that `start_engine_with_fake` installs.
 FAKE_MODEL_PACKAGE = "fake-models"
 
@@ -48,9 +49,11 @@ def model_manifest(
     if models is None:
         models = [fake_model("fake_x2", 2), fake_model("fake_x4", 4)]
     if files is None:
-        files = {"LICENSE.txt": LICENSE_TEXT} | {m["weights"]: b"weights" for m in models}
+        files = {"LICENSE.txt": LICENSE_TEXT} | {
+            path: f"weights of {path}".encode() for m in models for path in weights_files(m)
+        }
     manifest = {
-        "format": 1,
+        "format": 2,
         "id": package_id,
         "kind": "model",
         "version": version,
@@ -68,16 +71,23 @@ def fake_model(
     *,
     architecture: str = FAKE_ARCHITECTURE,
     runtime: str = FAKE_RUNTIME,
+    weights: dict[str, list[str]] | None = None,
 ) -> dict[str, Any]:
+    """A Model entry. Its weights are one file for `runtime`, unless `weights` gives the
+    files of each Runtime."""
     return {
         "id": model_id,
         "architecture": architecture,
-        "runtime": runtime,
         "native_scale": scale,
         "content_type": "photo",
         "license": {"id": "MIT", "files": ["LICENSE.txt"]},
-        "weights": f"weights/{model_id}.bin",
+        "weights": weights or {runtime: [f"weights/{model_id}.bin"]},
     }
+
+
+def weights_files(model: dict[str, Any]) -> list[str]:
+    """Every weights file of a Model entry, for all its Runtimes."""
+    return [path for paths in model["weights"].values() for path in paths]
 
 
 def runtime_manifest(
@@ -95,7 +105,7 @@ def runtime_manifest(
         files = {"fake_runtime.py": b"VERSION = 1\n"}
     files = {"LICENSE.txt": LICENSE_TEXT} | {f"site-packages/{p}": d for p, d in files.items()}
     manifest = {
-        "format": 1,
+        "format": 2,
         "id": package_id,
         "kind": "runtime",
         "version": version,

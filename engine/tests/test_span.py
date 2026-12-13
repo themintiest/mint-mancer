@@ -2,7 +2,7 @@
 
 Marked `gpu`: run with `uv run pytest -m gpu` on a machine with an NVIDIA GPU, PyTorch
 (`uv sync --group torch-cuda`) and the development Model package
-(`uv run python scripts/build_dev_model_package.py`). Each test installs that Model package
+(`uv run python scripts/build_model_packages.py`). Each test installs that Model package
 into its own temporary packages folder, and is skipped when PyTorch or the package is
 missing (see real_models.py).
 """
@@ -52,7 +52,7 @@ def test_hello_reports_the_span_model_usable(start_engine: StartEngine, span_pac
     model = next(m for m in response["result"]["models"] if m["id"] == MODEL)
     assert model["status"] == "usable"
     assert model["architecture"] == "span"
-    assert model["runtime"] == "torch"
+    assert model["runtimes"] == ["torch"]
     assert model["native_scale"] == 4
 
 

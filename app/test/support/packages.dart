@@ -21,7 +21,7 @@ Map<String, Object?> runtimeManifest(
   String version, {
   List<String> importPaths = const ['Lib/site-packages'],
 }) => {
-  'format': 1,
+  'format': 2,
   'id': id,
   'kind': 'runtime',
   'version': version,
@@ -38,7 +38,7 @@ Map<String, Object?> runtimeManifest(
 
 /// The manifest of a Model package [id] [version] with one Model.
 Map<String, Object?> modelManifest(String id, String version) => {
-  'format': 1,
+  'format': 2,
   'id': id,
   'kind': 'model',
   'version': version,
@@ -55,14 +55,15 @@ Map<String, Object?> modelManifest(String id, String version) => {
     {
       'id': 'RealESRGAN_x4plus',
       'architecture': 'realesrgan',
-      'runtime': 'torch',
       'native_scale': 4,
       'content_type': 'photo',
       'license': {
         'id': 'BSD-3-Clause',
         'files': ['LICENSE.txt'],
       },
-      'weights': 'RealESRGAN_x4plus.pth',
+      'weights': {
+        'torch': ['RealESRGAN_x4plus.pth'],
+      },
     },
   ],
 };

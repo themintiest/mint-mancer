@@ -116,12 +116,11 @@ def _runtime_json(runtime: RuntimeStatus) -> Json:
 
 
 def _model_json(status: ModelStatus) -> Json:
-    model = status.model
     message: Json = {
-        "id": model.id,
-        "architecture": model.architecture,
-        "runtime": model.runtime,
-        "native_scale": model.native_scale,
+        "id": status.id,
+        "architecture": status.architecture,
+        "runtimes": list(status.runtimes),
+        "native_scale": status.native_scale,
         "content_type": status.content_type,
         "package": status.package,
         "license": _license_json(status.license),

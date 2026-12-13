@@ -2,7 +2,7 @@
 
 Marked `gpu`: run with `uv run pytest -m gpu` on a machine with an NVIDIA GPU, PyTorch
 (`uv sync --group torch-cuda`) and the development Model package
-(`uv run python scripts/build_dev_model_package.py`). Each test installs that Model package
+(`uv run python scripts/build_model_packages.py`). Each test installs that Model package
 into its own temporary packages folder, and is skipped when PyTorch or the package is
 missing (see real_models.py).
 """
@@ -53,7 +53,7 @@ def test_hello_reports_realesrgan_x4plus_usable(
     model = next(m for m in response["result"]["models"] if m["id"] == MODEL)
     assert model["status"] == "usable"
     assert model["architecture"] == "realesrgan"
-    assert model["runtime"] == "torch"
+    assert "torch" in model["runtimes"]
 
 
 @pytest.mark.parametrize("device_kind", ["cuda", "cpu"])
@@ -131,11 +131,10 @@ def test_an_rrdbnet_model_of_another_shape_runs_with_the_same_implementation(
         {
             "id": "tiny_rrdbnet_x2",
             "architecture": "realesrgan",
-            "runtime": "torch",
             "native_scale": 2,
             "content_type": "photo",
             "license": {"id": "MIT", "files": ["LICENSE.txt"]},
-            "weights": "tiny_x2.pth",
+            "weights": {"torch": ["tiny_x2.pth"]},
         }
     ]
     files = {"LICENSE.txt": LICENSE_TEXT, "tiny_x2.pth": weights}

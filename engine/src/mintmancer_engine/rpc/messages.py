@@ -1,7 +1,7 @@
 """The shapes of JSON-RPC messages: the protocol version, error codes and error responses."""
 
 # Must equal `x-protocol-version` in protocol/protocol.schema.json.
-PROTOCOL_VERSION = 1
+PROTOCOL_VERSION = 2
 
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600

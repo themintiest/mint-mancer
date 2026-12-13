@@ -3,7 +3,7 @@
   "$id": "https://mintmancer.invalid/protocol.schema.json",
   "title": "MintMancer App <-> Engine protocol",
   "description": "JSON-RPC 2.0 over the Engine's stdin and stdout. Each message is one line of UTF-8 JSON ending in a newline. The Engine's stdout carries only these messages. Messages carry codes and parameters, never user-facing text. Validate a message against the definition in $defs that names it.",
-  "x-protocol-version": 1,
+  "x-protocol-version": 2,
   "$defs": {
     "Id": {
       "description": "A request id, chosen by the sender of the request.",
@@ -241,7 +241,13 @@
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "architecture": { "type": "string", "minLength": 1 },
-        "runtime": { "type": "string", "minLength": 1 },
+        "runtimes": {
+          "description": "The Runtimes the Model has weights for, in its Model package's order of preference, including any this Engine can't run it on.",
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
         "native_scale": { "type": "integer", "minimum": 1 },
         "content_type": {
           "description": "What the Model is trained for, for example `photo` or `anime`.",
@@ -253,7 +259,7 @@
         "status": { "enum": ["usable", "unusable"] },
         "reason": { "$ref": "#/$defs/ModelReason" }
       },
-      "required": ["id", "architecture", "runtime", "native_scale", "content_type", "package", "license", "status"],
+      "required": ["id", "architecture", "runtimes", "native_scale", "content_type", "package", "license", "status"],
       "additionalProperties": false,
       "if": { "properties": { "status": { "const": "unusable" } } },
       "then": { "required": ["reason"] },
@@ -284,22 +290,17 @@
           "additionalProperties": false
         },
         {
-          "description": "The Model's Runtime isn't available; its entry in `runtimes` says why.",
+          "description": "None of the Runtimes in the Model's `runtimes` that this Engine can run its Architecture on is available; their entries in the response's `runtimes` say why.",
           "type": "object",
           "properties": {
             "code": { "const": "runtime_unavailable" },
-            "params": {
-              "type": "object",
-              "properties": { "runtime": { "type": "string", "minLength": 1 } },
-              "required": ["runtime"],
-              "additionalProperties": false
-            }
+            "params": { "type": "object", "additionalProperties": false }
           },
           "required": ["code", "params"],
           "additionalProperties": false
         },
         {
-          "description": "This Engine has no implementation for the Model's Architecture on its Runtime.",
+          "description": "This Engine has no implementation for the Model's Architecture on any of its Runtimes.",
           "type": "object",
           "properties": {
             "code": { "const": "unsupported" },

@@ -18,6 +18,7 @@ from mintmancer_engine.packages.manifest import (
     Manifest,
     ModelEntry,
     RuntimeEntry,
+    RuntimeWeights,
 )
 
 __all__ = [
@@ -29,6 +30,7 @@ __all__ = [
     "ModelEntry",
     "PackageProblem",
     "RuntimeEntry",
+    "RuntimeWeights",
     "discover_packages",
     "sound_import_paths",
 ]

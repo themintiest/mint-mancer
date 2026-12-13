@@ -37,7 +37,7 @@ def test_hello_lists_the_fake_models_as_usable(start_engine_with_fake: StartEngi
     models = {m["id"]: m for m in response["result"]["models"]}
     assert models.keys() == {"fake_x2", "fake_x4"}
     assert models["fake_x2"]["architecture"] == "fake_nearest"
-    assert models["fake_x2"]["runtime"] == "fake"
+    assert models["fake_x2"]["runtimes"] == ["fake"]
     assert models["fake_x2"]["status"] == "usable"
 
 

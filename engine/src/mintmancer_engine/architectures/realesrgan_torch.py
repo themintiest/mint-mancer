@@ -39,7 +39,7 @@ class RealEsrganTorch:
     def load(self, model: Model, device: DeviceFacts) -> None:
         if model.native_scale not in _UNSHUFFLE:
             raise ValueError(f"RRDBNet Models are x1, x2 or x4, not x{model.native_scale}")
-        weights = read_network_weights(model.weights)
+        weights = read_network_weights(model)
         net = build_rrdbnet(scale=model.native_scale, **_network_sizes(weights, model.native_scale))
         net.load_state_dict(weights, strict=True)
         self._net, self._device = place_network(net, device.id)

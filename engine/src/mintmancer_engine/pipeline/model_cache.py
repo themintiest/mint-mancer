@@ -5,9 +5,9 @@ last Job stays loaded. A Job with the same Model on the same Device uses it as i
 with another Model or Device replaces it. Nothing is unloaded otherwise: restarting the
 Engine releases it.
 
-Before a Model is loaded, its weights file is checked against the SHA-256 that its Model
-package's manifest gives, for every Model whatever its implementation. A Model that is
-kept loaded isn't checked again.
+Before a Model is loaded, each of its weights files for the Runtime it runs on is checked
+against the SHA-256 that its Model package's manifest gives, for every Model whatever its
+implementation. A Model that is kept loaded isn't checked again.
 """
 
 import hashlib
@@ -19,7 +19,7 @@ logger = logging.getLogger(__name__)
 
 
 class WeightsMismatch(Exception):
-    """A Model's weights file doesn't match the checksum in its Model package's manifest."""
+    """A Model's weights file doesn't match its checksum in its Model package's manifest."""
 
 
 class ModelCache:
@@ -30,8 +30,8 @@ class ModelCache:
     def upscaler(self, model: Model, device: DeviceFacts) -> ImageUpscaler:
         """The ImageUpscaler of `model`, loaded on `device`.
 
-        Raises WeightsMismatch, having loaded nothing, when the weights file doesn't match
-        its checksum. The Model loaded until then stays loaded in that case.
+        Raises WeightsMismatch, having loaded nothing, when a weights file doesn't match its
+        checksum. The Model loaded until then stays loaded in that case.
         """
         key = (model, device.id)
         if self._key == key and self._upscaler is not None:
@@ -53,12 +53,13 @@ class ModelCache:
 
 
 def _check_weights(model: Model) -> None:
-    with model.weights.open("rb") as file:
-        found = hashlib.file_digest(file, "sha256").hexdigest()
-    if found != model.weights_sha256:
-        logger.warning(
-            "Model %s can't be used: its weights file, %s, doesn't match its checksum",
-            model.id,
-            model.weights.name,
-        )
-        raise WeightsMismatch(model.id)
+    for weights in model.weights:
+        with weights.path.open("rb") as file:
+            found = hashlib.file_digest(file, "sha256").hexdigest()
+        if found != weights.sha256:
+            logger.warning(
+                "Model %s can't be used: its weights file, %s, doesn't match its checksum",
+                model.id,
+                weights.path.name,
+            )
+            raise WeightsMismatch(model.id)

@@ -118,7 +118,7 @@ class DiagnosticsService {
       'Models:',
       if (models.isEmpty) '  (none reported)',
       for (final model in models)
-        '  ${model.id}: ${model.architecture} on ${model.runtime}, '
+        '  ${model.id}: ${model.architecture} on ${model.runtimes.join(', ')}, '
             'from ${model.package}; '
             '${_status(model.reason, ok: 'usable', notOk: 'unusable')}',
       '',
