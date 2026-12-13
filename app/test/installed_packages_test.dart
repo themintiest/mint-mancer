@@ -318,9 +318,10 @@ void main() {
       final runtime = runtimeManifest('torch-cuda', '2.5.1');
       final malformed = <String, String>{
         'empty': '',
-        'not JSON': '{"format": 1,',
+        'not JSON': '{"format": 2,',
         'not an object': jsonEncode([runtime]),
-        'an unknown format': jsonEncode({...runtime, 'format': 2}),
+        'an unknown format': jsonEncode({...runtime, 'format': 3}),
+        'format 1': jsonEncode({...runtime, 'format': 1}),
         'an id that is not its folder': jsonEncode({
           ...runtime,
           'id': 'torch-cpu',

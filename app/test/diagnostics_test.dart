@@ -272,9 +272,7 @@ void main() {
               },
             },
           ],
-          models: [
-            unusable(defaultModel, 'runtime_unavailable', {'runtime': 'torch'}),
-          ],
+          models: [unusable(defaultModel, 'runtime_unavailable')],
           packages: [
             defaultModelPackage,
             {
@@ -298,8 +296,8 @@ void main() {
     expect(
       copied,
       contains(
-        'Models:\n  RealESRGAN_x4plus: realesrgan on torch, from '
-        'realesrgan-x4plus; unusable: runtime_unavailable runtime=torch\n',
+        'Models:\n  RealESRGAN_x4plus: realesrgan on torch, ncnn, from '
+        'realesrgan-x4plus; unusable: runtime_unavailable\n',
       ),
     );
     expect(
@@ -319,7 +317,7 @@ void main() {
     expect(
       copied,
       contains(
-        '  RealESRGAN_x4plus: realesrgan on torch, from realesrgan-x4plus; '
+        '  RealESRGAN_x4plus: realesrgan on torch, ncnn, from realesrgan-x4plus; '
         'usable\n',
       ),
     );
@@ -1024,7 +1022,7 @@ void main() {
 
     expect(
       copied,
-      contains('Engine: incompatible (protocol 0, App expects 1)'),
+      contains('Engine: incompatible (protocol 0, App expects 2)'),
     );
     expect(find.text('Diagnostics copied to the clipboard.'), findsOneWidget);
   });

@@ -686,9 +686,7 @@ void main() {
     for (final MapEntry(key: name, value: hello) in {
       'none installed': () => helloResult(models: [], packages: []),
       'its Runtime is unavailable': () => helloResult(
-        models: [
-          unusable(defaultModel, 'runtime_unavailable', {'runtime': 'torch'}),
-        ],
+        models: [unusable(defaultModel, 'runtime_unavailable')],
         runtimes: [
           {
             'id': 'torch',

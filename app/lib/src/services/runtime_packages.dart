@@ -129,8 +129,8 @@ Future<RuntimePackage?> _read(Directory folder) async {
   } on FormatException {
     return skipped('package.json is not JSON');
   }
-  if (manifest is! Map<String, Object?> || manifest['format'] != 1) {
-    return skipped('package.json is not a manifest of format 1');
+  if (manifest is! Map<String, Object?> || manifest['format'] != 2) {
+    return skipped('package.json is not a manifest of format 2');
   }
   if (manifest['id'] != id || manifest['version'] != version) {
     return skipped("the id and version don't match the Package's folders");

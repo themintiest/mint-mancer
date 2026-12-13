@@ -9,7 +9,7 @@ export 'package:mintmancer/src/engine_client/engine_process.dart'
 
 /// The protocol version this App speaks. Must equal `x-protocol-version` in
 /// protocol/protocol.schema.json.
-const protocolVersion = 1;
+const protocolVersion = 2;
 
 /// The error code for a Job that stopped because the Engine stopped. The
 /// Engine never sends it: the App reports it in the same way as the Engine's
@@ -158,7 +158,10 @@ class EngineService {
           Model(
             id: model['id'] as String? ?? '',
             architecture: model['architecture'] as String? ?? '',
-            runtime: model['runtime'] as String? ?? '',
+            runtimes: [
+              for (final runtime in model['runtimes'] as List<Object?>? ?? [])
+                if (runtime is String) runtime,
+            ],
             package: model['package'] as String? ?? '',
             reason: _unavailability(model, ok: 'usable'),
           ),

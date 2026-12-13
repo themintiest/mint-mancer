@@ -55,7 +55,7 @@ const defaultLicense = <String, Object?>{
 const defaultModel = <String, Object?>{
   'id': 'RealESRGAN_x4plus',
   'architecture': 'realesrgan',
-  'runtime': 'torch',
+  'runtimes': ['torch', 'ncnn'],
   'native_scale': 4,
   'content_type': 'photo',
   'package': 'realesrgan-x4plus',

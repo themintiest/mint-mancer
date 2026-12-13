@@ -50,14 +50,17 @@ class Model {
   const Model({
     required this.id,
     required this.architecture,
-    required this.runtime,
+    required this.runtimes,
     this.package = '',
     this.reason,
   });
 
   final String id;
   final String architecture;
-  final String runtime;
+
+  /// The Runtimes it has weights for, in its Model package's order of
+  /// preference.
+  final List<String> runtimes;
 
   /// The id of its Model package.
   final String package;
