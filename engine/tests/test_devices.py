@@ -23,8 +23,8 @@ from fake_hardware import (
     physical_device,
     probe_output,
 )
-from gpu_memory import NVIDIA_SMI
-from job_requests import assert_job_failed, job_run, run_job, write_image
+from gpu_memory import NVIDIA_SMI, nvidia_smi_uuids
+from job_requests import HELLO, assert_job_failed, job_run, run_job, write_image
 from package_folders import FAKE_SPARE_RUNTIME, fake_model, model_manifest, write_package
 
 type StartEngine = Callable[..., EngineProcess]
@@ -76,6 +76,22 @@ def test_the_engine_reports_each_gpu_the_probe_finds_by_its_hardware_ids(
     }
     # A physical device of type CPU, such as a software renderer, isn't a Device.
     assert set(devices) == {GPU_UUID, "cpu"}
+
+
+def test_discrete_gpus_are_listed_before_integrated_ones(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """The loader lists the GPU that drives the display first, which on a laptop is often
+    the integrated one; the App offers the first usable GPU."""
+    integrated = physical_device(
+        CPU_TYPE_UUID, type="integrated", vendor_id=0x8086, device_id=0xA7A0, name="Intel Iris Xe"
+    )
+    discrete = physical_device()
+    engine = start_engine_with_fake(vulkan_probe=probe_output(tmp_path, integrated, discrete))
+
+    gpus = [d["id"] for d in engine.request(HELLO)["result"]["devices"] if d["kind"] == "gpu"]
+
+    assert gpus == [GPU_UUID, CPU_TYPE_UUID]
 
 
 def test_a_probe_that_finds_no_gpu_says_so(start_engine_with_fake: StartEngine, tmp_path: Path):
@@ -166,9 +182,13 @@ def test_an_nvidia_driver_older_than_pytorch_needs_makes_the_gpu_unusable_for_py
         pytest.skip("PyTorch isn't installed: uv sync --group torch-cuda")
     if not NVIDIA_SMI.is_file():
         pytest.skip("The Engine runs nvidia-smi only when it is installed")
-    gpu = physical_device(vendor_id=NVIDIA, device_id=0x2F04, name="NVIDIA GeForce RTX 5070")
+    # This machine's own NVIDIA GPU, which CUDA sees, with the driver version under test.
+    uuid = next(iter(sorted(nvidia_smi_uuids())), None)
+    if uuid is None:
+        pytest.skip("No NVIDIA GPU")
+    gpu = physical_device(uuid, vendor_id=NVIDIA, device_id=0x2F04, name="NVIDIA GeForce")
     smi = tmp_path / "smi.txt"
-    smi.write_text(f"GPU-{GPU_UUID}, {driver}\n", encoding="utf-8")
+    smi.write_text(f"GPU-{uuid}, {driver}\n", encoding="utf-8")
     fake_tools = {"vulkan_probe": probe_output(tmp_path, gpu), "nvidia_smi": smi}
 
     only_torch = hello_devices(
@@ -176,14 +196,39 @@ def test_an_nvidia_driver_older_than_pytorch_needs_makes_the_gpu_unusable_for_py
     )
     with_fake = hello_devices(start_engine_with_fake(**fake_tools))
 
-    assert only_torch[GPU_UUID]["status"] == status
-    assert only_torch[GPU_UUID]["driver_version"] == driver
+    assert only_torch[uuid]["status"] == status
+    assert only_torch[uuid]["driver_version"] == driver
     if status == "unusable":
-        assert only_torch[GPU_UUID]["reason"] == {
+        assert only_torch[uuid]["reason"] == {
             "code": "driver_too_old",
             "params": {"found": driver, "required": "570.65"},
         }
-    assert with_fake[GPU_UUID]["status"] == "usable"
+    assert with_fake[uuid]["status"] == "usable"
+
+
+def test_an_nvidia_gpu_that_cuda_doesnt_see_is_unusable_for_pytorch(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """A GPU hidden from CUDA, for example by CUDA_VISIBLE_DEVICES, is left to the Runtimes
+    that can reach it, instead of being given to PyTorch, which can't."""
+    if not _torch_installed():
+        pytest.skip("PyTorch isn't installed: uv sync --group torch-cuda")
+    if not NVIDIA_SMI.is_file():
+        pytest.skip("The Engine runs nvidia-smi only when it is installed")
+    gpu = physical_device(vendor_id=NVIDIA, device_id=0x2F04, name="NVIDIA GeForce RTX 5070")
+    smi = tmp_path / "smi.txt"
+    smi.write_text(f"GPU-{GPU_UUID}, 591.44\n", encoding="utf-8")
+
+    devices = hello_devices(
+        start_engine_with_fake(
+            vulkan_probe=probe_output(tmp_path, gpu),
+            nvidia_smi=smi,
+            runtime_broken=1,
+            spare_runtime_broken=1,
+        )
+    )
+
+    assert devices[GPU_UUID]["reason"] == {"code": "no_cuda", "params": {}}
 
 
 def _torch_installed() -> bool:

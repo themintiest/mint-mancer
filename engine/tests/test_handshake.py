@@ -2,11 +2,10 @@
 
 import json
 import re
-import subprocess
 
 import pytest
 from conftest import SCHEMA, EngineProcess, assert_valid
-from gpu_memory import NVIDIA_SMI
+from gpu_memory import nvidia_smi_uuids
 from jsonschema import Draft202012Validator
 
 HELLO = {"jsonrpc": "2.0", "id": 1, "method": "engine.hello"}
@@ -120,14 +119,3 @@ def test_an_nvidia_gpu_has_its_cuda_uuid_as_its_id(engine: EngineProcess):
     assert nvidia[0]["name"]
     assert nvidia[0]["memory_bytes"] > 0
     assert nvidia[0]["driver_version"]
-
-
-def nvidia_smi_uuids() -> set[str]:
-    """The UUIDs of the NVIDIA GPUs, as nvidia-smi gives them, without its `GPU-` prefix."""
-    result = subprocess.run(
-        [str(NVIDIA_SMI), "--query-gpu=uuid", "--format=csv,noheader"],
-        capture_output=True,
-        text=True,
-        check=True,
-    )
-    return {line.strip().removeprefix("GPU-") for line in result.stdout.splitlines() if line}

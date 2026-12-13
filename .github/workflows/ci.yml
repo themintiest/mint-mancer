@@ -64,6 +64,32 @@ jobs:
           key: ${{ steps.pins.outputs.key }}
       - run: uv run python scripts/build_runtime_packages.py --downloads "${{ runner.temp }}/downloads"
       - run: uv run python scripts/build_model_packages.py --runtimes ncnn --downloads "${{ runner.temp }}/downloads"
+      # Temporary: the runner's CPU features, and ncnn's options on it after loading the
+      # Model, with its defaults and as the Engine sets them on the CPU.
+      - name: CPU features and ncnn's CPU options
+        shell: bash
+        run: |
+          site=$(ls -d .dev-packages/ncnn/*/site-packages)
+          model=$(ls -d .dev-packages/realesrgan-x4plus/*)
+          uv run python -I - "$site" "$model" <<'EOF'
+          import sys, numpy, platform
+          sys.path.append(sys.argv[1])
+          import ncnn
+          print(platform.processor())
+          numpy.show_runtime()
+          for fp32 in (False, True):
+              net = ncnn.Net()
+              net.opt.use_vulkan_compute = False
+              if fp32:
+                  net.opt.use_fp16_packed = net.opt.use_fp16_storage = False
+                  net.opt.use_fp16_arithmetic = net.opt.use_bf16_storage = False
+              net.load_param(sys.argv[2] + "/realesrgan-x4plus.param")
+              o = net.opt
+              print("set to FP32" if fp32 else "defaults", "-> fp16 packed", o.use_fp16_packed,
+                    "storage", o.use_fp16_storage, "arithmetic", o.use_fp16_arithmetic,
+                    "bf16 storage", o.use_bf16_storage)
+              del o, net
+          EOF
       - run: uv run pytest
         env:
           # A test of a real Model fails, instead of being skipped, when its development

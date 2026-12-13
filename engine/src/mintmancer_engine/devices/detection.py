@@ -73,7 +73,9 @@ def _gpus() -> list[Device]:
     if isinstance(probed, DeviceReason):
         return [Device(id=GPU, kind=GPU, reason=probed)]
     allow_in_process_vulkan()
-    gpus = [d for d in probed if d.type != "cpu"]
+    # Discrete GPUs first: the loader lists the one that drives the display first, often an
+    # integrated GPU on a laptop, and the App offers the first usable GPU.
+    gpus = sorted((d for d in probed if d.type != "cpu"), key=lambda d: d.type != "discrete")
     if not gpus:
         return [Device(id=GPU, kind=GPU, reason=DeviceReason("no_gpu"))]
     drivers = _nvidia_driver_versions() if any(d.vendor_id == NVIDIA for d in gpus) else {}

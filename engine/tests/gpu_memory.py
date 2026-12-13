@@ -94,3 +94,14 @@ def memory_held_elsewhere(leave_free: int) -> Iterator[None]:
         yield
     finally:
         holder.communicate(timeout=60)
+
+
+def nvidia_smi_uuids() -> set[str]:
+    """The UUIDs of the NVIDIA GPUs, as nvidia-smi gives them, without its `GPU-` prefix."""
+    result = subprocess.run(
+        [str(NVIDIA_SMI), "--query-gpu=uuid", "--format=csv,noheader"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return {line.strip().removeprefix("GPU-") for line in result.stdout.splitlines() if line}

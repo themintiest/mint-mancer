@@ -60,6 +60,12 @@ class NcnnNetwork:
             _register_release(uses_gpu=False)
             blobs, workspace = ncnn.UnlockedPoolAllocator(), ncnn.PoolAllocator()
             net.opt.use_vulkan_compute = False
+            # FP32 on the CPU, as PyTorch: ncnn turns FP16 and BF16 on where the CPU has
+            # them, which made its output depend on the CPU that ran it.
+            net.opt.use_fp16_packed = False
+            net.opt.use_fp16_storage = False
+            net.opt.use_fp16_arithmetic = False
+            net.opt.use_bf16_storage = False
             net.opt.blob_allocator = blobs
             net.opt.workspace_allocator = workspace
             self._pools = [blobs, workspace]
@@ -75,10 +81,11 @@ class NcnnNetwork:
         if self._gpu and not (net.opt.use_fp16_storage or net.opt.use_fp16_arithmetic):
             raise RuntimeError(f"ncnn has no FP16 on GPU {device.id}")
         logger.info(
-            "ncnn network loaded on %s (FP16 storage %s, arithmetic %s)",
+            "ncnn network loaded on %s (FP16 storage %s, arithmetic %s; BF16 storage %s)",
             device.id,
             net.opt.use_fp16_storage,
             net.opt.use_fp16_arithmetic,
+            net.opt.use_bf16_storage,
         )
 
     def run(self, input_name: str, output_name: str, array: np.ndarray) -> np.ndarray:
@@ -112,6 +119,11 @@ class NcnnNetwork:
     def empty_pools(self) -> None:
         for pool in self._pools:
             pool.clear()
+
+    def __del__(self) -> None:
+        # Dropped with the Model it ran (when the Engine loads another), the network goes
+        # before its pools.
+        self._net = None
 
     def release(self) -> None:
         """Let go of the network and then of its pools, in that order: a pool freed while a
