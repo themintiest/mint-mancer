@@ -32,7 +32,7 @@ DEV_PACKAGE = "realesrgan-x4plus"
 # each side of a tile.
 REGISTERED_GPU_BYTES_PER_PIXEL = 44 * 1024
 # The Engine's figure for RealESRGAN_x4plus on ncnn on the CPU.
-REGISTERED_CPU_BYTES_PER_PIXEL = 49_664
+REGISTERED_CPU_BYTES_PER_PIXEL = 52 * 1024
 TILE_OVERLAP = 10
 REFERENCES = Path(__file__).resolve().parent / "references"
 # PyTorch's output on the CPU for the CPU tests' inputs: see references/README.md.
@@ -321,8 +321,8 @@ def test_ncnn_on_vulkan_uses_at_most_its_registered_memory_per_pixel(
 
     side = math.isqrt(progress[0]["params"]["done"])
     assert side**2 == progress[0]["params"]["done"] and side < 1500
-    # A tile is its region plus the overlap on each side.
-    per_pixel = (peak.value - baseline) / (side + 2 * TILE_OVERLAP) ** 2
+    # The largest tile is the first, in the corner, with context on two sides only.
+    per_pixel = (peak.value - baseline) / (side + TILE_OVERLAP) ** 2
     assert per_pixel <= REGISTERED_GPU_BYTES_PER_PIXEL, per_pixel
 
 
@@ -342,13 +342,18 @@ def test_ncnn_on_the_cpu_uses_at_most_its_registered_memory_per_pixel(
     # and the output, which grows with the image, stays small next to the tile's memory.
     write_sample(tmp_path / "input.png", 300, 300)
 
-    baseline = engine_commit(engine.process.pid).now
+    before = engine_commit(engine)
     progress = run(engine, tmp_path, 2, "cpu")
-    peak = engine_commit(engine.process.pid).peak
+    after = engine_commit(engine)
 
+    # The peak covers the process's whole life: this Job must have set it, above what
+    # starting the Engine and loading the Model reached.
+    assert after.peak > before.peak, (before, after)
     side = math.isqrt(progress[0]["params"]["done"])
     assert side**2 == progress[0]["params"]["done"] and side < 300
-    per_pixel = (peak - baseline) / (side + 2 * TILE_OVERLAP) ** 2
+    # The CPU's pools are emptied after every tile, so the peak is the largest tile's: the
+    # first, in the corner, with context on two sides only.
+    per_pixel = (after.peak - before.now) / (side + TILE_OVERLAP) ** 2
     assert per_pixel <= REGISTERED_CPU_BYTES_PER_PIXEL, per_pixel
 
 

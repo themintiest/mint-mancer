@@ -13,8 +13,9 @@ from mintmancer_engine.architectures.ncnn_networks import NcnnNetwork
 
 # Memory per input pixel of a tile, for RealESRGAN_x4plus. On Vulkan in FP16, a tile peaks
 # at 21.2 KB per pixel, and the pools, emptied once per image, grow to about twice that
-# over a whole image. On the CPU, where the pools are emptied after every tile: 48.5 KB.
-BYTES_PER_PIXEL = {"gpu": 44 * 1024, "cpu": 49_664}
+# over a whole image. On the CPU, where the pools are emptied after every tile, the Engine
+# process's commit charge peaks at 52 KiB per pixel.
+BYTES_PER_PIXEL = {"gpu": 44 * 1024, "cpu": 52 * 1024}
 
 _INPUT = "data"
 _OUTPUT = "output"
