@@ -303,6 +303,18 @@ def test_ncnn_on_vulkan_matches_pytorch_on_cuda(
     assert_matches(from_ncnn, from_torch, VULKAN_MIN_PSNR, same_tiles=tiles == "one")
 
 
+def largest_tile_pixels(image_side: int, side: int) -> int:
+    """The input pixels of the largest tile when a square image is cut into tiles of `side`
+    px from its top-left corner, each with up to TILE_OVERLAP px of context on every side
+    that the image extends to. A corner tile has context on two sides only, and a tile
+    inside the image on all four."""
+    widths = [
+        min(x + side + TILE_OVERLAP, image_side) - max(x - TILE_OVERLAP, 0)
+        for x in range(0, image_side, side)
+    ]
+    return max(widths) ** 2
+
+
 @pytest.mark.gpu
 def test_ncnn_on_vulkan_uses_at_most_its_registered_memory_per_pixel(
     start_engine: StartEngine, packages_dir: Path, tmp_path: Path
@@ -321,8 +333,7 @@ def test_ncnn_on_vulkan_uses_at_most_its_registered_memory_per_pixel(
 
     side = math.isqrt(progress[0]["params"]["done"])
     assert side**2 == progress[0]["params"]["done"] and side < 1500
-    # The largest tile is the first, in the corner, with context on two sides only.
-    per_pixel = (peak.value - baseline) / (side + TILE_OVERLAP) ** 2
+    per_pixel = (peak.value - baseline) / largest_tile_pixels(1500, side)
     assert per_pixel <= REGISTERED_GPU_BYTES_PER_PIXEL, per_pixel
 
 
@@ -351,9 +362,8 @@ def test_ncnn_on_the_cpu_uses_at_most_its_registered_memory_per_pixel(
     assert after.peak > before.peak, (before, after)
     side = math.isqrt(progress[0]["params"]["done"])
     assert side**2 == progress[0]["params"]["done"] and side < 300
-    # The CPU's pools are emptied after every tile, so the peak is the largest tile's: the
-    # first, in the corner, with context on two sides only.
-    per_pixel = (after.peak - before.now) / (side + TILE_OVERLAP) ** 2
+    # The CPU's pools are emptied after every tile, so the peak is the largest tile's.
+    per_pixel = (after.peak - before.now) / largest_tile_pixels(300, side)
     assert per_pixel <= REGISTERED_CPU_BYTES_PER_PIXEL, per_pixel
 
 
