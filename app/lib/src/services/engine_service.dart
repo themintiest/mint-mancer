@@ -56,7 +56,6 @@ class EngineTimings {
     required this.stderrQuiet,
     required this.cancelTimeout,
     required this.quickStop,
-    required this.handshakeTimeout,
   });
 
   /// The deadlines the App runs with.
@@ -66,7 +65,6 @@ class EngineTimings {
     stderrQuiet: Duration(milliseconds: 200),
     cancelTimeout: Duration(seconds: 5),
     quickStop: Duration(seconds: 30),
-    handshakeTimeout: Duration(seconds: 120),
   );
 
   /// How long after the Engine's process exits its stdout may still deliver
@@ -88,9 +86,6 @@ class EngineTimings {
   /// Job counts as failing to start, rather than as stopping after it ran
   /// fine.
   final Duration quickStop;
-
-  /// How long a starting Engine has to answer its handshake.
-  final Duration handshakeTimeout;
 }
 
 /// The Engine stopped after its handshake other than through
