@@ -132,17 +132,27 @@ class EngineCubit extends Cubit<EngineState> {
   /// before the handshake's answer was handled doesn't report it ready.
   var _stopCount = 0;
 
+  /// Settles once the Job [runJob] is running has ended and the policy has
+  /// heard about it; null when no Job is running.
+  Future<void>? _jobEnded;
+
   /// Shows the Engine as starting at once, so that no Job is sent to it,
   /// then, once its process has exited, does what the policy decided.
   Future<void> _restart(EngineStop stop) async {
     _stopCount++;
+    if (_closing) return;
+    emit(const EngineStarting());
+    // The Engine's answer to a running Job can still arrive after its
+    // process exited, so the policy hears how the Job ended first. A Job
+    // started on this Engine, so the wait can't change a quickStop decision.
+    final jobEnded = _jobEnded;
+    if (jobEnded != null) await jobEnded;
     if (_closing) return;
     final decision = _policy.ended(
       stop.cancelTimedOut
           ? EngineEndCause.cancelTimedOut
           : EngineEndCause.crash,
     );
-    emit(const EngineStarting());
     final stopped = await stop.exited;
     if (_closing) return;
     switch (decision) {
@@ -226,6 +236,8 @@ class EngineCubit extends Cubit<EngineState> {
               DeviceKind.other
         : null;
     if (deviceKind != null) _policy.jobStarted(deviceKind);
+    final jobEnded = Completer<void>();
+    _jobEnded = jobEnded.future;
     var progressed = false;
     var engineStopped = false;
     try {
@@ -245,6 +257,8 @@ class EngineCubit extends Cubit<EngineState> {
       if (deviceKind != null && !engineStopped) {
         _policy.jobFinished(deviceKind, progressed: progressed);
       }
+      if (identical(_jobEnded, jobEnded.future)) _jobEnded = null;
+      jobEnded.complete();
     }
   }
 

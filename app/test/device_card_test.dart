@@ -594,6 +594,27 @@ void main() {
       expect(await nextJobDevice(tester, engines), gpuId);
     });
 
+    testWidgets('a GPU Job the Engine answered just after its process exited '
+        'doesn’t count as a crash', (tester) async {
+      useEnglish(tester);
+      final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+      await pumpApp(tester, engines.start);
+
+      await crashDuringGpuJob(tester, engines);
+      expect(await nextJobDevice(tester, engines), gpuId);
+      engines.current
+        ..progress(1, 4)
+        ..exitLeavingPipesOpen();
+      await tester.pump();
+      engines.current.succeed();
+      await tester.pump(const Duration(seconds: 7));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('preview')), findsOneWidget);
+      expect(engines.started, hasLength(3));
+      expect(inCard(gpuName), findsOneWidget);
+    });
+
     testWidgets('a GPU Job that failed before any progress in between doesn’t '
         'reset the count', (tester) async {
       useEnglish(tester);
