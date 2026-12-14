@@ -51,7 +51,23 @@ class DeviceChoice {
 /// Chooses the Device Jobs run on: the one with id [chosen] when it is set
 /// and usable, otherwise the first usable GPU, otherwise the first usable
 /// Device (the CPU).
-DeviceChoice chooseDevice(List<Device> devices, String? chosen) {
+///
+/// With [cpuOnly], after repeated GPU crashes in the session, it is the CPU
+/// whatever was [chosen].
+DeviceChoice chooseDevice(
+  List<Device> devices,
+  String? chosen, {
+  bool cpuOnly = false,
+}) {
+  if (cpuOnly) {
+    final cpu = devices
+        .where((d) => d.usable && d.kind == DeviceKind.cpu)
+        .firstOrNull;
+    return DeviceChoice(
+      device: cpu,
+      chosenInSettings: cpu != null && cpu.id == chosen,
+    );
+  }
   if (chosen != null) {
     final device = devices.where((d) => d.id == chosen && d.usable).firstOrNull;
     if (device != null) {

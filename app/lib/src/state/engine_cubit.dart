@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/device_choice.dart';
+import 'package:mintmancer/src/services/engine_restart_policy.dart';
 import 'package:mintmancer/src/services/engine_service.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 
@@ -43,12 +44,17 @@ class EngineReady extends EngineState {
     this.runtimes = const [],
     this.packages = const [],
     this.launch,
+    this.cpuOnly = false,
   });
 
   @override
   final EngineLaunch? launch;
 
   final List<Device> devices;
+
+  /// Whether Jobs run on the CPU for the rest of the session, after repeated
+  /// GPU crashes, whatever Device was chosen.
+  final bool cpuOnly;
 
   /// Every Model of the installed Model packages, usable or not.
   final List<Model> models;
@@ -60,7 +66,8 @@ class EngineReady extends EngineState {
 
   /// The Device Jobs run on, given the id of the Device the user [chosen] in
   /// Settings (null for Automatic). See [chooseDevice].
-  DeviceChoice deviceChoice(String? chosen) => chooseDevice(devices, chosen);
+  DeviceChoice deviceChoice(String? chosen) =>
+      chooseDevice(devices, chosen, cpuOnly: cpuOnly);
 
   @override
   bool get canRunJobs => jobModel != null && deviceChoice(null).device != null;
@@ -83,7 +90,7 @@ class EngineIncompatible extends EngineState {
 
 /// The Engine couldn't be started, or stopped during the handshake, or a
 /// restarted Engine stopped again soon after it started, before it ran a Job
-/// (see [quickStop]).
+/// (see [EngineRestartPolicy]).
 class EngineFailed extends EngineState {
   const EngineFailed([this.startFailure]);
 
@@ -97,22 +104,25 @@ class EngineFailed extends EngineState {
 /// Starts the Engine and holds what its handshake reported. Closing the Cubit
 /// stops the Engine.
 ///
-/// How soon after its handshake a restarted Engine that stops before it ran
-/// a Job counts as failing to start, rather than as stopping after it ran
-/// fine.
-const quickStop = Duration(seconds: 30);
-
 /// When the Engine stops on its own, or is ended because a cancelled Job
-/// didn't stop, the Cubit starts it again. A restarted Engine that stops
-/// again within [quickStop] of its handshake, before it ran a Job, isn't
-/// restarted: the Engine has failed.
+/// didn't stop, the Cubit starts it again, gives up, or starts it again with
+/// Jobs on the CPU only, as [EngineRestartPolicy] decides. The policy's
+/// deadline is the service's [EngineTimings.quickStop].
 class EngineCubit extends Cubit<EngineState> {
-  EngineCubit(this._service) : super(const EngineStarting()) {
+  /// [stopwatch] times how long each Engine has run; tests pass one that
+  /// follows their fake clock.
+  EngineCubit(this._service, {Stopwatch Function() stopwatch = Stopwatch.new})
+    : _policy = EngineRestartPolicy(
+        quickStop: _service.timings.quickStop,
+        stopwatch: stopwatch,
+      ),
+      super(const EngineStarting()) {
     _stops = _service.stopped.listen(_restart);
   }
 
   final EngineService _service;
-  late final StreamSubscription<Future<EngineStartFailure>> _stops;
+  final EngineRestartPolicy _policy;
+  late final StreamSubscription<EngineStop> _stops;
 
   /// Whether [close] has been called. Set before it waits on anything, so
   /// that a [start] that finishes meanwhile sees it.
@@ -122,34 +132,43 @@ class EngineCubit extends Cubit<EngineState> {
   /// before the handshake's answer was handled doesn't report it ready.
   var _stopCount = 0;
 
-  /// Whether the Engine running now was started by [_restart].
-  var _restarted = false;
+  /// Settles once the Job [runJob] is running has ended and the policy has
+  /// heard about it; null when no Job is running.
+  Future<void>? _jobEnded;
 
   /// Shows the Engine as starting at once, so that no Job is sent to it,
-  /// then, once its process has exited, starts it again or gives up.
-  Future<void> _restart(Future<EngineStartFailure> exited) async {
+  /// then, once its process has exited, does what the policy decided.
+  Future<void> _restart(EngineStop stop) async {
     _stopCount++;
     if (_closing) return;
-    final sinceReady = _service.sinceReady;
-    final giveUp =
-        _restarted &&
-        !_service.ranJob &&
-        sinceReady != null &&
-        sinceReady < quickStop;
     emit(const EngineStarting());
-    final stopped = await exited;
+    // The Engine's answer to a running Job can still arrive after its
+    // process exited, so the policy hears how the Job ended first. A Job
+    // started on this Engine, so the wait can't change a quickStop decision.
+    final jobEnded = _jobEnded;
+    if (jobEnded != null) await jobEnded;
     if (_closing) return;
-    if (giveUp) {
-      emit(EngineFailed(stopped));
-      return;
+    final decision = _policy.ended(
+      stop.cancelTimedOut
+          ? EngineEndCause.cancelTimedOut
+          : EngineEndCause.crash,
+    );
+    final stopped = await stop.exited;
+    if (_closing) return;
+    switch (decision) {
+      case RestartDecision.restart || RestartDecision.restartCpuOnly:
+        await start();
+      case RestartDecision.giveUp:
+        emit(EngineFailed(stopped));
+      case RestartDecision.none:
+        return;
     }
-    _restarted = true;
-    await start();
   }
 
   /// Starts the Engine and runs the handshake.
   Future<void> start() async {
     final stopCount = _stopCount;
+    _policy.started();
     try {
       final info = await _service.connect();
       if (_closing) {
@@ -159,6 +178,7 @@ class EngineCubit extends Cubit<EngineState> {
       }
       // When the Engine stopped meanwhile, [_restart] has handled it.
       if (stopCount == _stopCount) {
+        _policy.ready();
         emit(
           EngineReady(
             info.devices,
@@ -166,6 +186,7 @@ class EngineCubit extends Cubit<EngineState> {
             runtimes: info.runtimes,
             packages: info.packages,
             launch: _service.launch,
+            cpuOnly: _policy.cpuOnly,
           ),
         );
       }
@@ -180,11 +201,25 @@ class EngineCubit extends Cubit<EngineState> {
         );
       }
     } on EngineStartFailure catch (e) {
-      await _service.stop();
-      if (!isClosed) emit(EngineFailed(e));
+      await _startFailed(e);
     } on Exception {
-      await _service.stop();
-      if (!isClosed) emit(const EngineFailed());
+      await _startFailed(null);
+    }
+  }
+
+  /// The Engine couldn't be started: stops what remains of it, then does
+  /// what the policy decided.
+  Future<void> _startFailed(EngineStartFailure? failure) async {
+    final decision = _policy.ended(EngineEndCause.startFailure);
+    await _service.stop();
+    if (isClosed) return;
+    switch (decision) {
+      case RestartDecision.giveUp:
+        emit(EngineFailed(failure));
+      case RestartDecision.restart || RestartDecision.restartCpuOnly:
+        await start();
+      case RestartDecision.none:
+        return;
     }
   }
 
@@ -192,7 +227,41 @@ class EngineCubit extends Cubit<EngineState> {
   Future<JobOutput> runJob(
     JobRequest job, {
     void Function(int done, int total)? onProgress,
-  }) => _service.runJob(job, onProgress: onProgress);
+  }) async {
+    // A Job reaches the Engine only while it is ready: the Engine is shown
+    // as starting from the moment it stops.
+    final ready = state;
+    final deviceKind = ready is EngineReady
+        ? ready.devices.where((d) => d.id == job.device).firstOrNull?.kind ??
+              DeviceKind.other
+        : null;
+    if (deviceKind != null) _policy.jobStarted(deviceKind);
+    final jobEnded = Completer<void>();
+    _jobEnded = jobEnded.future;
+    final stopCount = _stopCount;
+    var progressed = false;
+    var succeeded = false;
+    try {
+      final output = await _service.runJob(
+        job,
+        onProgress: (done, total) {
+          if (done > 0) progressed = true;
+          onProgress?.call(done, total);
+        },
+      );
+      succeeded = true;
+      return output;
+    } finally {
+      // The Job finished, unless the Engine stopped during it: then only a
+      // Job that succeeded finished before the end. A failure the Engine
+      // answered after its process exited counts as ending with it.
+      if (deviceKind != null && (succeeded || stopCount == _stopCount)) {
+        _policy.jobFinished(deviceKind, progressed: progressed);
+      }
+      if (identical(_jobEnded, jobEnded.future)) _jobEnded = null;
+      jobEnded.complete();
+    }
+  }
 
   /// Asks the Engine to stop a Job. See [EngineService.cancelJob].
   Future<void> cancelJob(String jobId) => _service.cancelJob(jobId);

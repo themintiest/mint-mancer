@@ -87,7 +87,8 @@ Future<SettingsCubit> pumpApp(
   final service = SettingsService(settingsFile ?? tempSettingsFile());
   final settings = (await tester.runAsync(() => SettingsCubit.load(service)))!;
   final engine = EngineCubit(
-    EngineService(start, stopwatch: engineStopwatch ?? clock.stopwatch),
+    EngineService(start),
+    stopwatch: engineStopwatch ?? clock.stopwatch,
   );
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),
