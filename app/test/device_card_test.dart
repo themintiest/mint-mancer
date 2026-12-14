@@ -615,6 +615,50 @@ void main() {
       expect(inCard(gpuName), findsOneWidget);
     });
 
+    for (final code in ['out_of_memory', 'internal']) {
+      testWidgets('a GPU Job that failed with $code just after its process '
+          'exited counts as a crash during the Job', (tester) async {
+        useEnglish(tester);
+        final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+        await pumpApp(tester, engines.start);
+
+        await crashDuringGpuJob(tester, engines);
+        expect(await nextJobDevice(tester, engines), gpuId);
+        engines.current
+          ..progress(1, 4)
+          ..exitLeavingPipesOpen();
+        await tester.pump();
+        engines.current.fail(code);
+        await tester.pump(const Duration(seconds: 7));
+        await tester.pumpAndSettle();
+
+        expect(engines.started, hasLength(3));
+        expect(inCard(cpuName), findsOneWidget);
+        expect(await nextJobDevice(tester, engines), 'cpu');
+      });
+    }
+
+    testWidgets('a crash while a GPU Job’s cancel is pending counts', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engines = FakeEngines(
+        () => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+      );
+      await pumpApp(tester, engines.start);
+
+      await crashDuringGpuJob(tester, engines);
+      expect(await nextJobDevice(tester, engines), gpuId);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(seconds: 1));
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(find.text('Upscaling cancelled.'), findsOneWidget);
+      expect(engines.started, hasLength(3));
+      expect(inCard(cpuName), findsOneWidget);
+    });
+
     testWidgets('a GPU Job that failed before any progress in between doesn’t '
         'reset the count', (tester) async {
       useEnglish(tester);
