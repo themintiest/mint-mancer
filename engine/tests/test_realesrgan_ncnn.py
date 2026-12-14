@@ -21,6 +21,7 @@ from gpu_memory import memory_used
 from job_requests import HELLO, job_run, read_image, run_job
 from package_folders import FAKE_MODEL_PACKAGE, model_manifest, write_package
 from PIL import Image
+from process_memory import engine_commit
 from real_models import install_dev_package, install_ncnn, write_sample
 
 type StartEngine = Callable[..., EngineProcess]
@@ -30,6 +31,8 @@ DEV_PACKAGE = "realesrgan-x4plus"
 # The Engine's figure for RealESRGAN_x4plus on Vulkan, and the context `tiled()` adds on
 # each side of a tile.
 REGISTERED_GPU_BYTES_PER_PIXEL = 44 * 1024
+# The Engine's figure for RealESRGAN_x4plus on ncnn on the CPU.
+REGISTERED_CPU_BYTES_PER_PIXEL = 52 * 1024
 TILE_OVERLAP = 10
 REFERENCES = Path(__file__).resolve().parent / "references"
 # PyTorch's output on the CPU for the CPU tests' inputs: see references/README.md.
@@ -300,6 +303,18 @@ def test_ncnn_on_vulkan_matches_pytorch_on_cuda(
     assert_matches(from_ncnn, from_torch, VULKAN_MIN_PSNR, same_tiles=tiles == "one")
 
 
+def largest_tile_pixels(image_side: int, side: int) -> int:
+    """The input pixels of the largest tile when a square image is cut into tiles of `side`
+    px from its top-left corner, each with up to TILE_OVERLAP px of context on every side
+    that the image extends to. A corner tile has context on two sides only, and a tile
+    inside the image on all four."""
+    widths = [
+        min(x + side + TILE_OVERLAP, image_side) - max(x - TILE_OVERLAP, 0)
+        for x in range(0, image_side, side)
+    ]
+    return max(widths) ** 2
+
+
 @pytest.mark.gpu
 def test_ncnn_on_vulkan_uses_at_most_its_registered_memory_per_pixel(
     start_engine: StartEngine, packages_dir: Path, tmp_path: Path
@@ -318,9 +333,38 @@ def test_ncnn_on_vulkan_uses_at_most_its_registered_memory_per_pixel(
 
     side = math.isqrt(progress[0]["params"]["done"])
     assert side**2 == progress[0]["params"]["done"] and side < 1500
-    # A tile is its region plus the overlap on each side.
-    per_pixel = (peak.value - baseline) / (side + 2 * TILE_OVERLAP) ** 2
+    per_pixel = (peak.value - baseline) / largest_tile_pixels(1500, side)
     assert per_pixel <= REGISTERED_GPU_BYTES_PER_PIXEL, per_pixel
+
+
+@pytest.mark.gpu
+def test_ncnn_on_the_cpu_uses_at_most_its_registered_memory_per_pixel(
+    start_engine: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    """The Engine process's peak commit charge during a Job, over its commit once the Model
+    is loaded, per input pixel of its largest tile, is within the figure that sizes its
+    tiles. Commit charge, not the working set: it is what runs out on a machine with
+    little RAM. A measurement rather than a check of behaviour, so it runs with the `gpu`
+    tests on a developer's machine."""
+    engine = start_engine(packages_dir, import_paths=install_ncnn(packages_dir))
+    write_sample(tmp_path / "input.png", 64, 48)
+    run(engine, tmp_path, 1, "cpu")  # The network is loaded and its pools emptied.
+    # A little over one tile each way, so that the first tile is the largest and square,
+    # and the output, which grows with the image, stays small next to the tile's memory.
+    write_sample(tmp_path / "input.png", 300, 300)
+
+    before = engine_commit(engine)
+    progress = run(engine, tmp_path, 2, "cpu")
+    after = engine_commit(engine)
+
+    # The peak covers the process's whole life: this Job must have set it, above what
+    # starting the Engine and loading the Model reached.
+    assert after.peak > before.peak, (before, after)
+    side = math.isqrt(progress[0]["params"]["done"])
+    assert side**2 == progress[0]["params"]["done"] and side < 300
+    # The CPU's pools are emptied after every tile, so the peak is the largest tile's.
+    per_pixel = (after.peak - before.now) / largest_tile_pixels(300, side)
+    assert per_pixel <= REGISTERED_CPU_BYTES_PER_PIXEL, per_pixel
 
 
 @pytest.mark.gpu
