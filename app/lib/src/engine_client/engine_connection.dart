@@ -30,6 +30,42 @@ class EngineConnectionException implements Exception {
   String toString() => 'EngineConnectionException($message)';
 }
 
+/// How an Engine process ended, as [EngineConnection.ended] reports it.
+class EngineEnd {
+  const EngineEnd({
+    required this.exitCode,
+    required this.killed,
+    required this.drained,
+    required this.stderr,
+    required this.exited,
+    this.fault,
+  });
+
+  /// The process's exit code; null when it still hadn't exited when the
+  /// App stopped waiting for it.
+  final int? exitCode;
+
+  /// Whether the App killed the process.
+  final bool killed;
+
+  /// Whether stdout and stderr both closed before the App stopped reading
+  /// them. A child process can hold them open after the Engine has exited.
+  final bool drained;
+
+  /// The start of what the process wrote to stderr, at most
+  /// [stderrCaptureBytes] of it.
+  final String stderr;
+
+  /// Why the App ended an Engine that broke the protocol; null when it
+  /// didn't.
+  final String? fault;
+
+  /// Completes once the process has exited: already, when [exitCode] is
+  /// set. Otherwise it may never complete, as for a process stuck in a
+  /// driver call, so nothing should wait for it.
+  final Future<void> exited;
+}
+
 /// JSON-RPC 2.0 with one Engine process: one UTF-8 JSON message per line.
 class EngineConnection {
   EngineConnection._(
@@ -41,9 +77,16 @@ class EngineConnection {
     _subscription = _process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
-        .listen(_onLine, onDone: _onDone, onError: _onStdoutError);
-    // Keeps the start of stderr for [startFailure] and drains the rest, so
-    // that the Engine never blocks on a full pipe. The Engine's log holds
+        .listen(
+          _onLine,
+          onDone: () {
+            _stdoutClosed = true;
+            _onStdoutDone();
+          },
+          onError: _onStdoutError,
+        );
+    // Keeps the start of stderr for [EngineEnd.stderr] and drains the rest,
+    // so that the Engine never blocks on a full pipe. The Engine's log holds
     // everything it writes there.
     _stderrSubscription = _process.stderr.listen(
       _onStderr,
@@ -56,24 +99,19 @@ class EngineConnection {
     // is dropped here rather than left unhandled.
     unawaited(_process.stdin.done.then<void>((_) {}, onError: (Object _) {}));
     // A child process can hold stdout open after the Engine has exited, so
-    // the exit ends the connection too. [ended] completes at once, so that no
-    // more requests are sent and the Engine is shown as stopping; requests
-    // already sent get [_exitGrace] for stdout to deliver their answers.
+    // the exit closes the connection too. [closed] completes at once, so
+    // that no more requests are sent and the Engine is shown as stopping;
+    // requests already sent get [_exitGrace] for stdout to deliver their
+    // answers.
     unawaited(
-      _process.exitCode.then((_) {
-        _exited = true;
-        if (_closed) return;
-        _completeEnded();
-        _exitGraceTimer = Timer(_exitGrace, _onDone);
+      _process.exitCode.then((code) {
+        _exitCode = code;
+        if (_stopped) return;
+        _close();
+        _exitGraceTimer = Timer(_exitGrace, _onStdoutDone);
       }),
     );
   }
-
-  /// How long after the process exits stdout may still deliver its last
-  /// messages before the connection ends.
-  final Duration _exitGrace;
-
-  Timer? _exitGraceTimer;
 
   /// Starts an Engine with [start] and connects to it, with the deadlines
   /// it waits for the process as it ends: [_exitGrace], [_exitWait] and
@@ -98,36 +136,44 @@ class EngineConnection {
   final _pending = <int, Completer<Map<String, Object?>>>{};
   final _notifications = StreamController<Map<String, Object?>>.broadcast();
   var _nextId = 1;
-  var _closed = false;
-  final _ended = Completer<void>.sync();
-  final _done = Completer<void>();
 
-  /// Completes the moment the connection ends or the process exits, before
-  /// any pending request fails, and calls its listeners at once: from then
-  /// on no request can be sent. The process may still be running; see
-  /// [done].
-  Future<void> get ended => _ended.future;
+  /// How long after the process exits stdout may still deliver its last
+  /// messages before the connection stops reading it.
+  final Duration _exitGrace;
 
-  void _completeEnded() {
-    if (!_ended.isCompleted) _ended.complete();
+  Timer? _exitGraceTimer;
+
+  /// Whether requests can still be sent: false from the moment [closed]
+  /// completes.
+  var _open = true;
+
+  final _closed = Completer<void>.sync();
+
+  /// Completes the moment the process exits, its stdout ends or breaks, it
+  /// breaks the protocol, or [close] ends it, and calls its listeners at
+  /// once, before any request still waiting fails. From then on [call]
+  /// fails. The process may still be running; see [ended].
+  Future<void> get closed => _closed.future;
+
+  void _close() {
+    if (!_open) return;
+    _open = false;
+    _closed.complete();
   }
 
-  /// Completes when the process has exited, however long that takes; never,
-  /// if it doesn't.
-  Future<void> get exited => _process.exitCode.then<void>((_) {});
+  /// Whether the connection has stopped reading stdout: the Engine has
+  /// stopped, and [ended] is on its way.
+  var _stopped = false;
 
-  /// Whether requests can still be sent.
-  bool get isOpen => !_closed && !_exited;
+  final _ended = Completer<EngineEnd>();
 
-  /// Whether the process has exited. From then on no request is sent, while
-  /// stdout may still deliver the answers to those already sent.
-  var _exited = false;
-
-  /// Completes once the Engine has stopped: it exited, its stdout broke, it
-  /// broke the protocol, or [close] ended it. The process has exited by then,
-  /// unless it was still running [_exitWait] after the App killed it. Its
-  /// stdout and stderr are no longer read.
-  Future<void> get done => _done.future;
+  /// Completes once the Engine has stopped and its process has exited, and
+  /// stdout and stderr are no longer read. When a child process holds them
+  /// open, it completes within a bounded wait after the exit all the same.
+  /// A process still running [_exitWait] after it stopped is killed; [ended]
+  /// then completes without an exit code when even the kill hasn't taken
+  /// effect [_exitWait] later.
+  Future<EngineEnd> get ended => _ended.future;
 
   /// The notifications the Engine sends, such as `job.progress`: each one's
   /// whole message.
@@ -141,7 +187,7 @@ class EngineConnection {
     String method, [
     Map<String, Object?> params = const {},
   ]) {
-    if (!isOpen) {
+    if (!_open) {
       return Future.error(EngineConnectionException('the Engine has stopped'));
     }
     final id = _nextId++;
@@ -157,80 +203,58 @@ class EngineConnection {
     return completer.future;
   }
 
-  /// Why the Engine failed before its handshake completed, where [error] is
-  /// what went wrong. When the Engine has exited, the record holds its exit
-  /// code instead of [error]; either way it holds the start of its stderr.
-  /// When the App ended the Engine, it holds why instead of [error], next to
-  /// the exit code.
-  ///
-  /// When the connection has ended, it first waits for [done], and so never
-  /// waits longer than that does. The exit code is then null when the
-  /// process hadn't exited by then.
-  Future<EngineStartFailure> startFailure(String error) async {
-    if (_closed) await done;
-    final exitCode = _exitCode;
-    final endReason = _endReason;
-    final bytes = _stderr.toBytes();
-    return EngineStartFailure(
-      launch: _process.launch,
-      error: switch ((endReason, exitCode)) {
-        (final String reason, null) =>
-          '$reason; the process had not exited ${_exitWait.inSeconds} s '
-              'after it was killed',
-        (final String reason, _) => reason,
-        (null, null) => error,
-        (null, _) => null,
-      },
-      exitCode: exitCode,
-      stderr: utf8.decode(
-        bytes.length > stderrCaptureBytes
-            ? bytes.sublist(0, stderrCaptureBytes)
-            : bytes,
-        allowMalformed: true,
-      ),
-    );
-  }
-
-  /// How long [done] waits for a stopping Engine to exit, and then, when the
-  /// App had to kill it, for the kill to take effect.
+  /// How long [ended] waits for a stopping Engine to exit, and then, when
+  /// the App had to kill it, for the kill to take effect.
   final Duration _exitWait;
 
-  /// The process's exit code, once [done] has seen it.
+  /// The process's exit code, once it has exited.
   int? _exitCode;
 
-  /// Ends the Engine process; [reason] says why, for [startFailure].
-  /// When the connection has already ended but the process hasn't exited
-  /// yet, kills it.
-  Future<void> close([String reason = 'the App stopped the Engine']) async {
-    if (_closed) {
-      if (_exitCode == null) _process.kill();
-      return;
-    }
-    _end(reason);
+  /// Whether the App killed the process.
+  var _killed = false;
+
+  void _kill() {
+    _killed = true;
+    _process.kill();
   }
 
-  /// Why the App ended the Engine; null when it didn't.
-  String? _endReason;
+  /// Whether stdout closed on its own.
+  var _stdoutClosed = false;
 
-  /// Kills the process, fails every pending request with [reason], and
-  /// completes [done] once the process has exited.
-  void _end(String reason) {
-    if (_closed) return;
-    _closed = true;
-    _endReason = reason;
+  /// Why the App ended an Engine that broke the protocol.
+  String? _fault;
+
+  /// Ends the Engine: kills its process and fails every request still
+  /// waiting. When the Engine has already stopped but its process hasn't
+  /// exited yet, kills it again.
+  void close() {
+    if (_stopped) {
+      if (_exitCode == null) _kill();
+      return;
+    }
+    _end();
+  }
+
+  /// Kills the process, fails every pending request, and completes [ended]
+  /// once the process has exited. [fault] says why, when the Engine broke
+  /// the protocol.
+  void _end({String? fault}) {
+    if (_stopped) return;
+    _stopped = true;
+    _fault = fault;
     _exitGraceTimer?.cancel();
-    _completeEnded();
+    _close();
     // Not awaited, so stopping the Engine never waits on its stdout.
     unawaited(_subscription.cancel());
     unawaited(_stderrSubscription.cancel());
-    _process.kill();
-    _failPending(reason);
+    _kill();
+    _failPending(fault ?? 'the App stopped the Engine');
     unawaited(_notifications.close());
     // Stderr's subscription is cancelled, so only the exit is waited for.
-    unawaited(_completeDoneOnExit(drainStderr: false, killed: true));
+    unawaited(_completeEnded(drainStderr: false, killed: true));
   }
 
-  /// Completes [done] once the process has exited, or once [_exitWait] has
+  /// Completes [ended] once the process has exited, or once [_exitWait] has
   /// passed, whichever comes first. A process still running by then is
   /// killed. When the App hadn't killed it before, as when its stdout ended
   /// on its own, the App then waits up to [_exitWait] again for the kill to
@@ -240,20 +264,36 @@ class EngineConnection {
   /// With [drainStderr], once the process has exited, stderr gets to deliver
   /// the rest of its output ([_drainStderr]). Then both pipes stop being
   /// read.
-  Future<void> _completeDoneOnExit({
+  Future<void> _completeEnded({
     required bool drainStderr,
     required bool killed,
   }) async {
-    final exit = _process.exitCode.then<void>((code) => _exitCode = code);
-    await exit.timeout(_exitWait, onTimeout: () {});
+    final exit = _process.exitCode;
+    await exit.timeout(_exitWait, onTimeout: () => -1);
     if (_exitCode == null) {
-      _process.kill();
-      if (!killed) await exit.timeout(_exitWait, onTimeout: () {});
+      _kill();
+      if (!killed) await exit.timeout(_exitWait, onTimeout: () => -1);
     }
     if (drainStderr && _exitCode != null) await _drainStderr();
+    final drained = _stdoutClosed && _stderrDone.isCompleted;
     unawaited(_subscription.cancel());
     unawaited(_stderrSubscription.cancel());
-    _done.complete();
+    final bytes = _stderr.toBytes();
+    _ended.complete(
+      EngineEnd(
+        exitCode: _exitCode,
+        killed: _killed,
+        drained: drained,
+        stderr: utf8.decode(
+          bytes.length > stderrCaptureBytes
+              ? bytes.sublist(0, stderrCaptureBytes)
+              : bytes,
+          allowMalformed: true,
+        ),
+        fault: _fault,
+        exited: exit.then<void>((_) {}),
+      ),
+    );
   }
 
   /// Waits until stderr closes, or until it has delivered nothing for
@@ -292,15 +332,15 @@ class EngineConnection {
 
   void _onLine(String line) {
     // Stdout can still deliver lines after it broke and the connection
-    // ended; nothing reads them any more.
-    if (_closed || line.trim().isEmpty) return;
+    // stopped; nothing reads them any more.
+    if (_stopped || line.trim().isEmpty) return;
     final Object? message;
     try {
       message = jsonDecode(line);
     } on FormatException {
       // An Engine that breaks the protocol can't be trusted with the next
       // request, so it is ended, as if it had stopped.
-      _end('the Engine sent a line that is not JSON');
+      _end(fault: 'the Engine sent a line that is not JSON');
       return;
     }
     if (message is! Map<String, Object?>) return;
@@ -326,9 +366,9 @@ class EngineConnection {
     } else if (result is Map<String, Object?>) {
       completer.complete(result);
     } else {
-      const reason = 'the Engine sent a response with no result';
-      completer.completeError(EngineConnectionException(reason));
-      _end(reason);
+      const fault = 'the Engine sent a response with no result';
+      completer.completeError(EngineConnectionException(fault));
+      _end(fault: fault);
     }
   }
 
@@ -337,30 +377,30 @@ class EngineConnection {
     _onStderrOutput?.call();
   }
 
-  /// Stdout ended, or the process exited. A process that is shutting down
-  /// is left to exit with its own exit code, for [startFailure]; one still
-  /// running after [_exitWait] is killed, and waited for again.
-  void _onDone() => _stop(kill: false);
+  /// Stdout ended, or the process exited [_exitGrace] ago. A process that is
+  /// shutting down is left to exit with its own exit code; one still running
+  /// after [_exitWait] is killed, and waited for again.
+  void _onStdoutDone() => _stop(kill: false);
 
   /// Stdout broke, for example on bytes that aren't UTF-8. The process can't
-  /// be understood any more, so it is killed at once, and [startFailure]
+  /// be understood any more, so it is killed at once, and [EngineEnd.fault]
   /// says why.
   void _onStdoutError(Object error) {
-    if (_closed) return;
-    _endReason = "the Engine's stdout broke ($error)";
+    if (_stopped) return;
+    _fault = "the Engine's stdout broke ($error)";
     _stop(kill: true);
   }
 
-  /// Ends the connection, leaving stderr to drain for [startFailure].
+  /// Stops reading stdout, leaving stderr to drain for [EngineEnd.stderr].
   void _stop({required bool kill}) {
-    if (_closed) return;
-    _closed = true;
+    if (_stopped) return;
+    _stopped = true;
     _exitGraceTimer?.cancel();
-    _completeEnded();
-    if (kill) _process.kill();
+    _close();
+    if (kill) _kill();
     _failPending('the Engine stopped');
     unawaited(_notifications.close());
-    unawaited(_completeDoneOnExit(drainStderr: true, killed: kill));
+    unawaited(_completeEnded(drainStderr: true, killed: kill));
   }
 
   void _failPending(String reason) {

@@ -122,6 +122,45 @@ class EngineService {
   /// The connection the App ended because a cancelled Job didn't stop.
   EngineConnection? _endedForCancel;
 
+  /// The connections that have closed, so that no more requests can be sent
+  /// to them.
+  final _closed = Expando<bool>();
+
+  /// Why the App closed a connection that hadn't closed already.
+  final _closeReasons = Expando<String>();
+
+  /// Ends [connection]'s Engine, for [reason] when it hasn't stopped yet.
+  void _close(
+    EngineConnection connection, [
+    String reason = 'the App stopped the Engine',
+  ]) {
+    if (_closed[connection] != true) _closeReasons[connection] ??= reason;
+    connection.close();
+  }
+
+  /// Why the Engine of [connection] failed, from how it [end]ed. [error]
+  /// says it when neither the App nor the exit code does.
+  EngineStartFailure _failure(
+    EngineConnection connection,
+    EngineEnd end,
+    String error,
+  ) {
+    final reason = end.fault ?? _closeReasons[connection];
+    return EngineStartFailure(
+      launch: connection.launch,
+      error: switch ((reason, end.exitCode)) {
+        (final String reason, null) =>
+          '$reason; the process had not exited ${timings.exitWait.inSeconds} '
+              's after it was killed',
+        (final String reason, _) => reason,
+        (null, null) => error,
+        (null, _) => null,
+      },
+      exitCode: end.exitCode,
+      stderr: end.stderr,
+    );
+  }
+
   /// The Job [runJob] is running, or null.
   String? _runningJobId;
 
@@ -158,11 +197,22 @@ class EngineService {
     );
     _connection = connection;
     _launch = connection.launch;
+    unawaited(connection.closed.then((_) => _closed[connection] = true));
     final Map<String, Object?> result;
     try {
       result = await connection.call('engine.hello');
+    } on EngineConnectionException catch (e) {
+      throw _failure(connection, await connection.ended, '$e');
     } on Exception catch (e) {
-      throw await connection.startFailure('$e');
+      // The Engine answered with an error. It can't be used, so it is ended,
+      // and the failure is the error rather than how it ended.
+      _close(connection);
+      final end = await connection.ended;
+      throw EngineStartFailure(
+        launch: connection.launch,
+        error: '$e',
+        stderr: end.stderr,
+      );
     }
     final found = result['protocol_version'];
     if (found is! int || found != protocolVersion) {
@@ -173,17 +223,24 @@ class EngineService {
       );
     }
     unawaited(
-      connection.ended.then((_) {
+      connection.closed.then((_) {
         if (_connection != connection) return; // [stop] ended it.
         _connection = null;
         _stopping.add(connection);
+        final ended = connection.ended;
         // Until the process has exited, however long that takes: the kill
-        // after [connection.done]'s wait may not have taken effect.
-        unawaited(connection.exited.then((_) => _stopping.remove(connection)));
+        // when [ended] gave up waiting may not have taken effect.
+        unawaited(
+          ended.then(
+            (end) => end.exited.then((_) => _stopping.remove(connection)),
+          ),
+        );
         _stopped.add(
           EngineStop(
-            exited: connection.done.then(
-              (_) => connection.startFailure(
+            exited: ended.then(
+              (end) => _failure(
+                connection,
+                end,
                 'the Engine stopped, and its process had not exited '
                 '${timings.exitWait.inSeconds} s later',
               ),
@@ -263,7 +320,7 @@ class EngineService {
     void Function(int done, int total)? onProgress,
   }) async {
     final connection = _connection;
-    if (connection == null || !connection.isOpen) {
+    if (connection == null || _closed[connection] == true) {
       throw const JobFailedException(engineCrashedCode);
     }
     _runningJobId = job.jobId;
@@ -304,12 +361,12 @@ class EngineService {
         _ => 'internal',
       });
     } on EngineConnectionException {
-      // The Job ends once the process has exited, or [connection.done] has
+      // The Job ends once the process has exited, or [connection.ended] has
       // given up waiting for it. A Cancel pressed meanwhile counts.
-      await connection.done;
+      final end = await connection.ended;
       throw JobFailedException(
         _cancelling ? cancelledCode : engineCrashedCode,
-        engineExited: connection.exited,
+        engineExited: end.exited,
       );
     } finally {
       unawaited(progress.cancel());
@@ -333,11 +390,10 @@ class EngineService {
       if (connection != null) {
         _cancelTimer = Timer(timings.cancelTimeout, () {
           _endedForCancel = connection;
-          unawaited(
-            connection.close(
-              'a cancelled Job had not stopped '
-              '${timings.cancelTimeout.inSeconds} s later',
-            ),
+          _close(
+            connection,
+            'a cancelled Job had not stopped '
+            '${timings.cancelTimeout.inSeconds} s later',
           );
         });
       }
@@ -359,9 +415,9 @@ class EngineService {
     final connection = _connection;
     _connection = null;
     for (final stopping in _stopping.toList()) {
-      unawaited(stopping.close());
+      _close(stopping);
     }
-    await connection?.close();
+    if (connection != null) _close(connection);
   }
 
   static Device _device(Map<String, Object?> json) {
