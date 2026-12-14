@@ -227,25 +227,24 @@ class EngineCubit extends Cubit<EngineState> {
         : null;
     if (deviceKind != null) _policy.jobStarted(deviceKind);
     var progressed = false;
+    var engineStopped = false;
     try {
-      final output = await _service.runJob(
+      return await _service.runJob(
         job,
         onProgress: (done, total) {
           if (done > 0) progressed = true;
           onProgress?.call(done, total);
         },
       );
-      if (deviceKind != null) {
-        _policy.jobFinished(deviceKind, progressed: progressed);
-      }
-      return output;
     } on JobFailedException catch (e) {
-      // The Engine answered, rather than stopping or never getting the Job.
-      final answered = e.engineExited == null && e.code != engineCrashedCode;
-      if (deviceKind != null && answered) {
+      engineStopped = e.engineExited != null;
+      rethrow;
+    } finally {
+      // However the Job ended, unless the Engine stopped during it: the
+      // policy has seen that end already.
+      if (deviceKind != null && !engineStopped) {
         _policy.jobFinished(deviceKind, progressed: progressed);
       }
-      rethrow;
     }
   }
 
