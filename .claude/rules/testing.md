@@ -14,9 +14,13 @@ Test behaviour through the two public seams, and assert only on what the other s
 - A test that needs a real GPU or PyTorch is marked `@pytest.mark.gpu`. It is skipped by default; run it with `uv run pytest -m gpu`.
 - The real `RealESRGAN_x4plus` on ncnn on the CPU is not marked: it runs in CI, which builds the ncnn Runtime package and the Model's ncnn weights first. Like every test of a real Model, it installs development Packages into its temporary packages folder, and is skipped where they aren't built, except in CI (`MINTMANCER_REQUIRE_DEV_PACKAGES`), where it fails.
 
+## Pure decision units
+
+A unit that is pure and does no IO, and only decides from the events it is fed, may be tested directly, with table tests, and with a fake clock when it measures time. Today that is the App's Engine restart policy (`app/lib/src/services/engine_restart_policy.dart`). Everything else is tested through the seams.
+
 ## Fakes
 
-Fakes stand in at exactly two points: the upscaling contract (Engine) and the Engine process (App), plus the Engine's fixed tools that report hardware, which the fake upscaler replaces. Everything else is real.
+Fakes stand in at exactly two points: the upscaling contract (Engine) and the Engine process (App), plus the Engine's fixed tools that report hardware, which the fake upscaler replaces, and the clock of a pure decision unit. Everything else is real.
 
 ## Bugs
 
