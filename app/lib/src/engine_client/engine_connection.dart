@@ -32,7 +32,12 @@ class EngineConnectionException implements Exception {
 
 /// JSON-RPC 2.0 with one Engine process: one UTF-8 JSON message per line.
 class EngineConnection {
-  EngineConnection._(this._process) {
+  EngineConnection._(
+    this._process, {
+    required this._exitGrace,
+    required this._exitWait,
+    required this._stderrQuiet,
+  }) {
     _subscription = _process.stdout
         .transform(utf8.decoder)
         .transform(const LineSplitter())
@@ -66,13 +71,24 @@ class EngineConnection {
 
   /// How long after the process exits stdout may still deliver its last
   /// messages before the connection ends.
-  static const _exitGrace = Duration(seconds: 1);
+  final Duration _exitGrace;
 
   Timer? _exitGraceTimer;
 
-  /// Starts an Engine with [start] and connects to it.
-  static Future<EngineConnection> start(EngineStarter start) async =>
-      EngineConnection._(await start());
+  /// Starts an Engine with [start] and connects to it, with the deadlines
+  /// it waits for the process as it ends: [_exitGrace], [_exitWait] and
+  /// [_stderrQuiet].
+  static Future<EngineConnection> start(
+    EngineStarter start, {
+    required Duration exitGrace,
+    required Duration exitWait,
+    required Duration stderrQuiet,
+  }) async => EngineConnection._(
+    await start(),
+    exitGrace: exitGrace,
+    exitWait: exitWait,
+    stderrQuiet: stderrQuiet,
+  );
 
   final EngineProcess _process;
   late final StreamSubscription<String> _subscription;
@@ -177,7 +193,7 @@ class EngineConnection {
 
   /// How long [done] waits for a stopping Engine to exit, and then, when the
   /// App had to kill it, for the kill to take effect.
-  static const _exitWait = Duration(seconds: 5);
+  final Duration _exitWait;
 
   /// The process's exit code, once [done] has seen it.
   int? _exitCode;
@@ -267,7 +283,7 @@ class EngineConnection {
 
   /// How long stderr may stay silent after the process has exited before the
   /// App stops reading it.
-  static const _stderrQuiet = Duration(milliseconds: 200);
+  final Duration _stderrQuiet;
 
   Timer? _stderrQuietTimer;
 

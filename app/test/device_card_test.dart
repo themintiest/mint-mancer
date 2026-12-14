@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mintmancer/src/services/engine_service.dart';
 
 import 'support/app.dart';
 import 'support/fake_engine.dart';
@@ -488,5 +489,151 @@ void main() {
         expect(inCard(overrideUnavailable), findsNothing);
       });
     }
+  });
+
+  group('after the Engine crashes during GPU Jobs', () {
+    /// What the settings file holds, or null when there is none, once any
+    /// save in progress has had time to finish. Saving is real I/O, outside
+    /// the test's fake clock.
+    Future<String?> settingsFileContent(WidgetTester tester, File file) =>
+        tester.runAsync<String?>(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 100));
+          return file.existsSync() ? await file.readAsString() : null;
+        });
+
+    /// Runs the image's Job again (Try again after a failure, Upscale after
+    /// a cancel), or starts the first one on a new image, and returns the
+    /// Device its `job.run` named on the current Engine.
+    Future<String> nextJobDevice(
+      WidgetTester tester,
+      FakeEngines engines,
+    ) async {
+      final tryAgain = find.text('Try again');
+      if (tryAgain.evaluate().isNotEmpty) {
+        await tester.tap(tryAgain);
+      } else {
+        final upscale = find.widgetWithText(FilledButton, 'Upscale');
+        if (find.byKey(const ValueKey('error-card')).evaluate().isEmpty &&
+            find.text('Upscaling cancelled.').evaluate().isEmpty) {
+          final images = ImageFiles(tempFolder());
+          await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+        }
+        await tester.tap(upscale);
+      }
+      await tester.pumpAndSettle();
+      expect(engines.current.runningJob, isNotNull);
+      return engines.current.jobRuns.last['device']! as String;
+    }
+
+    /// Runs a Job on [gpuId] and crashes the Engine during it.
+    Future<void> crashDuringGpuJob(
+      WidgetTester tester,
+      FakeEngines engines,
+    ) async {
+      expect(await nextJobDevice(tester, engines), gpuId);
+      engines.current.crash();
+      await tester.pumpAndSettle();
+    }
+
+    for (final (choice, saved) in [
+      ('Automatic', null),
+      ('the GPU chosen in Settings', gpuId),
+    ]) {
+      testWidgets('twice in a row: runs the next Jobs on the CPU for the '
+          'session, keeping $choice in Settings', (tester) async {
+        useEnglish(tester);
+        final file = tempSettingsFile();
+        final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+        final settings = await pumpApp(
+          tester,
+          engines.start,
+          settingsFile: file,
+        );
+        if (saved != null) {
+          await openSettings(tester);
+          await chooseDevice(tester, gpuName);
+          await expectSavedDevice(tester, file, saved);
+          await openImageWorkspace(tester);
+        }
+        final before = await settingsFileContent(tester, file);
+
+        await crashDuringGpuJob(tester, engines);
+        await crashDuringGpuJob(tester, engines);
+
+        expect(engines.started, hasLength(3));
+        expect(inCard(cpuName), findsOneWidget);
+        expect(await nextJobDevice(tester, engines), 'cpu');
+
+        // Stays on the CPU after a further restart.
+        engines.current.crash();
+        await tester.pumpAndSettle();
+        expect(engines.started, hasLength(4));
+        expect(inCard(cpuName), findsOneWidget);
+        expect(await nextJobDevice(tester, engines), 'cpu');
+
+        expect(settings.state.device, saved);
+        expect(await settingsFileContent(tester, file), before);
+      });
+    }
+
+    testWidgets('keeps the GPU when a GPU Job made progress in between, '
+        'even one that failed', (tester) async {
+      useEnglish(tester);
+      final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+      await pumpApp(tester, engines.start);
+
+      await crashDuringGpuJob(tester, engines);
+      expect(await nextJobDevice(tester, engines), gpuId);
+      engines.current
+        ..progress(1, 4)
+        ..fail('out_of_memory');
+      await tester.pumpAndSettle();
+      await crashDuringGpuJob(tester, engines);
+
+      expect(inCard(gpuName), findsOneWidget);
+      expect(await nextJobDevice(tester, engines), gpuId);
+    });
+
+    testWidgets('a GPU Job that failed before any progress in between doesn’t '
+        'reset the count', (tester) async {
+      useEnglish(tester);
+      final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+      await pumpApp(tester, engines.start);
+
+      await crashDuringGpuJob(tester, engines);
+      expect(await nextJobDevice(tester, engines), gpuId);
+      engines.current.fail('out_of_memory');
+      await tester.pumpAndSettle();
+      await crashDuringGpuJob(tester, engines);
+
+      expect(inCard(cpuName), findsOneWidget);
+      expect(await nextJobDevice(tester, engines), 'cpu');
+    });
+
+    testWidgets('an Engine the App ended because a cancelled GPU Job didn’t '
+        'stop doesn’t count as a crash', (tester) async {
+      useEnglish(tester);
+      late final FakeEngines engines;
+      engines = FakeEngines(
+        () => FakeEngine(
+          hello: helloResult(),
+          hangsOnCancel: engines.started.isEmpty,
+        ),
+      );
+      await pumpApp(tester, engines.start);
+
+      expect(await nextJobDevice(tester, engines), gpuId);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(
+        EngineTimings.production.cancelTimeout +
+            const Duration(milliseconds: 100),
+      );
+      await tester.pumpAndSettle();
+      expect(engines.started, hasLength(2));
+      await crashDuringGpuJob(tester, engines);
+
+      expect(inCard(gpuName), findsOneWidget);
+      expect(await nextJobDevice(tester, engines), gpuId);
+    });
   });
 }
