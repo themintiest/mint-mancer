@@ -159,6 +159,9 @@ class EngineSupervisor {
   /// the next one.
   var _planned = false;
 
+  /// The handling of each Engine stop that [_onStopped] hasn't finished.
+  final _stopsHandled = <Future<void>>{};
+
   /// The last [withEngineStopped] call, which the next one waits for.
   Future<void> _changes = Future.value();
 
@@ -267,7 +270,13 @@ class EngineSupervisor {
       _stopAll();
       throw _ProtocolMismatch(found is int ? found : 0, connection.launch);
     }
-    unawaited(connection.closed.then((_) => _onStopped(connection)));
+    unawaited(
+      connection.closed.then((_) {
+        final handled = _onStopped(connection);
+        _stopsHandled.add(handled);
+        unawaited(handled.whenComplete(() => _stopsHandled.remove(handled)));
+      }),
+    );
     return (connection, readEngineHello(result));
   }
 
@@ -513,10 +522,14 @@ class EngineSupervisor {
       if (cancelRunning && jobId != null) unawaited(cancelJob(jobId));
       final jobEnded = _jobEnded;
       if (jobEnded != null) await jobEnded;
+      // An Engine that stopped while the change waited for its Job has been
+      // told to the policy, which then hears the change's deliberate end:
+      // the change starts the next Engine as a first start.
+      await Future.wait(_stopsHandled.toList());
+      _policy.ended(EngineEndCause.deliberate);
       final connection = _connection;
       if (connection != null) {
         _connection = null;
-        _policy.ended(EngineEndCause.deliberate);
         final ended = _track(connection);
         _closeReasons[connection] ??= 'the App stopped the Engine for a change';
         connection.close(grace: timings.stopGrace);

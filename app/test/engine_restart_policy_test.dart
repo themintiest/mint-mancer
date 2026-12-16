@@ -337,6 +337,13 @@ void main() {
       true,
     ),
     (
+      'an Engine started after a planned stop is not a restart, even when '
+          'the Engine crashed while the stop waited for its Job',
+      [boot, jobStarted(gpu), crash, ended(.deliberate), boot, crash],
+      [restart, none, restart],
+      false,
+    ),
+    (
       'an Engine started after a planned stop is not a restart',
       [boot, crash, boot, jobRan(gpu), ended(.deliberate), boot, crash],
       [restart, none, restart],

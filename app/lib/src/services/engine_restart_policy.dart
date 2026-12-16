@@ -111,6 +111,9 @@ class EngineRestartPolicy {
     _runningJob = null;
     switch (cause) {
       case EngineEndCause.deliberate:
+        // Whoever ended it starts the next Engine afresh, even after an
+        // earlier end had asked for a restart.
+        _restartNext = false;
         return RestartDecision.none;
       case EngineEndCause.startFailure:
         return RestartDecision.giveUp;

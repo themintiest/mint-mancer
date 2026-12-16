@@ -1276,6 +1276,24 @@ void main() {
       await s.ready(3);
     });
 
+    test('an Engine started for a change counts as a first start even when '
+        'the cancelled Job ended the Engine before it', () async {
+      final s = Supervised(
+        (started) =>
+            FakeEngine(hello: helloResult(), hangsOnCancel: started == 0),
+      );
+      await s.ready(1);
+      final outcome = await s.startJob();
+
+      await s.supervisor.withEngineStopped(() async {}, cancelRunning: true);
+      expect(await outcome, isA<JobOutcomeCancelled>());
+      expect(s.engines.started.first.killed, isTrue);
+
+      s.engines.current.crash();
+
+      await s.ready(3);
+    });
+
     test('waits for an Engine that is starting', () async {
       final started = Completer<void>();
       final s = Supervised(
