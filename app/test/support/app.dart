@@ -7,7 +7,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/diagnostics_service.dart';
-import 'package:mintmancer/src/services/engine_service.dart';
+import 'package:mintmancer/src/services/engine_supervisor.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 import 'package:mintmancer/src/state/diagnostics_cubit.dart';
 import 'package:mintmancer/src/services/working_folder.dart';
@@ -86,10 +86,11 @@ Future<SettingsCubit> pumpApp(
   addTearDown(tester.view.reset);
   final service = SettingsService(settingsFile ?? tempSettingsFile());
   final settings = (await tester.runAsync(() => SettingsCubit.load(service)))!;
-  final engine = EngineCubit(
-    EngineService(start),
+  final supervisor = EngineSupervisor(
+    start,
     stopwatch: engineStopwatch ?? clock.stopwatch,
   );
+  final engine = EngineCubit(supervisor);
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),
     homeFolder: homeFolder,
@@ -101,6 +102,7 @@ Future<SettingsCubit> pumpApp(
       engineCubit: engine,
       jobQueueCubit: JobQueueCubit(
         engine,
+        supervisor,
         WorkingFolder(workingFolder ?? tempFolder()),
         settings,
       ),

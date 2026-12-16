@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:mintmancer/src/services/engine_service.dart';
+import 'package:mintmancer/src/services/engine_supervisor.dart';
 
 import 'support/app.dart';
 import 'support/fake_engine.dart';

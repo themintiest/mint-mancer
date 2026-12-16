@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/diagnostics_service.dart';
-import 'package:mintmancer/src/services/engine_service.dart';
+import 'package:mintmancer/src/services/engine_supervisor.dart';
 import 'package:mintmancer/src/services/runtime_packages.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 import 'package:mintmancer/src/state/diagnostics_cubit.dart';
@@ -15,11 +15,10 @@ Future<void> main() async {
   final settingsCubit = await SettingsCubit.load(
     SettingsService(SettingsService.defaultFile()),
   );
-  final engineCubit = EngineCubit(
-    EngineService(
-      engineProcessStarter(readRuntimePackages: readRuntimePackages),
-    ),
+  final supervisor = EngineSupervisor(
+    engineProcessStarter(readRuntimePackages: readRuntimePackages),
   );
+  final engineCubit = EngineCubit(supervisor);
   final diagnostics = DiagnosticsService(
     logFolder: DiagnosticsService.defaultLogFolder(),
     homeFolder: DiagnosticsService.defaultHomeFolder(),
@@ -31,6 +30,7 @@ Future<void> main() async {
       engineCubit: engineCubit,
       jobQueueCubit: JobQueueCubit(
         engineCubit,
+        supervisor,
         WorkingFolder(WorkingFolder.defaultDirectory()),
         settingsCubit,
       ),

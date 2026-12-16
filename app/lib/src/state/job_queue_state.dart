@@ -1,6 +1,6 @@
 import 'package:mintmancer/src/services/protocol_types.dart';
 
-export 'package:mintmancer/src/services/engine_service.dart'
+export 'package:mintmancer/src/services/job_outcome.dart'
     show cancelledCode, engineCrashedCode;
 export 'package:mintmancer/src/services/protocol_types.dart' show JobOutput;
 
