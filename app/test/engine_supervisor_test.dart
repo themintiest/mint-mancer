@@ -381,6 +381,102 @@ void main() {
     });
   });
 
+  group('an Engine that sends what the protocol doesn’t allow', () {
+    /// Sends [message] to the App as one line, unchecked.
+    void sendLine(FakeEngine engine, Object? message) =>
+        engine.sendRaw(utf8.encode('${jsonEncode(message)}\n'));
+
+    test(
+      'an error with a code that isn’t a number: ends the Engine, the '
+      'Job ends as the Engine stopping, and the Engine is restarted',
+      () async {
+        final s = Supervised.healthy();
+        await s.ready(1);
+        final broken = s.engines.current;
+        final outcome = await s.startJob();
+
+        sendLine(broken, {
+          'jsonrpc': '2.0',
+          'id': broken.runningJob!['id'],
+          'error': {'code': 'x', 'message': 1},
+        });
+
+        expect(await outcome, stoppedBy(crashed: true));
+        expect(broken.killed, isTrue);
+        await s.ready(2);
+      },
+    );
+
+    test('a line that isn’t a JSON object: ends the Engine and restarts '
+        'it', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      final broken = s.engines.current;
+
+      sendLine(broken, [1, 2]);
+
+      await s.ready(2);
+      expect(broken.killed, isTrue);
+    });
+
+    test('a Job’s answer with paths that aren’t strings: the Job is done, '
+        'with the paths it was given', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      final engine = s.engines.current;
+      final outcome = await s.startJob();
+      final request = engine.runningJob!;
+      final outputPath =
+          (request['params']! as Map<String, Object?>)['output_path'];
+      engine.runningJob = null;
+
+      sendLine(engine, {
+        'jsonrpc': '2.0',
+        'id': request['id'],
+        'result': {'output_path': 7, 'preview_path': false},
+      });
+
+      final done = await outcome;
+      expect(done, isA<JobOutcomeDone>());
+      expect((done as JobOutcomeDone).output.outputPath, outputPath);
+      expect(done.output.previewPath, outputPath);
+    });
+
+    test('a handshake with fields of the wrong type: the Engine is ready, '
+        'without them', () async {
+      final s = Supervised(
+        (_) => FakeEngine(
+          validateResponses: false,
+          hello: {
+            ...helloResult(),
+            'devices': [
+              {...usableGpu, 'memory_bytes': 8.0e9, 'vendor_id': '0x10DE'},
+              'not a Device',
+              {
+                ...cpu,
+                'status': 'unusable',
+                'reason': {'code': 'x', 'params': 3},
+              },
+            ],
+            'models': [
+              {...defaultModel, 'runtimes': 'torch'},
+            ],
+            'runtimes': 'torch',
+          },
+        ),
+      );
+
+      await s.ready(1);
+      final info = (s.supervisor.status as EngineStatusReady).info;
+      expect(info.devices, hasLength(2));
+      expect(info.devices.first.memoryBytes, isNull);
+      expect(info.devices.first.vendorId, isNull);
+      expect(info.devices.last.reason?.code, 'x');
+      expect(info.models.single.runtimes, isEmpty);
+      expect(info.runtimes, isEmpty);
+    });
+  });
+
   group('the Engine stops between Jobs', () {
     test('is restarted, and the next Job runs on the new one', () async {
       final s = Supervised.healthy();

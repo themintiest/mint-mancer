@@ -1,40 +1,37 @@
 import 'package:mintmancer/src/services/protocol_types.dart';
 
 /// What the Engine reported in its answer to `engine.hello`. Anything that
-/// doesn't have the expected shape is left out or read as empty, so that a
-/// newer Engine's additions never break the App.
+/// doesn't have the expected shape or type is left out or read as missing,
+/// so that no answer can break the App.
 EngineInfo readEngineHello(Map<String, Object?> result) => EngineInfo(
-  engineVersion: result['engine_version'] as String? ?? '',
-  devices: [
-    for (final device in result['devices'] as List<Object?>? ?? const [])
-      if (device is Map<String, Object?>) _device(device),
-  ],
+  engineVersion: _string(result['engine_version']) ?? '',
+  devices: [for (final device in _objects(result['devices'])) _device(device)],
   models: [
     for (final model in _objects(result['models']))
       Model(
-        id: model['id'] as String? ?? '',
-        architecture: model['architecture'] as String? ?? '',
+        id: _string(model['id']) ?? '',
+        architecture: _string(model['architecture']) ?? '',
         runtimes: [
-          for (final runtime in model['runtimes'] as List<Object?>? ?? [])
-            if (runtime is String) runtime,
+          if (model['runtimes'] case final List<Object?> runtimes)
+            ...runtimes.whereType<String>(),
         ],
-        package: model['package'] as String? ?? '',
+        package: _string(model['package']) ?? '',
         reason: _unavailability(model, ok: 'usable'),
       ),
   ],
   runtimes: [
     for (final runtime in _objects(result['runtimes']))
       Runtime(
-        id: runtime['id'] as String? ?? '',
+        id: _string(runtime['id']) ?? '',
         reason: _unavailability(runtime, ok: 'available'),
       ),
   ],
   packages: [
     for (final package in _objects(result['packages']))
       InstalledPackage(
-        id: package['id'] as String? ?? '',
-        version: package['version'] as String? ?? '',
-        kind: package['kind'] as String?,
+        id: _string(package['id']) ?? '',
+        version: _string(package['version']) ?? '',
+        kind: _string(package['kind']),
         reason: _unavailability(package, ok: 'ok'),
       ),
   ],
@@ -45,6 +42,23 @@ Iterable<Map<String, Object?>> _objects(Object? list) =>
     (list is List<Object?> ? list : const <Object?>[])
         .whereType<Map<String, Object?>>();
 
+String? _string(Object? value) => value is String ? value : null;
+
+int? _int(Object? value) => value is int ? value : null;
+
+/// A reason's code and its parameters, each as text; null when [reason]
+/// isn't an object.
+(String, Map<String, String>)? _reason(Object? reason) {
+  if (reason is! Map<String, Object?>) return null;
+  return (
+    _string(reason['code']) ?? '',
+    {
+      if (reason['params'] case final Map<String, Object?> params)
+        for (final MapEntry(:key, :value) in params.entries) key: '$value',
+    },
+  );
+}
+
 /// Null when [json]'s `status` is [ok]; otherwise its `reason`. A status
 /// this App doesn't know counts as unusable, with an empty code.
 Unavailability? _unavailability(
@@ -52,38 +66,30 @@ Unavailability? _unavailability(
   required String ok,
 }) {
   if (json['status'] == ok) return null;
-  final reason = json['reason'];
-  if (reason is! Map<String, Object?>) return const Unavailability('');
-  return Unavailability(reason['code'] as String? ?? '', {
-    for (final MapEntry(:key, :value)
-        in (reason['params'] as Map<String, Object?>? ?? const {}).entries)
-      key: '$value',
-  });
+  final (code, params) =
+      _reason(json['reason']) ?? ('', const <String, String>{});
+  return Unavailability(code, params);
 }
 
 Device _device(Map<String, Object?> json) {
-  final reason = json['reason'];
+  final reason = _reason(json['reason']);
   return Device(
-    id: json['id'] as String? ?? '',
+    id: _string(json['id']) ?? '',
     kind: switch (json['kind']) {
       'gpu' => DeviceKind.gpu,
       'cpu' => DeviceKind.cpu,
       _ => DeviceKind.other,
     },
-    name: json['name'] as String?,
-    memoryBytes: json['memory_bytes'] as int?,
-    vendorId: json['vendor_id'] as int?,
-    deviceId: json['device_id'] as int?,
-    driverVersion: json['driver_version'] as String?,
+    name: _string(json['name']),
+    memoryBytes: _int(json['memory_bytes']),
+    vendorId: _int(json['vendor_id']),
+    deviceId: _int(json['device_id']),
+    driverVersion: _string(json['driver_version']),
     reason: json['status'] == 'usable'
         ? null
-        : reason is Map<String, Object?>
-        ? DeviceReason(reason['code'] as String? ?? '', {
-            for (final MapEntry(:key, :value)
-                in (reason['params'] as Map<String, Object?>? ?? const {})
-                    .entries)
-              key: '$value',
-          })
-        : const DeviceReason(''),
+        : switch (reason) {
+            (final code, final params) => DeviceReason(code, params),
+            null => const DeviceReason(''),
+          },
   );
 }

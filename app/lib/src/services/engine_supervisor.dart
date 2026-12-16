@@ -327,13 +327,18 @@ class EngineSupervisor {
         'params': job.params,
       });
       succeeded = true;
+      // A path that isn't a string is read as missing.
+      final outputPath = switch (result['output_path']) {
+        final String path => path,
+        _ => job.outputPath,
+      };
       return JobOutcomeDone(
         JobOutput(
-          outputPath: result['output_path'] as String? ?? job.outputPath,
-          previewPath:
-              result['preview_path'] as String? ??
-              result['output_path'] as String? ??
-              job.outputPath,
+          outputPath: outputPath,
+          previewPath: switch (result['preview_path']) {
+            final String path => path,
+            _ => outputPath,
+          },
         ),
       );
     } on EngineRpcException catch (e) {

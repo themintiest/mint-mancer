@@ -343,7 +343,10 @@ class EngineConnection {
       _end(fault: 'the Engine sent a line that is not JSON');
       return;
     }
-    if (message is! Map<String, Object?>) return;
+    if (message is! Map<String, Object?>) {
+      _end(fault: 'the Engine sent a message that is not a JSON object');
+      return;
+    }
     if (message['method'] is String && !message.containsKey('id')) {
       _notifications.add(message);
       return;
@@ -353,16 +356,18 @@ class EngineConnection {
     final error = message['error'];
     final result = message['result'];
     if (error is Map<String, Object?>) {
-      completer.completeError(
-        EngineRpcException(
-          error['code'] as int? ?? 0,
-          error['message'] as String? ?? '',
-          switch (error['data']) {
+      if (error case {'code': final int code, 'message': final String text}) {
+        completer.completeError(
+          EngineRpcException(code, text, switch (error['data']) {
             final Map<String, Object?> data => data,
             _ => null,
-          },
-        ),
-      );
+          }),
+        );
+      } else {
+        const fault = 'the Engine sent an error that is not JSON-RPC';
+        completer.completeError(EngineConnectionException(fault));
+        _end(fault: fault);
+      }
     } else if (result is Map<String, Object?>) {
       completer.complete(result);
     } else {
