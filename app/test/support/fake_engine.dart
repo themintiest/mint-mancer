@@ -156,7 +156,9 @@ class FakeEngines {
 /// It answers `job.cancel` at once and then fails the Job with `cancelled`,
 /// as the real Engine does, unless [cancelStopsJob] is false. With
 /// [hangsOnCancel] it neither answers `job.cancel` nor stops the Job, as an
-/// Engine stuck inside a Runtime would. With [exitsAfterHello] it exits as
+/// Engine stuck inside a Runtime would. With [hangsOnHello] it never answers
+/// `engine.hello`, as an Engine stuck while it starts would. With
+/// [exitsAfterHello] it exits as
 /// soon as it has answered `engine.hello`. It writes [stdoutBeforeHello],
 /// when given, to stdout before it answers, as an Engine whose library
 /// prints would. Without [hello], it closes stdout at once and exits on its
@@ -177,6 +179,7 @@ class FakeEngine implements EngineProcess {
     this.validateResponses = true,
     this.cancelStopsJob = true,
     this.hangsOnCancel = false,
+    this.hangsOnHello = false,
     this.exitsAfterHello = false,
     this.exitDelay = Duration.zero,
     this.stdoutBeforeHello,
@@ -195,6 +198,7 @@ class FakeEngine implements EngineProcess {
   final bool validateResponses;
   final bool cancelStopsJob;
   final bool hangsOnCancel;
+  final bool hangsOnHello;
   final bool exitsAfterHello;
   final Duration exitDelay;
   final String? stdoutBeforeHello;
@@ -408,6 +412,7 @@ class FakeEngine implements EngineProcess {
     switch (request['method']) {
       case 'engine.hello':
         expectValid(request, 'EngineHelloRequest');
+        if (hangsOnHello) return;
         if (stdoutBeforeHello case final text?) sendRaw(utf8.encode(text));
         final result = hello;
         if (result == null) {

@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:clock/clock.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:mintmancer/src/services/engine_service.dart';
+import 'package:mintmancer/src/services/engine_supervisor.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 import 'package:mintmancer/src/services/working_folder.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
@@ -11,7 +11,8 @@ import 'package:mintmancer/src/state/job_queue_state.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 
 /// The App's Job queue. Workspaces submit Jobs; the queue hands them to the
-/// Engine one at a time, in order, as soon as the Engine is ready.
+/// Engine one at a time, in order, as soon as [EngineCubit] shows it ready,
+/// and runs and cancels them through [EngineSupervisor].
 ///
 /// The queue chooses the Model and the Device for each Job when it starts,
 /// the Device as chosen in [SettingsCubit]'s settings when it is usable.
@@ -19,12 +20,17 @@ import 'package:mintmancer/src/state/settings_cubit.dart';
 /// It owns the working folder: a finished Job's output stays there until the
 /// Workspace discards it, after Exporting it or not.
 class JobQueueCubit extends Cubit<JobQueueState> {
-  JobQueueCubit(this._engine, this._workingFolder, this._settings)
-    : super(const JobQueueState()) {
+  JobQueueCubit(
+    this._engine,
+    this._supervisor,
+    this._workingFolder,
+    this._settings,
+  ) : super(const JobQueueState()) {
     _engineChanges = _engine.stream.listen((_) => _runNext());
   }
 
   final EngineCubit _engine;
+  final EngineSupervisor _supervisor;
   final WorkingFolder _workingFolder;
   final SettingsCubit _settings;
   late final StreamSubscription<EngineState> _engineChanges;
@@ -59,7 +65,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
             JobRunning(done: done, total: total, cancelling: true),
           ),
         );
-        await _engine.cancelJob(id);
+        await _supervisor.cancelJob(id);
       default:
         return;
     }
@@ -113,58 +119,70 @@ class JobQueueCubit extends Cubit<JobQueueState> {
       job.id,
       (job) => job.withStatus(const JobRunning(), startedAt: clock.now()),
     );
-    JobStatus outcome;
-    Future<void>? engineExited;
+    final JobOutcome outcome;
     try {
       final model = engine.jobModel;
       final device = engine.deviceChoice(_settings.state.device).device;
-      if (model == null || device == null) {
-        throw const JobFailedException('internal');
-      }
-      final output = await _engine.runJob(
-        JobRequest(
-          jobId: job.id,
-          task: job.spec.task,
-          inputPath: job.spec.inputPath,
-          outputPath: _workingFolder.outputPath(
-            job.id,
-            job.spec.outputExtension,
-          ),
-          model: model.id,
-          device: device.id,
-          params: job.spec.params,
-        ),
-        onProgress: (done, total) => _update(job.id, (job) {
-          final status = job.status;
-          return status is JobRunning
-              ? job.withStatus(
-                  JobRunning(
-                    done: done,
-                    total: total,
-                    cancelling: status.cancelling,
-                  ),
-                )
-              : job;
-        }),
-      );
-      outcome = JobSucceeded(output);
-    } on JobFailedException catch (e) {
-      engineExited = e.engineExited;
-      outcome = e.code == cancelledCode
-          ? const JobCancelled()
-          : JobFailed(e.code);
+      outcome = model == null || device == null
+          ? const JobOutcomeFailed('internal')
+          : await _supervisor.runJob(
+              JobRequest(
+                jobId: job.id,
+                task: job.spec.task,
+                inputPath: job.spec.inputPath,
+                outputPath: _workingFolder.outputPath(
+                  job.id,
+                  job.spec.outputExtension,
+                ),
+                model: model.id,
+                device: device.id,
+                params: job.spec.params,
+              ),
+              onProgress: (done, total) => _update(job.id, (job) {
+                final status = job.status;
+                return status is JobRunning
+                    ? job.withStatus(
+                        JobRunning(
+                          done: done,
+                          total: total,
+                          cancelling: status.cancelling,
+                        ),
+                      )
+                    : job;
+              }),
+            );
+    } on EngineNotReadyException {
+      _finish(job.id, const JobFailed(engineCrashedCode));
+      return;
     } on FileSystemException {
-      outcome = const JobFailed('internal');
+      _finish(job.id, const JobFailed('internal'));
+      return;
     }
+    _finish(job.id, switch (outcome) {
+      JobOutcomeDone(:final output) => JobSucceeded(output),
+      JobOutcomeFailed(:final code) => JobFailed(code),
+      JobOutcomeCancelled() => const JobCancelled(),
+      JobOutcomeEngineStopped() => const JobFailed(engineCrashedCode),
+    }, engineExited: outcome.exited);
+  }
+
+  /// Ends the Job [id] with [status], and runs the next one.
+  void _finish(String id, JobStatus status, {Future<void>? engineExited}) {
     // The Engine removes what it wrote when it stops a Job itself, but not
     // when it stops partway. Its process has usually exited by now; if not,
-    // it may still write them, so they are deleted again once it has.
-    if (outcome is! JobSucceeded) {
-      _workingFolder.discard(job.id);
-      unawaited(engineExited?.then((_) => _workingFolder.discard(job.id)));
+    // it may still write them, so they are deleted again once it has. The
+    // Job doesn't wait for that, which may never happen.
+    if (status is! JobSucceeded) {
+      _workingFolder.discard(id);
+      unawaited(
+        engineExited?.then(
+          (_) => _workingFolder.discard(id),
+          onError: (Object _) {},
+        ),
+      );
     }
     if (isClosed) return;
-    _update(job.id, (job) => job.withStatus(outcome, finishedAt: clock.now()));
+    _update(id, (job) => job.withStatus(status, finishedAt: clock.now()));
     _runNext();
   }
 
