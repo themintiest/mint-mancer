@@ -901,8 +901,8 @@ void main() {
       ),
     );
     var started = false;
-    await pumpApp(tester, () async {
-      if (started) return engines.start();
+    await pumpApp(tester, ({required readAgain}) async {
+      if (started) return engines.start(readAgain: readAgain);
       started = true;
       return engine = FakeEngine(hello: helloResult());
     }, workingFolder: workingFolder);

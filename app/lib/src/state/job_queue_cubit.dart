@@ -152,7 +152,9 @@ class JobQueueCubit extends Cubit<JobQueueState> {
               }),
             );
     } on EngineNotReadyException {
-      _finish(job.id, const JobFailed(engineCrashedCode));
+      // The Engine stopped between the queue's look at it and the Job: the
+      // Job waits for the next Engine, which runs it once it is ready.
+      _update(job.id, (job) => job.withStatus(const JobQueued()));
       return;
     } on FileSystemException {
       _finish(job.id, const JobFailed('internal'));

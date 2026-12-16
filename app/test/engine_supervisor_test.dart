@@ -21,6 +21,8 @@ const timings = EngineTimings(
   stderrQuiet: Duration(milliseconds: 100),
   cancelTimeout: Duration(milliseconds: 300),
   quickStop: Duration(seconds: 1),
+  handshakeTimeout: Duration(milliseconds: 500),
+  stopGrace: Duration(milliseconds: 300),
 );
 
 /// Waits on real time.
@@ -911,9 +913,9 @@ void main() {
       final restart = Completer<void>();
       final s = Supervised(
         (_) => FakeEngine(hello: helloResult()),
-        starter: (engines) => () async {
+        starter: (engines) => ({required readAgain}) async {
           if (engines.started.isNotEmpty) await restart.future;
-          return engines.start();
+          return engines.start(readAgain: readAgain);
         },
       );
       await s.ready(1);

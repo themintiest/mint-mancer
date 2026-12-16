@@ -31,14 +31,25 @@ class EngineStatusReady extends EngineStatus {
   final bool cpuOnly;
 }
 
-/// The Engine couldn't be started, stopped during its handshake, or a
-/// restarted Engine stopped again soon after it started, before it ran a
-/// Job. No Engine is started after it.
+/// The Engine is stopped, or stopping, for a planned change. No Job is sent
+/// to it.
+class EngineStatusStopping extends EngineStatus {
+  const EngineStatusStopping();
+}
+
+/// The Engine couldn't be started, stopped during its handshake or didn't
+/// answer it in time, a restarted Engine stopped again soon after it
+/// started, before it ran a Job, or the Engine didn't come back after a
+/// planned change. No Engine is started after it, until a retry.
 class EngineStatusFailed extends EngineStatus {
-  const EngineStatusFailed(this.reason);
+  const EngineStatusFailed(this.reason, {this.plannedRestart = false});
 
   /// Why, for diagnostics; null when nothing more is known.
   final EngineStartFailure? reason;
+
+  /// Whether it was the Engine started again after a planned change that
+  /// failed.
+  final bool plannedRestart;
 }
 
 /// The Engine speaks protocol version [found] instead of [expected]: the

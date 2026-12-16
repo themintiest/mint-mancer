@@ -35,6 +35,12 @@ class EngineStarting extends EngineState {
   const EngineStarting();
 }
 
+/// The Engine is stopped, or stopping, for a planned change, and is
+/// started again afterwards. No Job is sent to it meanwhile.
+class EngineStopping extends EngineState {
+  const EngineStopping();
+}
+
 /// The handshake succeeded.
 class EngineReady extends EngineState {
   const EngineReady(
@@ -91,10 +97,13 @@ class EngineIncompatible extends EngineState {
 /// restarted Engine stopped again soon after it started, before it ran a Job
 /// (see [EngineSupervisor]).
 class EngineFailed extends EngineState {
-  const EngineFailed([this.startFailure]);
+  const EngineFailed([this.startFailure, this.plannedRestart = false]);
 
   /// Why, for diagnostics; null when nothing more is known.
   final EngineStartFailure? startFailure;
+
+  /// Whether the Engine didn't come back after a planned change.
+  final bool plannedRestart;
 
   @override
   EngineLaunch? get launch => startFailure?.launch;
@@ -123,13 +132,20 @@ class EngineCubit extends Cubit<EngineState> {
         launch: launch,
         cpuOnly: cpuOnly,
       ),
-    EngineStatusFailed(:final reason) => EngineFailed(reason),
+    EngineStatusStopping() => const EngineStopping(),
+    EngineStatusFailed(:final reason, :final plannedRestart) => EngineFailed(
+      reason,
+      plannedRestart,
+    ),
     EngineStatusIncompatible(:final found, :final expected, :final launch) =>
       EngineIncompatible(found: found, expected: expected, launch: launch),
   };
 
   /// Starts the Engine. See [EngineSupervisor.start].
   Future<void> start() => _supervisor.start();
+
+  /// Starts a fresh Engine after it failed. See [EngineSupervisor.retry].
+  Future<void> retry() => _supervisor.retry();
 
   @override
   Future<void> close() async {

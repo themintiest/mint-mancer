@@ -132,11 +132,18 @@ class FakeEngines {
   /// Every fake started so far, oldest first.
   final started = <FakeEngine>[];
 
+  /// For each start through [start], whether the App asked to read the
+  /// command line again.
+  final readAgain = <bool>[];
+
   /// The fake started last.
   FakeEngine get current => started.last;
 
   /// An [EngineStarter] that starts a new fake.
-  Future<EngineProcess> start() async => _add(make());
+  Future<EngineProcess> start({required bool readAgain}) async {
+    this.readAgain.add(readAgain);
+    return _add(make());
+  }
 
   /// An [EngineSpawn] that starts a new fake.
   Future<EngineProcess> spawn(EngineLaunch launch) =>
@@ -157,7 +164,9 @@ class FakeEngines {
 /// as the real Engine does, unless [cancelStopsJob] is false. With
 /// [hangsOnCancel] it neither answers `job.cancel` nor stops the Job, as an
 /// Engine stuck inside a Runtime would. With [hangsOnHello] it never answers
-/// `engine.hello`, as an Engine stuck while it starts would. With
+/// `engine.hello`, as an Engine stuck while it starts would. When the App
+/// closes its stdin it exits with code 0, as the Engine does, unless
+/// [ignoresStdinClose]. With
 /// [exitsAfterHello] it exits as
 /// soon as it has answered `engine.hello`. It writes [stdoutBeforeHello],
 /// when given, to stdout before it answers, as an Engine whose library
@@ -180,6 +189,7 @@ class FakeEngine implements EngineProcess {
     this.cancelStopsJob = true,
     this.hangsOnCancel = false,
     this.hangsOnHello = false,
+    this.ignoresStdinClose = false,
     this.exitsAfterHello = false,
     this.exitDelay = Duration.zero,
     this.stdoutBeforeHello,
@@ -189,7 +199,13 @@ class FakeEngine implements EngineProcess {
     _stdin.stream
         .transform(utf8.decoder)
         .transform(const LineSplitter())
-        .listen(_onRequest);
+        .listen(
+          _onRequest,
+          onDone: () {
+            stdinClosed = true;
+            if (!ignoresStdinClose) _end(0);
+          },
+        );
   }
 
   final Map<String, Object?>? hello;
@@ -199,6 +215,7 @@ class FakeEngine implements EngineProcess {
   final bool cancelStopsJob;
   final bool hangsOnCancel;
   final bool hangsOnHello;
+  final bool ignoresStdinClose;
   final bool exitsAfterHello;
   final Duration exitDelay;
   final String? stdoutBeforeHello;
@@ -210,6 +227,9 @@ class FakeEngine implements EngineProcess {
 
   /// Whether the App ended the process.
   bool killed = false;
+
+  /// Whether the process's stdin has closed.
+  bool stdinClosed = false;
 
   /// How many times the App asked to end the process.
   int killCount = 0;
@@ -235,7 +255,7 @@ class FakeEngine implements EngineProcess {
   ];
 
   /// An [EngineStarter] that returns this fake.
-  Future<EngineProcess> start() async => this;
+  Future<EngineProcess> start({bool readAgain = true}) async => this;
 
   /// An [EngineSpawn]: the App's Engine starter starts this fake as it would
   /// start the Engine's process.

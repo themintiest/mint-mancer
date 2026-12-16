@@ -18,23 +18,30 @@ class EngineStatusView extends StatelessWidget {
     final chosen = context.select((SettingsCubit cubit) => cubit.state.device);
     final l10n = AppLocalizations.of(context);
     return switch (state) {
-      EngineStarting() => _DeviceCard.starting(l10n.engineStarting),
+      EngineStarting() ||
+      EngineStopping() => _DeviceCard.starting(l10n.engineStarting),
       EngineReady() => _DeviceCard.of(l10n, state.deviceChoice(chosen)),
       // The App shows the reinstall screen instead of any Workspace.
       EngineIncompatible() => _Message(l10n.reinstallTitle),
-      EngineFailed() => _Message(
-        l10n.engineFailed,
-        action: const CopyDiagnosticsButton(),
+      EngineFailed(:final plannedRestart) => _Message(
+        plannedRestart ? l10n.engineRestartFailed : l10n.engineFailed,
+        actions: [
+          FilledButton(
+            onPressed: context.read<EngineCubit>().retry,
+            child: Text(l10n.engineRetry),
+          ),
+          const CopyDiagnosticsButton(),
+        ],
       ),
     };
   }
 }
 
 class _Message extends StatelessWidget {
-  const _Message(this.text, {this.action});
+  const _Message(this.text, {this.actions = const []});
 
   final String text;
-  final Widget? action;
+  final List<Widget> actions;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -42,7 +49,11 @@ class _Message extends StatelessWidget {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 12,
-      children: [Text(text), ?action],
+      children: [
+        Text(text),
+        if (actions.isNotEmpty)
+          Wrap(spacing: 8, runSpacing: 8, children: actions),
+      ],
     ),
   );
 }

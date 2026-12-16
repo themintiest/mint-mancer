@@ -47,7 +47,8 @@ const testHomeFolder = r'C:\Users\Test';
 const testWindowsVersion = '"Windows 10 Pro" 10.0 (Build 19045)';
 
 /// An Engine that starts but never answers, so the App stays in "starting".
-Future<EngineProcess> silentEngine() => Completer<EngineProcess>().future;
+Future<EngineProcess> silentEngine({bool readAgain = true}) =>
+    Completer<EngineProcess>().future;
 
 /// The App window's default size.
 const defaultWindowSize = Size(1280, 800);

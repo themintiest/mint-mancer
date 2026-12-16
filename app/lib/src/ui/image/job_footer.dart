@@ -42,7 +42,7 @@ class _Ready extends StatelessWidget {
     final noModel = engine is EngineReady && engine.jobModel == null;
     final hint = state.image == null
         ? l10n.upscaleHintNoImage
-        : engine is EngineStarting
+        : engine is EngineStarting || engine is EngineStopping
         ? l10n.upscaleHintStarting
         : null;
     return Column(

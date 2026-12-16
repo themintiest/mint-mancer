@@ -2,6 +2,8 @@
   "@@locale": "vi",
   "engineStarting": "Đang khởi động…",
   "engineFailed": "MintMancer không thể khởi động bộ phận xử lý. Hãy cài đặt lại MintMancer.",
+  "engineRestartFailed": "Bộ phận xử lý của MintMancer không khởi động lại được sau khi thay đổi. Hãy thử lại, hoặc cài đặt lại MintMancer nếu lỗi này vẫn tiếp diễn.",
+  "engineRetry": "Thử lại",
   "deviceCardHeading": "Xử lý bằng",
   "deviceCpuName": "Bộ xử lý (CPU)",
   "deviceGpuUnnamed": "Card đồ họa NVIDIA",

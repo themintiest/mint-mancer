@@ -25,9 +25,15 @@ abstract interface class EngineProcess {
   void kill();
 }
 
-/// Starts an Engine process. Throws [EngineStartFailure] when the process
-/// can't be started.
-typedef EngineStarter = Future<EngineProcess> Function();
+/// Starts an Engine process. With [readAgain] it reads the command line
+/// (the Python, the packages folder and its Runtime packages) afresh;
+/// without it, it starts the Engine with the command line of its last start
+/// that read one, and reads one only when there is none. Throws
+/// [EngineStartFailure] when the process can't be started, or the command
+/// line can't be read: a failed read never falls back to an older one.
+typedef EngineStarter = Future<EngineProcess> Function({
+  required bool readAgain,
+});
 
 /// Starts the Engine's process as [launch] says: [EngineLaunch.python] with
 /// [EngineLaunch.arguments] in [EngineLaunch.workingDirectory], with exactly
@@ -196,7 +202,8 @@ const stderrCaptureBytes = 4 * 1024;
 /// Returns the [EngineStarter] for the real Engine:
 /// `python -I -m mintmancer_engine --packages-dir <packages folder>`, with an
 /// `--import-path` for each folder of the installed Runtime packages that
-/// [readRuntimePackages] finds there, in the folder of its Python.
+/// [readRuntimePackages] finds there, in the folder of its Python. Each start
+/// with `readAgain` reads all of it afresh; the others reuse the last one.
 ///
 /// In a debug build the interpreter is [enginePythonVariable] and the
 /// packages folder is [packagesFolderVariable], each when it is set, read from
@@ -215,7 +222,37 @@ EngineStarter engineProcessStarter({
   Map<String, String>? environment,
   bool release = isReleaseBuild,
   EngineSpawn spawn = spawnEngineProcess,
-}) => () async {
+}) {
+  EngineLaunch? last;
+  return ({required readAgain}) async {
+    if (readAgain || last == null) {
+      // A read that fails leaves no command line to fall back to.
+      last = null;
+      last = await _readLaunch(
+        environment: environment,
+        release: release,
+        readRuntimePackages: readRuntimePackages,
+      );
+    }
+    final launch = last!;
+    try {
+      return await spawn(launch);
+    } on ProcessException catch (e) {
+      throw EngineStartFailure(
+        launch: launch,
+        error: '${e.message.trim()} (OS error ${e.errorCode})',
+      );
+    }
+  };
+}
+
+/// Reads the command line the Engine starts with. Throws
+/// [EngineStartFailure] when there is no packages folder.
+Future<EngineLaunch> _readLaunch({
+  required Map<String, String>? environment,
+  required bool release,
+  required RuntimePackagesReader readRuntimePackages,
+}) async {
   final variables = environment ?? Platform.environment;
   final (pythonSetting, pythonSource) = _setting(
     variables,
@@ -261,7 +298,7 @@ EngineStarter engineProcessStarter({
     );
   }
   final packagesFolder = Directory(packages).absolute.path;
-  final launch = EngineLaunch(
+  return EngineLaunch(
     python: python,
     pythonSource: pythonSource,
     packagesFolder: packagesFolder,
@@ -269,15 +306,7 @@ EngineStarter engineProcessStarter({
     runtimePackages: await readRuntimePackages(packagesFolder),
     appEnvironment: variables,
   );
-  try {
-    return await spawn(launch);
-  } on ProcessException catch (e) {
-    throw EngineStartFailure(
-      launch: launch,
-      error: '${e.message.trim()} (OS error ${e.errorCode})',
-    );
-  }
-};
+}
 
 /// [python] as an absolute path, so that the Engine can start in its folder.
 /// A name without a folder, such as `python`, is looked up in the folders of
