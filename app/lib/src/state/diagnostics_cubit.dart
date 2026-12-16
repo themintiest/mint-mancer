@@ -26,10 +26,13 @@ class DiagnosticsCubit extends Cubit<DiagnosticsStatus> {
       final text = await _service.report(
         engine: switch (engine) {
           EngineStarting() => 'starting',
+          EngineStopping() => 'stopped for a change',
           EngineReady() => 'ready',
           EngineIncompatible(:final found, :final expected) =>
             'incompatible (protocol $found, App expects $expected)',
-          EngineFailed() => 'failed to start',
+          EngineFailed(plannedRestart: false) => 'failed to start',
+          EngineFailed(plannedRestart: true) =>
+            'failed to start again after a change',
         },
         devices: engine is EngineReady ? engine.devices : const [],
         runtimes: engine is EngineReady ? engine.runtimes : const [],

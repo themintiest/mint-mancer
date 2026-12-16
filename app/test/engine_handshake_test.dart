@@ -53,7 +53,8 @@ void main() {
   ) async {
     await pumpApp(
       tester,
-      () async => throw const OSError('The system cannot find the file'),
+      ({required readAgain}) async =>
+          throw const OSError('The system cannot find the file'),
     );
 
     expect(

@@ -8,6 +8,14 @@
   "@engineFailed": {
     "description": "The Engine could not be started, or stopped during the handshake."
   },
+  "engineRestartFailed": "MintMancer’s processing engine didn’t start again after a change. Try again, or reinstall MintMancer if this keeps happening.",
+  "@engineRestartFailed": {
+    "description": "The Engine, stopped for a planned change such as installing a Package, could not be started again afterwards."
+  },
+  "engineRetry": "Try again",
+  "@engineRetry": {
+    "description": "Button shown with every Engine failure: starts a fresh Engine."
+  },
   "deviceCardHeading": "Processing on",
   "@deviceCardHeading": {
     "description": "Heading of the Device card at the top of the side panel, above the Device that Jobs run on."

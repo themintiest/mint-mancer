@@ -1,15 +1,18 @@
 import 'dart:async';
+import 'dart:developer' as developer;
 
 import 'package:mintmancer/src/engine_client/engine_connection.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/engine_hello.dart';
 import 'package:mintmancer/src/services/engine_restart_policy.dart';
+import 'package:mintmancer/src/services/engine_change.dart';
 import 'package:mintmancer/src/services/engine_status.dart';
 import 'package:mintmancer/src/services/job_outcome.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 
 export 'package:mintmancer/src/engine_client/engine_process.dart'
     show EngineLaunch, EngineStartFailure;
+export 'package:mintmancer/src/services/engine_change.dart';
 export 'package:mintmancer/src/services/engine_status.dart';
 export 'package:mintmancer/src/services/job_outcome.dart';
 
@@ -25,6 +28,8 @@ class EngineTimings {
     required this.stderrQuiet,
     required this.cancelTimeout,
     required this.quickStop,
+    required this.handshakeTimeout,
+    required this.stopGrace,
   });
 
   /// The deadlines the App runs with.
@@ -34,6 +39,8 @@ class EngineTimings {
     stderrQuiet: Duration(milliseconds: 200),
     cancelTimeout: Duration(seconds: 5),
     quickStop: Duration(seconds: 30),
+    handshakeTimeout: Duration(seconds: 120),
+    stopGrace: Duration(seconds: 5),
   );
 
   /// How long after the Engine's process exits its stdout may still deliver
@@ -55,16 +62,27 @@ class EngineTimings {
   /// Job counts as failing to start, rather than as stopping after it ran
   /// fine.
   final Duration quickStop;
+
+  /// How long a starting Engine has to answer `engine.hello` before the App
+  /// ends it and it counts as failing to start.
+  final Duration handshakeTimeout;
+
+  /// How long an Engine stopped for a planned change has to exit on its own
+  /// once its stdin is closed, before the App kills it.
+  final Duration stopGrace;
 }
 
 /// The Engine's whole lifecycle: starting it and its handshake, running and
 /// cancelling Jobs, and, when it stops, restarting it, giving up, or
 /// restarting it with Jobs on the CPU only, as [EngineRestartPolicy] decides.
 /// It waits for a stopped Engine's process to exit before starting the next,
-/// and kills any that is still exiting when it is disposed.
+/// and kills any that is still exiting when it is disposed. It also stops
+/// the Engine for a planned change ([withEngineStopped]) and starts it again
+/// after a failure ([retry]).
 ///
-/// Each start uses the same starter, so a restart uses the same command,
-/// packages folder and import path, read afresh.
+/// The first start, a planned restart and [retry] read the command line
+/// (the Python, the packages folder and its Runtime packages) afresh; a
+/// restart after the Engine stopped reuses the last one.
 class EngineSupervisor {
   /// [stopwatch] times how long each Engine has run since its handshake;
   /// tests pass one that follows their own clock.
@@ -136,13 +154,42 @@ class EngineSupervisor {
   /// heard about it; null when no Job is running.
   Future<void>? _jobEnded;
 
+  /// Whether [withEngineStopped] has stopped the Engine, or is stopping it:
+  /// an Engine that stops meanwhile isn't restarted, since the change starts
+  /// the next one.
+  var _planned = false;
+
+  /// The handling of each Engine stop that [_onStopped] hasn't finished.
+  final _stopsHandled = <Future<void>>{};
+
+  /// The last [withEngineStopped] call, which the next one waits for.
+  Future<void> _changes = Future.value();
+
   /// Starts the Engine and runs the handshake. [status] follows: ready,
   /// incompatible, or failed, possibly after restarts.
-  Future<void> start() async {
+  Future<void> start() => _startEngine(readAgain: true);
+
+  /// Starts a fresh Engine after [status] became [EngineStatusFailed],
+  /// reading the command line again. The session's switch to the CPU holds;
+  /// the new Engine counts as a first start, not a restart. Does nothing in
+  /// any other status.
+  Future<void> retry() async {
+    if (_disposed || _status is! EngineStatusFailed) return;
+    _emit(const EngineStatusStarting());
+    await _startEngine(readAgain: true);
+  }
+
+  /// Starts an Engine, reading the command line again when [readAgain]. A
+  /// [planned] start that fails is reported as such, and counts toward none
+  /// of the policy's rules.
+  Future<void> _startEngine({
+    required bool readAgain,
+    bool planned = false,
+  }) async {
     final stopCount = _stopCount;
     _policy.started();
     try {
-      final (connection, info) = await _connect();
+      final (connection, info) = await _connect(readAgain: readAgain);
       if (_disposed) {
         // Disposed while the Engine was starting.
         _stopAll();
@@ -170,9 +217,9 @@ class EngineSupervisor {
         ),
       );
     } on EngineStartFailure catch (e) {
-      await _startFailed(e);
+      await _startFailed(e, planned: planned);
     } on Exception {
-      await _startFailed(null);
+      await _startFailed(null, planned: planned);
     }
   }
 
@@ -181,15 +228,25 @@ class EngineSupervisor {
   /// Throws [_ProtocolMismatch] if the Engine speaks another protocol
   /// version, and [EngineStartFailure] if it can't be started, or stops or
   /// misbehaves before answering.
-  Future<(EngineConnection, EngineInfo)> _connect() async {
+  Future<(EngineConnection, EngineInfo)> _connect({
+    required bool readAgain,
+  }) async {
     final connection = await EngineConnection.start(
-      _start,
+      () => _start(readAgain: readAgain),
       exitGrace: timings.exitGrace,
       exitWait: timings.exitWait,
       stderrQuiet: timings.stderrQuiet,
     );
     _connection = connection;
     unawaited(connection.closed.then((_) => _closed[connection] = true));
+    final handshakeTimeout = Timer(
+      timings.handshakeTimeout,
+      () => _close(
+        connection,
+        'the Engine had not answered engine.hello '
+        '${timings.handshakeTimeout.inSeconds} s after it started',
+      ),
+    );
     final Map<String, Object?> result;
     try {
       result = await connection.call('engine.hello');
@@ -205,19 +262,37 @@ class EngineSupervisor {
         error: '$e',
         stderr: end.stderr,
       );
+    } finally {
+      handshakeTimeout.cancel();
     }
     final found = result['protocol_version'];
     if (found is! int || found != protocolVersion) {
       _stopAll();
       throw _ProtocolMismatch(found is int ? found : 0, connection.launch);
     }
-    unawaited(connection.closed.then((_) => _onStopped(connection)));
+    unawaited(
+      connection.closed.then((_) {
+        final handled = _onStopped(connection);
+        _stopsHandled.add(handled);
+        unawaited(handled.whenComplete(() => _stopsHandled.remove(handled)));
+      }),
+    );
     return (connection, readEngineHello(result));
   }
 
   /// The Engine couldn't be started: stops what remains of it, then does
-  /// what the policy decided.
-  Future<void> _startFailed(EngineStartFailure? failure) async {
+  /// what the policy decided. A [planned] start that failed is reported as
+  /// such.
+  Future<void> _startFailed(
+    EngineStartFailure? failure, {
+    required bool planned,
+  }) async {
+    if (planned) {
+      _policy.plannedRestartFailed();
+      _stopAll();
+      _emit(EngineStatusFailed(failure, plannedRestart: true));
+      return;
+    }
     final decision = _policy.ended(EngineEndCause.startFailure);
     _stopAll();
     if (_disposed) return;
@@ -225,7 +300,7 @@ class EngineSupervisor {
       case RestartDecision.giveUp:
         _emit(EngineStatusFailed(failure));
       case RestartDecision.restart || RestartDecision.restartCpuOnly:
-        await start();
+        await _startEngine(readAgain: false);
       case RestartDecision.none:
         return;
     }
@@ -234,20 +309,18 @@ class EngineSupervisor {
   /// The Engine of [connection] stopped after its handshake: it crashed,
   /// broke the protocol, or the App ended it because a cancelled Job didn't
   /// stop. Shows it as starting at once, so that no Job is sent to it, then,
-  /// once its process has exited, does what the policy decided.
+  /// once its process has exited, does what the policy decided. While a
+  /// planned change has the Engine stopped, the policy hears of the end, but
+  /// the change starts the next Engine.
   Future<void> _onStopped(EngineConnection connection) async {
-    if (_connection != connection) return; // [dispose] ended it.
+    // [dispose] or a planned change ended it.
+    if (_connection != connection) return;
     _connection = null;
-    _stopping.add(connection);
-    final ended = connection.ended;
-    // Until the process has exited, however long that takes: the kill when
-    // [ended] gave up waiting may not have taken effect.
-    unawaited(
-      ended.then((end) => end.exited.then((_) => _stopping.remove(connection))),
-    );
+    final ended = _track(connection);
     _stopCount++;
     if (_disposed) return;
-    _emit(const EngineStatusStarting());
+    final planned = _planned;
+    if (!planned) _emit(const EngineStatusStarting());
     // The Engine's answer to a running Job can still arrive after its
     // process exited, so the policy hears how the Job ended first. A Job
     // started on this Engine, so the wait can't change a quickStop decision.
@@ -259,6 +332,7 @@ class EngineSupervisor {
           ? EngineEndCause.cancelTimedOut
           : EngineEndCause.crash,
     );
+    if (planned) return;
     final stopped = _failure(
       connection,
       await ended,
@@ -268,7 +342,7 @@ class EngineSupervisor {
     if (_disposed) return;
     switch (decision) {
       case RestartDecision.restart || RestartDecision.restartCpuOnly:
-        await start();
+        await _startEngine(readAgain: false);
       case RestartDecision.giveUp:
         _emit(EngineStatusFailed(stopped));
       case RestartDecision.none:
@@ -279,8 +353,9 @@ class EngineSupervisor {
   /// Runs one Job, reporting the Engine's `job.progress` to [onProgress] as
   /// unit-free `done` and `total`.
   ///
-  /// Throws [EngineNotReadyException] unless [status] is [EngineStatusReady]: a
-  /// Job is never held back for a later Engine.
+  /// Throws [EngineNotReadyException] unless [status] is [EngineStatusReady]:
+  /// the supervisor never holds a Job back for a later Engine. The caller
+  /// decides what becomes of it; the Job queue keeps it queued.
   Future<JobOutcome> runJob(
     JobRequest job, {
     void Function(int done, int total)? onProgress,
@@ -400,6 +475,105 @@ class EngineSupervisor {
     } on Exception {
       // The Engine stopped: the Job's own [runJob] reports that.
     }
+  }
+
+  /// Stops the Engine for [change] and starts it again afterwards, reading
+  /// the command line again, so that the new Engine sees what [change] did,
+  /// such as installing or removing a Package.
+  ///
+  /// [status] becomes [EngineStatusStopping] at once, so that no Job is sent
+  /// meanwhile, then, in order: the running Job finishes (with
+  /// [cancelRunning], it is cancelled); the Engine is stopped, given
+  /// [EngineTimings.stopGrace] to exit on its own before it is killed;
+  /// [change] runs with no Engine running; and a new Engine starts. While an
+  /// Engine is starting, the call first waits for that start to settle.
+  ///
+  /// The Engine is started again even when [change] throws: the result is
+  /// then [ChangeFailed], and undoing what [change] did is its own job. An
+  /// Engine that doesn't come back is reported as
+  /// [EngineStatusFailed.plannedRestart]. Calls run one after another, never
+  /// at once.
+  Future<ChangeResult> withEngineStopped(
+    Future<void> Function() change, {
+    bool cancelRunning = false,
+  }) {
+    final result = _changes.then(
+      (_) => _withEngineStopped(change, cancelRunning: cancelRunning),
+    );
+    _changes = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
+
+  Future<ChangeResult> _withEngineStopped(
+    Future<void> Function() change, {
+    required bool cancelRunning,
+  }) async {
+    // A start in flight settles first: ready, failed or incompatible.
+    while (_status is EngineStatusStarting && !_disposed) {
+      await statuses.first.catchError((Object _) => _status);
+      // The status stream is synchronous: let the emit that woke this call
+      // finish before acting on it.
+      await Future<void>.delayed(Duration.zero);
+    }
+    if (_disposed) return ChangeFailed(StateError('disposed'));
+    _planned = true;
+    try {
+      _emit(const EngineStatusStopping());
+      final jobId = _runningJobId;
+      if (cancelRunning && jobId != null) unawaited(cancelJob(jobId));
+      final jobEnded = _jobEnded;
+      if (jobEnded != null) await jobEnded;
+      // An Engine that stopped while the change waited for its Job has been
+      // told to the policy, which then hears the change's deliberate end:
+      // the change starts the next Engine as a first start.
+      await Future.wait(_stopsHandled.toList());
+      _policy.ended(EngineEndCause.deliberate);
+      final connection = _connection;
+      if (connection != null) {
+        _connection = null;
+        final ended = _track(connection);
+        _closeReasons[connection] ??= 'the App stopped the Engine for a change';
+        connection.close(grace: timings.stopGrace);
+        final end = await ended;
+        if (end.killed) {
+          developer.log(
+            'The Engine had not exited ${timings.stopGrace.inSeconds} s '
+            'after the App closed its stdin for a change, so it was killed',
+            name: 'mintmancer.engine',
+            level: 900,
+          );
+        }
+      }
+      // Every Engine that stopped is gone, or given up on.
+      await Future.wait([for (final stopping in _stopping) stopping.ended]);
+      if (_disposed) return ChangeFailed(StateError('disposed'));
+      ChangeResult result = const ChangeApplied();
+      try {
+        await change();
+      } on Object catch (error, stackTrace) {
+        result = ChangeFailed(error, stackTrace);
+      }
+      if (_disposed) return result;
+      _planned = false;
+      _emit(const EngineStatusStarting());
+      await _startEngine(readAgain: true, planned: true);
+      return result;
+    } finally {
+      _planned = false;
+    }
+  }
+
+  /// Keeps [connection], whose Engine has stopped or is stopping, until its
+  /// process has exited, however long that takes: the kill when its
+  /// [EngineConnection.ended] gave up waiting may not have taken effect.
+  /// Returns its end.
+  Future<EngineEnd> _track(EngineConnection connection) {
+    _stopping.add(connection);
+    final ended = connection.ended;
+    unawaited(
+      ended.then((end) => end.exited.then((_) => _stopping.remove(connection))),
+    );
+    return ended;
   }
 
   /// Stops the Engine, even while it starts, and kills any stopped Engine

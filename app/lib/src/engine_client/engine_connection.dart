@@ -117,7 +117,7 @@ class EngineConnection {
   /// it waits for the process as it ends: [_exitGrace], [_exitWait] and
   /// [_stderrQuiet].
   static Future<EngineConnection> start(
-    EngineStarter start, {
+    Future<EngineProcess> Function() start, {
     required Duration exitGrace,
     required Duration exitWait,
     required Duration stderrQuiet,
@@ -227,13 +227,31 @@ class EngineConnection {
   /// Ends the Engine: kills its process and fails every request still
   /// waiting. When the Engine has already stopped but its process hasn't
   /// exited yet, kills it again.
-  void close() {
+  ///
+  /// With [grace], no request can be sent from now on, every request still
+  /// waiting fails, and the Engine's stdin is closed, on which it stops on
+  /// its own. Only when its process hasn't exited [grace] later is it
+  /// killed; [ended] then follows as for any kill.
+  void close({Duration? grace}) {
     if (_stopped) {
       if (_exitCode == null) _kill();
       return;
     }
-    _end();
+    if (grace == null || _exitCode != null) {
+      _end();
+      return;
+    }
+    if (_graceTimer != null) return;
+    _close();
+    _failPending('the App stopped the Engine');
+    unawaited(
+      _process.stdin.close().then<void>((_) {}, onError: (Object _) {}),
+    );
+    _graceTimer = Timer(grace, _end);
   }
+
+  /// Ends the Engine when it hasn't exited within the grace [close] gave it.
+  Timer? _graceTimer;
 
   /// Kills the process, fails every pending request, and completes [ended]
   /// once the process has exited. [fault] says why, when the Engine broke
@@ -243,6 +261,7 @@ class EngineConnection {
     _stopped = true;
     _fault = fault;
     _exitGraceTimer?.cancel();
+    _graceTimer?.cancel();
     _close();
     // Not awaited, so stopping the Engine never waits on its stdout.
     unawaited(_subscription.cancel());
@@ -401,6 +420,7 @@ class EngineConnection {
     if (_stopped) return;
     _stopped = true;
     _exitGraceTimer?.cancel();
+    _graceTimer?.cancel();
     _close();
     if (kill) _kill();
     _failPending('the Engine stopped');

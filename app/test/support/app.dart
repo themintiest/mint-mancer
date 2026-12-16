@@ -47,7 +47,8 @@ const testHomeFolder = r'C:\Users\Test';
 const testWindowsVersion = '"Windows 10 Pro" 10.0 (Build 19045)';
 
 /// An Engine that starts but never answers, so the App stays in "starting".
-Future<EngineProcess> silentEngine() => Completer<EngineProcess>().future;
+Future<EngineProcess> silentEngine({bool readAgain = true}) =>
+    Completer<EngineProcess>().future;
 
 /// The App window's default size.
 const defaultWindowSize = Size(1280, 800);
@@ -64,7 +65,9 @@ const minimumWindowSize = Size(900, 600);
 /// folder by default.
 ///
 /// The Engine's running time is timed with [engineStopwatch], by default one
-/// that follows the test's fake clock.
+/// that follows the test's fake clock. [onSupervisor] receives the App's
+/// [EngineSupervisor], for a test to make the planned changes that no screen
+/// makes yet.
 ///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
@@ -80,6 +83,7 @@ Future<SettingsCubit> pumpApp(
   bool settle = true,
   Size windowSize = defaultWindowSize,
   Stopwatch Function()? engineStopwatch,
+  void Function(EngineSupervisor supervisor)? onSupervisor,
 }) async {
   tester.view.physicalSize = windowSize;
   tester.view.devicePixelRatio = 1;
@@ -90,6 +94,7 @@ Future<SettingsCubit> pumpApp(
     start,
     stopwatch: engineStopwatch ?? clock.stopwatch,
   );
+  onSupervisor?.call(supervisor);
   final engine = EngineCubit(supervisor);
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),
