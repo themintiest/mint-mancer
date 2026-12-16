@@ -353,8 +353,9 @@ class EngineSupervisor {
   /// Runs one Job, reporting the Engine's `job.progress` to [onProgress] as
   /// unit-free `done` and `total`.
   ///
-  /// Throws [EngineNotReadyException] unless [status] is [EngineStatusReady]: a
-  /// Job is never held back for a later Engine.
+  /// Throws [EngineNotReadyException] unless [status] is [EngineStatusReady]:
+  /// the supervisor never holds a Job back for a later Engine. The caller
+  /// decides what becomes of it; the Job queue keeps it queued.
   Future<JobOutcome> runJob(
     JobRequest job, {
     void Function(int done, int total)? onProgress,
