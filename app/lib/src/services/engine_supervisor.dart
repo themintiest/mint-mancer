@@ -501,6 +501,9 @@ class EngineSupervisor {
     // A start in flight settles first: ready, failed or incompatible.
     while (_status is EngineStatusStarting && !_disposed) {
       await statuses.first.catchError((Object _) => _status);
+      // The status stream is synchronous: let the emit that woke this call
+      // finish before acting on it.
+      await Future<void>.delayed(Duration.zero);
     }
     if (_disposed) return ChangeFailed(StateError('disposed'));
     _planned = true;

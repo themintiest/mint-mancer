@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mintmancer/src/services/engine_supervisor.dart';
 
 import 'support/app.dart';
 import 'support/fake_engine.dart';
@@ -31,13 +33,19 @@ void main() {
   ///
   /// The fakes are made inside the test, so that their messages run on the
   /// test's clock.
+  late EngineSupervisor supervisor;
+
   Future<void> pumpEnglishApp(
     WidgetTester tester, {
     FakeEngine Function()? make,
   }) async {
     images = ImageFiles(tempFolder());
     engines = FakeEngines(make ?? () => FakeEngine(hello: helloResult()));
-    await pumpApp(tester, engines.start);
+    await pumpApp(
+      tester,
+      engines.start,
+      onSupervisor: (created) => supervisor = created,
+    );
   }
 
   Finder upscaleButton() => find.widgetWithText(FilledButton, 'Upscale');
@@ -219,5 +227,71 @@ void main() {
         expect(File(path).existsSync(), isFalse, reason: path);
       }
     });
+  });
+
+  testWidgets('the failed screen offers Try again, which starts a fresh '
+      'Engine', (tester) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => engines.started.isEmpty
+          ? FakeEngine()
+          : FakeEngine(hello: helloResult()),
+    );
+    expect(engineFailed(), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
+    await tester.pumpAndSettle();
+
+    expect(engineFailed(), findsNothing);
+    expect(engines.started, hasLength(2));
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
+  });
+
+  testWidgets('says so when the Engine doesn’t come back after a change, and '
+      'Try again starts a fresh one', (tester) async {
+    await pumpEnglishApp(
+      tester,
+      make: () => engines.started.length == 1
+          ? FakeEngine()
+          : FakeEngine(hello: helloResult()),
+    );
+
+    unawaited(supervisor.withEngineStopped(() async {}));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text(
+        'MintMancer’s processing engine didn’t start again after a change. '
+        'Try again, or reinstall MintMancer if this keeps happening.',
+      ),
+      findsOneWidget,
+    );
+    expect(engineFailed(), findsNothing);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Try again'));
+    await tester.pumpAndSettle();
+
+    expect(engines.started, hasLength(3));
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
+  });
+
+  testWidgets('while a change waits for the running Job, the Engine shows as '
+      'getting ready, and the Job finishes', (tester) async {
+    await pumpEnglishApp(tester);
+    await startJob(tester);
+
+    unawaited(supervisor.withEngineStopped(() async {}));
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Getting ready…'), findsOneWidget);
+    expect(find.text('Upscaling…'), findsOneWidget);
+
+    engines.current.succeed();
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('preview')), findsOneWidget);
+    expect(engines.started, hasLength(2));
+    expect(find.text('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
   });
 }

@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
+import 'package:mintmancer/src/services/engine_supervisor.dart';
 
 import 'support/app.dart';
 import 'support/clipboard.dart';
@@ -258,6 +259,34 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Engine failed after a change fits in Vietnamese at the '
+      'minimum size', (tester) async {
+    setVietnamese(tester);
+    late final FakeEngines engines;
+    engines = FakeEngines(
+      () => engines.started.isEmpty
+          ? FakeEngine(hello: helloResult())
+          : FakeEngine(),
+    );
+    late EngineSupervisor supervisor;
+    await pumpApp(
+      tester,
+      engines.start,
+      windowSize: minimumWindowSize,
+      onSupervisor: (created) => supervisor = created,
+    );
+
+    unawaited(supervisor.withEngineStopped(() async {}));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.textContaining('không khởi động lại được sau khi thay đổi'),
+      findsOneWidget,
+    );
+    expect(find.text('Thử lại'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   for (final MapEntry(key: screen, value: act) in actions.entries) {
     testWidgets('$screen fits in Vietnamese at the minimum size', (

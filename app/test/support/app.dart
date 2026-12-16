@@ -65,7 +65,9 @@ const minimumWindowSize = Size(900, 600);
 /// folder by default.
 ///
 /// The Engine's running time is timed with [engineStopwatch], by default one
-/// that follows the test's fake clock.
+/// that follows the test's fake clock. [onSupervisor] receives the App's
+/// [EngineSupervisor], for a test to make the planned changes that no screen
+/// makes yet.
 ///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
@@ -81,6 +83,7 @@ Future<SettingsCubit> pumpApp(
   bool settle = true,
   Size windowSize = defaultWindowSize,
   Stopwatch Function()? engineStopwatch,
+  void Function(EngineSupervisor supervisor)? onSupervisor,
 }) async {
   tester.view.physicalSize = windowSize;
   tester.view.devicePixelRatio = 1;
@@ -91,6 +94,7 @@ Future<SettingsCubit> pumpApp(
     start,
     stopwatch: engineStopwatch ?? clock.stopwatch,
   );
+  onSupervisor?.call(supervisor);
   final engine = EngineCubit(supervisor);
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),

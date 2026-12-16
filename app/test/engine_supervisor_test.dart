@@ -1108,4 +1108,309 @@ void main() {
       expect(s.cpuOnly, isFalse);
     });
   });
+
+  group('withEngineStopped', () {
+    test('stops the Engine through its stdin, runs the change with no Engine '
+        'running, and starts a new one with the command line read '
+        'again', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      final first = s.engines.current;
+      s.statuses.clear();
+      bool? stoppedDuringChange;
+
+      final result = await s.supervisor.withEngineStopped(() async {
+        stoppedDuringChange =
+            first.exited && s.supervisor.status is EngineStatusStopping;
+      });
+
+      expect(result, isA<ChangeApplied>());
+      expect(stoppedDuringChange, isTrue);
+      expect(first.stdinClosed, isTrue);
+      expect(first.killed, isFalse);
+      expect(s.supervisor.status, isA<EngineStatusReady>());
+      expect(s.engines.started, hasLength(2));
+      expect(s.engines.readAgain, [true, true]);
+      expect(s.statuses.map((status) => status.runtimeType), [
+        EngineStatusStopping,
+        EngineStatusStarting,
+        EngineStatusReady,
+      ]);
+    });
+
+    test('lets the running Job finish first, and sends no Job '
+        'meanwhile', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      final engine = s.engines.current;
+      final outcome = await s.startJob();
+      var changed = false;
+
+      final result = s.supervisor.withEngineStopped(() async => changed = true);
+      await wait(Duration.zero);
+
+      expect(s.supervisor.status, isA<EngineStatusStopping>());
+      expect(
+        () => s.supervisor.runJob(s.job()),
+        throwsA(isA<EngineNotReadyException>()),
+      );
+      await wait(timings.stopGrace);
+      expect(changed, isFalse);
+      expect(engine.stdinClosed, isFalse);
+
+      engine.succeed();
+
+      expect(await outcome, isA<JobOutcomeDone>());
+      expect(await result, isA<ChangeApplied>());
+      expect(changed, isTrue);
+      expect(engine.jobRuns, hasLength(1));
+      await s.ready(2);
+    });
+
+    test('with cancelRunning, cancels the running Job', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      final outcome = await s.startJob();
+
+      final result = await s.supervisor.withEngineStopped(
+        () async {},
+        cancelRunning: true,
+      );
+
+      expect(await outcome, isA<JobOutcomeCancelled>());
+      expect(result, isA<ChangeApplied>());
+      await s.ready(2);
+    });
+
+    test('runs one call’s change after another’s', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      final gate = Completer<void>();
+      final steps = <String>[];
+
+      final first = s.supervisor.withEngineStopped(() async {
+        steps.add('first starts');
+        await gate.future;
+        steps.add('first ends');
+      });
+      final second = s.supervisor.withEngineStopped(
+        () async => steps.add('second'),
+      );
+      await until(() => steps.isNotEmpty);
+      await wait(const Duration(milliseconds: 50));
+      expect(steps, ['first starts']);
+
+      gate.complete();
+
+      expect(await first, isA<ChangeApplied>());
+      expect(await second, isA<ChangeApplied>());
+      expect(steps, ['first starts', 'first ends', 'second']);
+      expect(s.engines.started, hasLength(3));
+      expect(s.supervisor.status, isA<EngineStatusReady>());
+    });
+
+    test('starts the Engine again when the change throws, and returns the '
+        'error', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      final error = Exception('the disk is full');
+
+      final result = await s.supervisor.withEngineStopped(
+        () async => throw error,
+      );
+
+      expect(
+        result,
+        isA<ChangeFailed>().having((r) => r.error, 'error', error),
+      );
+      expect(s.supervisor.status, isA<EngineStatusReady>());
+      expect(s.engines.started, hasLength(2));
+      expect(s.engines.readAgain.last, isTrue);
+    });
+
+    test('an Engine that doesn’t come back is a failure of its own, and '
+        'Retry starts a fresh one', () async {
+      final s = Supervised(
+        (started) =>
+            started == 1 ? FakeEngine() : FakeEngine(hello: helloResult()),
+      );
+      await s.ready(1);
+
+      final result = await s.supervisor.withEngineStopped(() async {});
+
+      expect(result, isA<ChangeApplied>());
+      final failed = s.supervisor.status as EngineStatusFailed;
+      expect(failed.plannedRestart, isTrue);
+      expect(failed.reason?.exitCode, 1);
+
+      await s.supervisor.retry();
+      await s.ready(3);
+    });
+
+    test('kills an Engine that doesn’t exit within the grace, without '
+        'counting it as a crash', () async {
+      final s = Supervised(
+        (started) =>
+            FakeEngine(hello: helloResult(), ignoresStdinClose: started == 0),
+      );
+      await s.ready(1);
+      final stuck = s.engines.current;
+
+      await s.supervisor.withEngineStopped(() async {});
+
+      expect(stuck.stdinClosed, isTrue);
+      expect(stuck.killed, isTrue);
+      await s.ready(2);
+      await s.crashDuringGpuJob();
+      expect(s.cpuOnly, isFalse);
+    });
+
+    test('an Engine started for a change that stops idle right away is '
+        'restarted, not given up on', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      await s.supervisor.withEngineStopped(() async {});
+
+      s.engines.current.crash();
+
+      await s.ready(3);
+    });
+
+    test('waits for an Engine that is starting', () async {
+      final started = Completer<void>();
+      final s = Supervised(
+        (_) => FakeEngine(hello: helloResult()),
+        starter: (engines) => ({required readAgain}) async {
+          if (engines.started.isEmpty) await started.future;
+          return engines.start(readAgain: readAgain);
+        },
+      );
+      var changed = false;
+
+      final result = s.supervisor.withEngineStopped(() async => changed = true);
+      await wait(const Duration(milliseconds: 50));
+      expect(changed, isFalse);
+
+      started.complete();
+
+      expect(await result, isA<ChangeApplied>());
+      expect(changed, isTrue);
+      expect(s.engines.started, hasLength(2));
+      expect(s.engines.started.first.stdinClosed, isTrue);
+    });
+
+    test('after a failure: runs the change, and starts a fresh '
+        'Engine', () async {
+      final s = Supervised(
+        (started) =>
+            started == 0 ? FakeEngine() : FakeEngine(hello: helloResult()),
+      );
+      await s.failed();
+
+      final result = await s.supervisor.withEngineStopped(() async {});
+
+      expect(result, isA<ChangeApplied>());
+      await s.ready(2);
+    });
+  });
+
+  group('the command line', () {
+    test('restarts after a crash reuse it; a planned change and Retry read '
+        'it again, and a read that fails falls back to nothing', () async {
+      final packages = tempFolder();
+      final environment = {
+        enginePythonVariable:
+            r'C:\Users\Test\mintmancer\engine\.venv\Scripts\python.exe',
+        packagesFolderVariable: packages.path,
+      };
+      final s = Supervised(
+        (_) => FakeEngine(hello: helloResult()),
+        starter: (engines) => engineProcessStarter(
+          environment: environment,
+          readRuntimePackages: readRuntimePackages,
+          spawn: engines.spawn,
+        ),
+      );
+      await s.ready(1);
+      List<String> importPaths() => [
+        for (final (i, argument) in s.engines.current.arguments!.indexed)
+          if (i > 0 && s.engines.current.arguments![i - 1] == '--import-path')
+            argument,
+      ];
+      expect(importPaths(), isEmpty);
+      installPackage(packages, runtimeManifest('torch-cuda', '2.5.1'));
+
+      s.engines.current.crash();
+      await s.ready(2);
+      expect(importPaths(), isEmpty);
+
+      await s.supervisor.withEngineStopped(() async {});
+      expect(s.engines.started, hasLength(3));
+      expect(importPaths(), [
+        importPath(packages, 'torch-cuda', '2.5.1', 'Lib/site-packages'),
+      ]);
+
+      // No packages folder any more: the read fails, and no Engine starts.
+      environment.remove(packagesFolderVariable);
+      await s.supervisor.withEngineStopped(() async {});
+      final failed = s.supervisor.status as EngineStatusFailed;
+      expect(failed.plannedRestart, isTrue);
+      expect(failed.reason?.error, contains('LOCALAPPDATA'));
+      expect(s.engines.started, hasLength(3));
+
+      environment[packagesFolderVariable] = packages.path;
+      installPackage(packages, runtimeManifest('onnxruntime', '1.20.0'));
+      await s.supervisor.retry();
+      await s.ready(4);
+      expect(importPaths(), hasLength(2));
+    });
+  });
+
+  group('retry', () {
+    test('does nothing unless the Engine failed', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+
+      await s.supervisor.retry();
+
+      expect(s.engines.started, hasLength(1));
+      expect(s.engines.current.killed, isFalse);
+    });
+
+    test('keeps the switch to the CPU, and its Engine counts as a first '
+        'start', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+      await s.crashDuringGpuJob();
+      await s.crashDuringGpuJob();
+      expect(s.cpuOnly, isTrue);
+      s.engines.current.crash();
+      await s.failed();
+
+      await s.supervisor.retry();
+
+      await s.ready(4);
+      expect(s.cpuOnly, isTrue);
+      expect(s.engines.readAgain.last, isTrue);
+      s.engines.current.crash();
+      await s.ready(5);
+    });
+  });
+
+  group('the handshake', () {
+    test('an Engine that doesn’t answer it in time is ended, and fails to '
+        'start', () async {
+      final s = Supervised((_) => FakeEngine(hangsOnHello: true));
+      await until(() => s.engines.started.isNotEmpty);
+      final silent = s.engines.current;
+      await wait(timings.handshakeTimeout * 0.5);
+      expect(silent.killed, isFalse);
+
+      final failure = await s.failed();
+
+      expect(silent.killed, isTrue);
+      expect(failure?.error, contains('engine.hello'));
+      expect(s.engines.started, hasLength(1));
+    });
+  });
 }
