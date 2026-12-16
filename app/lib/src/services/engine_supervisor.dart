@@ -142,17 +142,23 @@ class EngineSupervisor {
     final stopCount = _stopCount;
     _policy.started();
     try {
-      final (launch, info) = await _connect();
+      final (connection, info) = await _connect();
       if (_disposed) {
         // Disposed while the Engine was starting.
         _stopAll();
         return;
       }
-      // When the Engine stopped meanwhile, [_onStopped] has handled it.
-      if (stopCount == _stopCount) {
+      // When the Engine stopped meanwhile, [_onStopped] handles it, or is
+      // about to: an Engine that exits right after its handshake is never
+      // shown ready.
+      if (stopCount == _stopCount && _closed[connection] != true) {
         _policy.ready();
         _emit(
-          EngineStatusReady(info, launch: launch, cpuOnly: _policy.cpuOnly),
+          EngineStatusReady(
+            info,
+            launch: connection.launch,
+            cpuOnly: _policy.cpuOnly,
+          ),
         );
       }
     } on _ProtocolMismatch catch (e) {
@@ -175,7 +181,7 @@ class EngineSupervisor {
   /// Throws [_ProtocolMismatch] if the Engine speaks another protocol
   /// version, and [EngineStartFailure] if it can't be started, or stops or
   /// misbehaves before answering.
-  Future<(EngineLaunch, EngineInfo)> _connect() async {
+  Future<(EngineConnection, EngineInfo)> _connect() async {
     final connection = await EngineConnection.start(
       _start,
       exitGrace: timings.exitGrace,
@@ -206,7 +212,7 @@ class EngineSupervisor {
       throw _ProtocolMismatch(found is int ? found : 0, connection.launch);
     }
     unawaited(connection.closed.then((_) => _onStopped(connection)));
-    return (connection.launch, readEngineHello(result));
+    return (connection, readEngineHello(result));
   }
 
   /// The Engine couldn't be started: stops what remains of it, then does
