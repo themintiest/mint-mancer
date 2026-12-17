@@ -76,28 +76,28 @@ class DeviceChoice {
 }
 
 /// The Device the user [chosen] in Settings: the one with its id, or else,
-/// since a GPU's id can change, the first GPU with its PCI vendor id, device
-/// id and name. Null for Automatic, or when no Device matches.
+/// since a GPU's id can change, the only GPU with its PCI vendor id, device
+/// id and name. Null for Automatic, or when no Device matches, or when
+/// several identical GPUs do and none can be told apart.
 Device? savedDevice(List<Device> devices, SavedDevice? chosen) {
   if (chosen == null) return null;
-  return devices.where((d) => d.id == chosen.id).firstOrNull ??
-      switch (chosen) {
-        SavedDevice(
-          vendorId: final int vendorId,
-          deviceId: final int deviceId,
-          name: final String name,
-        ) =>
-          devices
-              .where(
-                (d) =>
-                    d.kind == DeviceKind.gpu &&
-                    d.vendorId == vendorId &&
-                    d.deviceId == deviceId &&
-                    d.name == name,
-              )
-              .firstOrNull,
-        _ => null,
-      };
+  final byId = devices.where((d) => d.id == chosen.id).firstOrNull;
+  if (byId != null) return byId;
+  if (chosen case SavedDevice(
+    vendorId: final int vendorId,
+    deviceId: final int deviceId,
+    name: final String name,
+  )) {
+    final matches = devices.where(
+      (d) =>
+          d.kind == DeviceKind.gpu &&
+          d.vendorId == vendorId &&
+          d.deviceId == deviceId &&
+          d.name == name,
+    );
+    if (matches.length == 1) return matches.single;
+  }
+  return null;
 }
 
 /// Chooses the Device Jobs run on: the one the user [chosen] in Settings

@@ -545,6 +545,36 @@ void main() {
       expect(await runJobDevice(tester, engine), amdGpu['id']);
     });
 
+    testWidgets('chooses automatically, and says so, when a saved GPU whose '
+        'id changed matches two identical GPUs', (tester) async {
+      useEnglish(tester);
+      final file = tempSettingsFile();
+      await tester.runAsync(() async {
+        await file.parent.create(recursive: true);
+        await file.writeAsString(
+          jsonEncode({
+            'device': {
+              ...savedGpu,
+              'id': '11111111-2222-3333-4444-555555555555',
+            },
+          }),
+        );
+      });
+      // The schema validator fails on a const map built with a spread.
+      final twin = <String, Object?>{
+        ...usableGpu,
+        'id': 'ffffffff-2222-3333-4444-555555555555',
+      };
+      final engine = FakeEngine(
+        hello: helloResult(devices: [usableGpu, twin, cpu]),
+      );
+      await pumpApp(tester, engine.start, settingsFile: file);
+
+      expect(inCard(gpuName), findsOneWidget);
+      expect(inCard(chosenInSettings), findsNothing);
+      expect(inCard(overrideUnavailable), findsOneWidget);
+    });
+
     testWidgets('choosing Automatic again forgets the choice', (tester) async {
       useEnglish(tester);
       final file = tempSettingsFile();
