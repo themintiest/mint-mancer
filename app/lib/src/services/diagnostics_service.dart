@@ -4,6 +4,7 @@ import 'dart:math';
 
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/app_data_folder.dart';
+import 'package:mintmancer/src/services/engine_event_record.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 import 'package:mintmancer/src/services/windows_path_forms.dart';
 
@@ -12,8 +13,8 @@ const appVersion = '1.0.0';
 
 /// Builds the diagnostics a user pastes into a problem report: the App
 /// version, the Engine's state, what the App started it with, the Devices,
-/// Runtimes, Models and installed Packages, why the Engine failed to start
-/// and the end of the Engine's log.
+/// Runtimes, Models and installed Packages, why the Engine failed to start,
+/// the App's record of Engine events and the end of the Engine's log.
 ///
 /// Diagnostics are in English, whatever the App's language, and never contain
 /// the user's home folder: it is replaced with `~`, in its long form and in
@@ -86,8 +87,9 @@ class DiagnosticsService {
 
   /// The diagnostics text. [engine] describes the Engine's state, [launch]
   /// is what the App started it with, if it did, [devices], [runtimes],
-  /// [models] and [packages] are what it reported, if anything, and
-  /// [startFailure] is why it failed to start, if it did.
+  /// [models] and [packages] are what it reported, if anything,
+  /// [startFailure] is why it failed to start, if it did, and [events] is
+  /// the App's record of Engine events in this session.
   Future<String> report({
     required String engine,
     required List<Device> devices,
@@ -96,6 +98,7 @@ class DiagnosticsService {
     List<InstalledPackage> packages = const [],
     EngineLaunch? launch,
     EngineStartFailure? startFailure,
+    EngineEventRecord? events,
   }) async {
     final log = await _logTail();
     final text = [
@@ -127,6 +130,9 @@ class DiagnosticsService {
       for (final package in packages)
         '  ${package.id} ${package.version}: '
             '${[?package.kind, _status(package.reason, ok: 'ok', notOk: 'broken')].join('; ')}',
+      '',
+      'App events:',
+      ..._events(events),
       '',
       'Engine log (last $logLines lines):',
       if (log.isEmpty) '  (no log found)',
@@ -217,6 +223,39 @@ class DiagnosticsService {
           for (final MapEntry(:key, :value) in reason.params.entries)
             '$key=$value',
         ].join(' ');
+
+  /// The record's events, oldest first, after how many were dropped.
+  static List<String> _events(EngineEventRecord? record) {
+    final events = record?.events ?? const [];
+    final dropped = record?.dropped ?? 0;
+    if (events.isEmpty && dropped == 0) return const ['  (none)'];
+    return [
+      if (dropped > 0)
+        '  ($dropped earlier event${dropped == 1 ? '' : 's'} dropped)',
+      for (final event in events) '  ${_event(event)}',
+    ];
+  }
+
+  static String _event(EngineEvent event) {
+    final what = switch (event.kind) {
+      EngineEventKind.switchedToCpu =>
+        'switched Jobs to the CPU for the session after repeated GPU crashes',
+      EngineEventKind.endedForCancel =>
+        'ended the Engine: a cancelled Job didn’t stop',
+    };
+    final device = switch ((event.deviceId, event.deviceName)) {
+      (final id?, final name?) => ' on $id ($name)',
+      (final id?, null) => ' on $id',
+      _ => '',
+    };
+    final job = event.jobId == null ? '' : '; Job ${event.jobId}$device';
+    // To the millisecond, in UTC.
+    final at = DateTime.fromMillisecondsSinceEpoch(
+      event.at.millisecondsSinceEpoch,
+      isUtc: true,
+    ).toIso8601String();
+    return '$at $what$job';
+  }
 
   static String _device(Device device) {
     final memory = device.memoryBytes;
