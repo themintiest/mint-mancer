@@ -81,8 +81,10 @@ class NcnnNetwork:
         if self._gpu and not (net.opt.use_fp16_storage or net.opt.use_fp16_arithmetic):
             raise RuntimeError(f"ncnn has no FP16 on GPU {device.id}")
         logger.info(
-            "ncnn network loaded on %s (FP16 storage %s, arithmetic %s; BF16 storage %s)",
+            "ncnn network loaded on %s (FP16 packing %s, storage %s, arithmetic %s; "
+            "BF16 storage %s)",
             device.id,
+            net.opt.use_fp16_packed,
             net.opt.use_fp16_storage,
             net.opt.use_fp16_arithmetic,
             net.opt.use_bf16_storage,

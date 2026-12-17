@@ -41,11 +41,7 @@ def gpu_free_memory_bytes(uuid: str) -> int | None:
     """The free memory of the GPU with Vulkan `deviceUUID` `uuid`: `heapBudget - heapUsage`
     of its device-local heap. None when it isn't known."""
     try:
-        with _lock:
-            instance = _instance_now()
-            devices = instance.physical_devices()
-            index = next((i for i, d in enumerate(devices) if d.uuid == uuid), None)
-            budget = None if index is None else instance.heap_budget(index)
+        budget = _heap_budget(uuid)
     except VulkanUnavailable:
         logger.exception("The free memory of GPU %s isn't known", uuid)
         return None
@@ -53,6 +49,26 @@ def gpu_free_memory_bytes(uuid: str) -> int | None:
         return None
     heap_budget, heap_usage = budget
     return max(heap_budget - heap_usage, 0)
+
+
+def gpu_memory_used_bytes(uuid: str) -> int | None:
+    """The memory this process uses on the device-local heap of the GPU with Vulkan
+    `deviceUUID` `uuid`: its `heapUsage`. None when it isn't known, as on a GPU without
+    VK_EXT_memory_budget."""
+    try:
+        budget = _heap_budget(uuid)
+    except VulkanUnavailable as error:
+        logger.warning("The memory used on GPU %s isn't known: %s", uuid, error)
+        return None
+    return None if budget is None else budget[1]
+
+
+def _heap_budget(uuid: str) -> tuple[int, int] | None:
+    with _lock:
+        instance = _instance_now()
+        devices = instance.physical_devices()
+        index = next((i for i, d in enumerate(devices) if d.uuid == uuid), None)
+        return None if index is None else instance.heap_budget(index)
 
 
 def _instance_now() -> VulkanInstance:

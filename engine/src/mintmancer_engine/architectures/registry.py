@@ -17,6 +17,6 @@ from mintmancer_engine.architectures.tiled import tiled
 # is registered wrapped in tiled(); a whole-image implementation is registered as it is.
 REGISTRY: dict[tuple[str, str], UpscalerFactory] = {
     ("realesrgan", "torch"): tiled(RealEsrganTorch, bytes_per_pixel=REALESRGAN_BPP),
-    ("realesrgan", "ncnn"): tiled(RealEsrganNcnn, bytes_per_pixel=REALESRGAN_NCNN_BPP),
+    ("realesrgan", "ncnn"): tiled(RealEsrganNcnn, bytes_per_pixel=REALESRGAN_NCNN_BPP, vulkan=True),
     ("span", "torch"): tiled(SpanTorch, bytes_per_pixel=SPAN_BPP),
 }

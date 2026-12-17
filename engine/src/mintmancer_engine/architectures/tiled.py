@@ -3,6 +3,8 @@
 The adapter owns everything about tiles: splitting the image, the overlap that hides
 seams, the initial tile size, and halving the tile size when the Device runs out of
 memory. Progress is counted in input pixels, and cancellation is checked before each tile.
+It logs one line for each image it finishes: its tile sizes, its tiles, and the memory its
+largest tile took (see `peak_memory`).
 """
 
 import logging
@@ -23,6 +25,7 @@ from mintmancer_engine.architectures.contract import (
     OutOfMemory,
     UpscalerFactory,
 )
+from mintmancer_engine.architectures.peak_memory import PeakMemory
 
 logger = logging.getLogger(__name__)
 
@@ -63,13 +66,18 @@ class TileUpscaler(Protocol):
 
 
 def tiled(
-    factory: Callable[[], TileUpscaler], *, bytes_per_pixel: BytesPerPixel = DEFAULT_BYTES_PER_PIXEL
+    factory: Callable[[], TileUpscaler],
+    *,
+    bytes_per_pixel: BytesPerPixel = DEFAULT_BYTES_PER_PIXEL,
+    vulkan: bool = False,
 ) -> UpscalerFactory:
     """Register a TileUpscaler as an ImageUpscaler. Its tiles are sized from the Job's
-    snapshot of the Device's free memory and `bytes_per_pixel`."""
+    snapshot of the Device's free memory and `bytes_per_pixel`. `vulkan` says that it
+    reaches a GPU through Vulkan, so that Vulkan's reading of the GPU's memory counts what
+    its tiles use."""
 
     def make() -> ImageUpscaler:
-        return _Tiled(factory(), bytes_per_pixel)
+        return _Tiled(factory(), bytes_per_pixel, vulkan=vulkan)
 
     return make
 
@@ -85,6 +93,21 @@ def initial_tile_size(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> in
     )
     side = math.isqrt(int(device.free_memory_bytes * MEMORY_SHARE) // per_pixel)
     return max(MIN_TILE, min(largest, side))
+
+
+@dataclass
+class _Tiling:
+    """How an image was tiled: the tile size after any back-off, the tiles that were
+    upscaled, and the largest one's input size with its context, width x height."""
+
+    final_tile: int
+    count: int = 0
+    largest: tuple[int, int] = (0, 0)
+
+    def add(self, width: int, height: int) -> None:
+        self.count += 1
+        if width * height > self.largest[0] * self.largest[1]:
+            self.largest = (width, height)
 
 
 @dataclass(frozen=True)
@@ -110,9 +133,12 @@ class _Region:
 
 
 class _Tiled:
-    def __init__(self, tiles: TileUpscaler, bytes_per_pixel: BytesPerPixel) -> None:
+    def __init__(
+        self, tiles: TileUpscaler, bytes_per_pixel: BytesPerPixel, *, vulkan: bool
+    ) -> None:
         self._tiles = tiles
         self._bytes_per_pixel = bytes_per_pixel
+        self._vulkan = vulkan
         self._scale = 0
 
     def load(self, model: Model, device: DeviceFacts) -> None:
@@ -126,13 +152,28 @@ class _Tiled:
         # Sized for each Job's own snapshot of free memory: what other programs use can
         # change between the Jobs of one loaded Model.
         tile = initial_tile_size(ctx.device, self._bytes_per_pixel)
+        tiling = _Tiling(final_tile=tile)
+        memory = PeakMemory(ctx.device, vulkan=self._vulkan)
         try:
-            self._upscale_regions(image, output, ctx, tile)
+            self._upscale_regions(image, output, ctx, tiling, memory)
         finally:
             self._tiles.end_image()
+        width, height = tiling.largest
+        logger.info(
+            "Tiled: tile size %s px, final %s px; %s %s; largest tile %sx%s px; %s",
+            tile,
+            tiling.final_tile,
+            tiling.count,
+            "tile" if tiling.count == 1 else "tiles",
+            width,
+            height,
+            memory.summary(width * height),
+        )
         return output
 
-    def _upscale_regions(self, image: Image, output: Image, ctx: Context, tile: int) -> None:
+    def _upscale_regions(
+        self, image: Image, output: Image, ctx: Context, tiling: _Tiling, memory: PeakMemory
+    ) -> None:
         height, width = image.shape[:2]
         total = height * width
         done = 0
@@ -140,24 +181,27 @@ class _Tiled:
         while pending:
             ctx.raise_if_cancelled()
             region = pending.popleft()
+            tile = tiling.final_tile
             if region.longest_side() > tile:
                 pending.extendleft(reversed(list(region.split(tile))))
                 continue
             try:
-                self._upscale_region(image, output, region)
+                tiling.add(*self._upscale_region(image, output, region))
             except OutOfMemory:
                 smaller = min(tile, region.longest_side()) // 2
                 if smaller < MIN_TILE:
                     logger.warning("Out of memory at the smallest tile size, %s px", tile)
                     raise
                 logger.info("Out of memory at tile size %s px; retrying at %s px", tile, smaller)
-                tile = smaller
+                tiling.final_tile = smaller
                 pending.appendleft(region)
                 continue
+            memory.after_tile()
             done += region.area
             ctx.report(done, total)
 
-    def _upscale_region(self, image: Image, output: Image, region: _Region) -> None:
+    def _upscale_region(self, image: Image, output: Image, region: _Region) -> tuple[int, int]:
+        """Upscale `region` into `output`; return its tile's input width and height."""
         height, width = image.shape[:2]
         scale = self._scale
         # The tile is the region plus up to OVERLAP pixels of context on each side.
@@ -174,3 +218,4 @@ class _Tiled:
                 (region.x0 - px0) * scale : (region.x1 - px0) * scale,
             ]
         )
+        return px1 - px0, py1 - py0

@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 from conftest import EngineProcess, assert_valid
+from fake_hardware import GPU_UUID, physical_device, probe_output
 from test_job_run import HELLO, job_run, run_job, write_image
 
 from mintmancer_engine import __version__
@@ -83,6 +84,30 @@ def test_log_lines_never_contain_the_home_folder(
     assert home.as_posix().lower() not in log.lower()
     assert f"could not read ~{os.sep}holiday.png" in log
     assert "native library loaded from ~/lib.dll" in log
+
+
+def test_the_lines_about_a_job_its_gpu_and_its_tiles_never_contain_the_home_folder(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    # The Job's files are in the home folder, and it runs on a GPU and on the CPU.
+    home = tmp_path
+    engine = start_engine_with_fake(
+        env={"USERPROFILE": str(home), "HOME": str(home)},
+        vulkan_probe=probe_output(home, physical_device()),
+    )
+    write_image(home / "input.png", 300, 300)
+
+    for request_id, device in enumerate([GPU_UUID, "cpu"], start=1):
+        _, response = run_job(engine, job_run(home, request_id, device=device))
+        assert_valid(response, "JobRunResponse")
+    stop(engine)
+
+    log = engine.log()
+    assert f"GPU {GPU_UUID}: AMD Radeon RX 6800 (discrete), driver " in log
+    assert log.count("Runtime fake") == 2
+    assert log.count("Tiled: ") == 2
+    assert str(home).lower() not in log.lower()
+    assert home.as_posix().lower() not in log.lower()
 
 
 def windows_short_form(folder: Path) -> str | None:
