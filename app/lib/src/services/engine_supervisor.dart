@@ -257,6 +257,11 @@ class EngineSupervisor {
     );
     _connection = connection;
     unawaited(connection.closed.then((_) => _closed[connection] = true));
+    // Say what the Engine was started with while its handshake runs, which
+    // can take a while (its GPU check). A planned restart stays stopping.
+    if (_status is EngineStatusStarting) {
+      _emit(EngineStatusStarting(launch: connection.launch));
+    }
     final handshakeTimeout = Timer(
       timings.handshakeTimeout,
       () => _close(

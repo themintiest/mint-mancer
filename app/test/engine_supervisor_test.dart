@@ -1299,11 +1299,19 @@ void main() {
       expect(s.supervisor.status, isA<EngineStatusReady>());
       expect(s.engines.started, hasLength(2));
       expect(s.engines.readAgain, [true, true]);
+      // Starting again, then, once the new Engine's process has started and
+      // while its handshake runs, starting with what it was started with.
       expect(s.statuses.map((status) => status.runtimeType), [
         EngineStatusStopping,
         EngineStatusStarting,
+        EngineStatusStarting,
         EngineStatusReady,
       ]);
+      expect((s.statuses[1] as EngineStatusStarting).launch, isNull);
+      expect(
+        (s.statuses[2] as EngineStatusStarting).launch,
+        s.engines.current.launch,
+      );
     });
 
     test('lets the running Job finish first, and sends no Job '

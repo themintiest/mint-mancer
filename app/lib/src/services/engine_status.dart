@@ -9,7 +9,11 @@ sealed class EngineStatus {
 /// The Engine is starting: a first start, or a restart after it stopped.
 /// No Job is sent to it.
 class EngineStatusStarting extends EngineStatus {
-  const EngineStatusStarting();
+  const EngineStatusStarting({this.launch});
+
+  /// What the Engine was started with, once its process has started and
+  /// until its handshake ends; null before.
+  final EngineLaunch? launch;
 }
 
 /// The Engine's handshake succeeded, and it takes Jobs.
