@@ -62,6 +62,7 @@
   "aboutCudaPermission": "Quyền bổ sung: bạn được phép kết hợp MintMancer với các thư viện NVIDIA CUDA và phân phối kết quả.",
   "viewLicense": "Xem giấy phép",
   "thirdPartyLicenses": "Giấy phép bên thứ ba",
+  "packageLicenseUnavailable": "Không có tệp giấy phép.",
   "licenseDialogTitle": "Giấy phép Công cộng GNU v3.0",
   "copyDiagnostics": "Sao chép thông tin chẩn đoán",
   "diagnosticsCopied": "Đã sao chép thông tin chẩn đoán vào bộ nhớ tạm.",

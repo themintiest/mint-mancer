@@ -290,6 +290,10 @@
   "@thirdPartyLicenses": {
     "description": "Opens the licenses of the software MintMancer includes."
   },
+  "packageLicenseUnavailable": "License file unavailable.",
+  "@packageLicenseUnavailable": {
+    "description": "On the third-party licenses page, in place of an installed Package's license text when its license file can't be read, or its manifest can't, so the App doesn't know it."
+  },
   "licenseDialogTitle": "GNU General Public License v3.0",
   "@licenseDialogTitle": {
     "description": "Title of the dialog with the full license text, which is always in English."

@@ -1,11 +1,15 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mintmancer/src/engine_client/engine_process.dart';
+import 'package:mintmancer/src/services/runtime_packages.dart';
 import 'package:mintmancer/src/state/diagnostics_cubit.dart';
 
 import 'support/app.dart';
 import 'support/fake_engine.dart';
+import 'support/packages.dart';
 
 void main() {
   Future<void> pumpAbout(
@@ -179,5 +183,118 @@ void main() {
     await tester.tap(find.text('ncnn'));
     await letLicensesLoad(tester);
     expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
+  });
+
+  testWidgets('a broken installed Package is still listed, its license '
+      'unavailable', (tester) async {
+    await pumpAbout(
+      tester,
+      packages: [
+        {
+          'id': 'span-nomos8k-otf-medium',
+          'version': '1.0.0',
+          'status': 'broken',
+          'reason': {'code': 'invalid_manifest', 'params': <String, Object?>{}},
+        },
+      ],
+    );
+
+    await openThirdPartyLicenses(tester);
+    await tester.tap(find.text('span-nomos8k-otf-medium'));
+    await letLicensesLoad(tester);
+
+    expect(find.text('License file unavailable.'), findsOneWidget);
+  });
+
+  testWidgets('with no Engine running, lists the licenses of the Packages in '
+      'the packages folder', (tester) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final packagesFolder = tempFolder();
+    final separator = Platform.pathSeparator;
+    final ncnn = installPackage(
+      packagesFolder,
+      runtimeManifest('ncnn', '1.0.0'),
+    );
+    File('${ncnn.path}${separator}LICENSE.txt')
+        .writeAsStringSync('Tencent ncnn license text');
+    final model = installPackage(
+      packagesFolder,
+      modelManifest('realesrgan-x4plus', '1.0.0'),
+    );
+    File('${model.path}${separator}LICENSE.txt').deleteSync();
+    installManifestText(packagesFolder, 'unreadable', '1.0.0', '{not json');
+    File('${packagesFolder.path}${separator}secret.txt')
+        .writeAsStringSync('Not a license');
+    installManifestText(
+      packagesFolder,
+      'escaping',
+      '1.0.0',
+      jsonEncode({
+        ...modelManifest('escaping', '1.0.0'),
+        'license': {
+          'id': 'MIT',
+          'files': ['../../secret.txt'],
+        },
+      }),
+    );
+    await pumpApp(
+      tester,
+      engineProcessStarter(
+        environment: {
+          'LOCALAPPDATA': tempFolder().path,
+          'MINTMANCER_PACKAGES_DIR': packagesFolder.path,
+          'MINTMANCER_ENGINE_PYTHON':
+              '${tempFolder().path}${separator}missing${separator}python.exe',
+        },
+        release: false,
+        readRuntimePackages: readRuntimePackages,
+      ),
+      settle: false,
+      // Tall enough for the license page to build every Package's entry.
+      windowSize: const Size(1280, 1600),
+    );
+    // Starting a process is real I/O, outside the test's fake clock.
+    const failed =
+        'MintMancer could not start its processing engine. '
+        'Please reinstall MintMancer.';
+    for (var i = 0; i < 200 && find.text(failed).evaluate().isEmpty; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(find.text(failed), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('navigation-rail')),
+        matching: find.text('About'),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await openThirdPartyLicenses(tester);
+
+    for (final package in [
+      'ncnn',
+      'realesrgan-x4plus',
+      'unreadable',
+      'escaping',
+    ]) {
+      expect(find.text(package), findsOneWidget, reason: package);
+    }
+    await tester.tap(find.text('ncnn'));
+    await letLicensesLoad(tester);
+    expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
+    for (final package in ['realesrgan-x4plus', 'unreadable', 'escaping']) {
+      await tester.tap(find.text(package));
+      await letLicensesLoad(tester);
+      expect(
+        find.text('License file unavailable.'),
+        findsOneWidget,
+        reason: package,
+      );
+    }
+    expect(find.textContaining('Not a license'), findsNothing);
   });
 }

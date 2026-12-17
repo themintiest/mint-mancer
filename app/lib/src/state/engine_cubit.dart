@@ -117,10 +117,16 @@ class EngineFailed extends EngineState {
 /// the Cubit's Engine starts the supervisor's; closing the Cubit disposes it.
 class EngineCubit extends Cubit<EngineState> {
   EngineCubit(this._supervisor) : super(_mirror(_supervisor.status)) {
+    _packagesFolder = state.launch?.packagesFolder;
     _statuses = _supervisor.statuses.listen((status) {
-      if (!isClosed) emit(_mirror(status));
+      if (isClosed) return;
+      emit(_mirror(status));
+      _packagesFolder = state.launch?.packagesFolder ?? _packagesFolder;
     });
   }
+
+  /// The packages folder the App last started the Engine with, if any.
+  String? _packagesFolder;
 
   final EngineSupervisor _supervisor;
   late final StreamSubscription<EngineStatus> _statuses;
@@ -148,12 +154,16 @@ class EngineCubit extends Cubit<EngineState> {
       EngineIncompatible(found: found, expected: expected, launch: launch),
   };
 
-  /// The license texts of the installed Packages the Engine reported, for
-  /// About; none until it is ready.
-  Future<List<PackageLicenseText>> packageLicenses() async => switch (state) {
-    EngineReady(:final packages) => readPackageLicenses(packages),
-    _ => const [],
-  };
+  /// The license texts of the installed Packages, for About: those the
+  /// Engine reported when it is ready, or else those the App reads from the
+  /// manifests in the packages folder it last started the Engine with. None
+  /// before it has known one.
+  Future<List<PackageLicenseText>> packageLicenses() async =>
+      switch ((state, _packagesFolder)) {
+        (EngineReady(:final packages), _) => readPackageLicenses(packages),
+        (_, final String folder) => readInstalledPackageLicenses(folder),
+        _ => const [],
+      };
 
   /// Starts the Engine. See [EngineSupervisor.start].
   Future<void> start() => _supervisor.start();

@@ -24,6 +24,10 @@ var _registered = false;
 Future<List<PackageLicenseText>> Function() _packageLicenses = () async =>
     const [];
 
+/// What the license page shows for a Package's license that is unavailable,
+/// in the language of the About page that last opened it.
+var _unavailable = '';
+
 /// Adds the bundled font's license, the bundled notices and the installed
 /// Packages' licenses to the license page that "Third-party licenses" opens.
 /// Safe to call more than once.
@@ -42,21 +46,26 @@ void registerLicenses() {
   });
   LicenseRegistry.addLicense(() async* {
     for (final license in await _packageLicenses()) {
-      yield LicenseEntryWithLineBreaks([license.package], license.text);
+      yield LicenseEntryWithLineBreaks([
+        license.package,
+      ], license.text ?? _unavailable);
     }
   });
 }
 
-/// Opens the license page, with the licenses of the Packages that [engine]
-/// reported.
+/// Opens the license page, with the licenses of the installed Packages that
+/// [engine] knows of (see [EngineCubit.packageLicenses]), each one that is
+/// unavailable shown as [unavailable].
 void showThirdPartyLicenses(
   BuildContext context,
   EngineCubit engine, {
+  required String unavailable,
   required String applicationName,
   required String applicationVersion,
   required String applicationLegalese,
 }) {
   _packageLicenses = engine.packageLicenses;
+  _unavailable = unavailable;
   showLicensePage(
     context: context,
     applicationName: applicationName,

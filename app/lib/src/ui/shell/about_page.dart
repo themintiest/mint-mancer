@@ -67,6 +67,7 @@ class AboutPage extends StatelessWidget {
                   onPressed: () => showThirdPartyLicenses(
                     context,
                     context.read<EngineCubit>(),
+                    unavailable: l10n.packageLicenseUnavailable,
                     applicationName: 'MintMancer',
                     applicationVersion: appVersion,
                     applicationLegalese: l10n.aboutCopyright,
