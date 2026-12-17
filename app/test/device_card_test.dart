@@ -575,6 +575,37 @@ void main() {
       expect(inCard(overrideUnavailable), findsOneWidget);
     });
 
+    testWidgets('a Device picked while the Engine restarts keeps the saved '
+        'choice', (tester) async {
+      useEnglish(tester);
+      final file = tempSettingsFile();
+      await tester.runAsync(() async {
+        await file.parent.create(recursive: true);
+        await file.writeAsString(jsonEncode({'device': 'cpu'}));
+      });
+      late final FakeEngines engines;
+      engines = FakeEngines(
+        () => FakeEngine(
+          hello: helloResult(),
+          // The restarted Engine never finishes its handshake.
+          hangsOnHello: engines.started.isNotEmpty,
+        ),
+      );
+      final settings = await pumpApp(tester, engines.start, settingsFile: file);
+      await openSettings(tester);
+      await tester.tap(deviceDropdown());
+      await tester.pumpAndSettle();
+
+      engines.current.crash();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(engines.started, hasLength(2));
+      await tester.tap(find.text(gpuName).last, warnIfMissed: false);
+      await tester.pump(const Duration(milliseconds: 500));
+
+      expect(settings.state.device?.id, 'cpu');
+    });
+
     testWidgets('choosing Automatic again forgets the choice', (tester) async {
       useEnglish(tester);
       final file = tempSettingsFile();

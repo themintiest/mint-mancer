@@ -113,8 +113,14 @@ class _DeviceDropdown extends StatelessWidget {
         isExpanded: true,
         value: chosen ?? _automatic,
         onChanged: (id) {
-          if (id == null) return;
-          settings.setDevice(devices.where((d) => d.id == id).firstOrNull);
+          if (id == _automatic) {
+            settings.setDevice(null);
+            return;
+          }
+          // A Device picked from a menu opened before the Engine restarted
+          // may not be reported any more: keep the saved choice.
+          final device = devices.where((d) => d.id == id).firstOrNull;
+          if (device != null) settings.setDevice(device);
         },
         items: [
           DropdownMenuItem(
