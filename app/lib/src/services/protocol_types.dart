@@ -61,6 +61,7 @@ class Model {
     required this.architecture,
     required this.runtimes,
     this.package = '',
+    this.license,
     this.reason,
   });
 
@@ -73,6 +74,9 @@ class Model {
 
   /// The id of its Model package.
   final String package;
+
+  /// Its own license, which may differ from its Model package's.
+  final PackageLicense? license;
 
   /// Why the Model can't run a Job, or null when it can.
   final Unavailability? reason;
@@ -92,8 +96,8 @@ class Runtime {
   bool get available => reason == null;
 }
 
-/// A Package's license: its identifier (SPDX where one exists) and the
-/// absolute paths of its text files.
+/// A Package's or a Model's license: its identifier (SPDX where one exists)
+/// and the absolute paths of its text files.
 class PackageLicense {
   const PackageLicense({required this.id, required this.files});
 

@@ -47,7 +47,7 @@ void registerLicenses() {
   LicenseRegistry.addLicense(() async* {
     for (final license in await _packageLicenses()) {
       yield LicenseEntryWithLineBreaks([
-        license.package,
+        license.name,
       ], license.text ?? _unavailable);
     }
   });

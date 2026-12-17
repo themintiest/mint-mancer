@@ -15,12 +15,15 @@ void main() {
   Future<void> pumpAbout(
     WidgetTester tester, {
     List<Map<String, Object?>> packages = const [defaultModelPackage],
+    List<Map<String, Object?>> models = const [defaultModel],
   }) async {
     tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await pumpApp(
       tester,
-      FakeEngine(hello: helloResult(packages: packages)).start,
+      FakeEngine(
+        hello: helloResult(packages: packages, models: models),
+      ).start,
     );
     await tester.tap(
       find.descendant(
@@ -119,7 +122,7 @@ void main() {
   }
 
   testWidgets('Third-party licenses lists the bundled notices', (tester) async {
-    await pumpAbout(tester);
+    await pumpAbout(tester, packages: const [], models: const []);
 
     await openThirdPartyLicenses(tester);
 
@@ -151,6 +154,15 @@ void main() {
     )..writeAsStringSync('Real-ESRGAN license text');
     await pumpAbout(
       tester,
+      models: [
+        {
+          ...defaultModel,
+          'license': {
+            'id': 'BSD-3-Clause',
+            'files': [modelLicense.path],
+          },
+        },
+      ],
       packages: [
         {
           'id': 'ncnn',
@@ -179,6 +191,8 @@ void main() {
 
     expect(find.text('ncnn'), findsOneWidget);
     expect(find.text('realesrgan-x4plus'), findsOneWidget);
+    // Each Model's own license, under its id.
+    expect(find.text('RealESRGAN_x4plus'), findsOneWidget);
 
     await tester.tap(find.text('ncnn'));
     await letLicensesLoad(tester);
@@ -236,6 +250,7 @@ void main() {
           'id': 'MIT',
           'files': ['../../secret.txt'],
         },
+        'models': <Object?>[],
       }),
     );
     await pumpApp(
@@ -278,6 +293,7 @@ void main() {
     for (final package in [
       'ncnn',
       'realesrgan-x4plus',
+      'RealESRGAN_x4plus',
       'unreadable',
       'escaping',
     ]) {
@@ -286,7 +302,12 @@ void main() {
     await tester.tap(find.text('ncnn'));
     await letLicensesLoad(tester);
     expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
-    for (final package in ['realesrgan-x4plus', 'unreadable', 'escaping']) {
+    for (final package in [
+      'realesrgan-x4plus',
+      'RealESRGAN_x4plus',
+      'unreadable',
+      'escaping',
+    ]) {
       await tester.tap(find.text(package));
       await letLicensesLoad(tester);
       expect(
@@ -296,5 +317,132 @@ void main() {
       );
     }
     expect(find.textContaining('Not a license'), findsNothing);
+  });
+
+  /// Installs a sound runtime Package [id] 1.0.0 in [packagesFolder] whose
+  /// license file says [text].
+  void installLicensedPackage(
+    Directory packagesFolder,
+    String id,
+    String text,
+  ) {
+    final folder = installPackage(packagesFolder, runtimeManifest(id, '1.0.0'));
+    File('${folder.path}${Platform.pathSeparator}LICENSE.txt')
+        .writeAsStringSync(text);
+  }
+
+  /// Starts the App with the real Engine starter on [packagesFolder], with
+  /// [engine] as the Engine's process, and opens About once the starter has
+  /// spawned it.
+  Future<void> pumpWithPackagesFolder(
+    WidgetTester tester,
+    Directory packagesFolder,
+    FakeEngine engine,
+  ) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    await pumpApp(
+      tester,
+      engineProcessStarter(
+        environment: {
+          'LOCALAPPDATA': tempFolder().path,
+          'MINTMANCER_PACKAGES_DIR': packagesFolder.path,
+        },
+        release: false,
+        readRuntimePackages: readRuntimePackages,
+        spawn: engine.spawn,
+      ),
+      settle: false,
+    );
+    // Reading the packages folder is real I/O, outside the test's fake clock.
+    for (var i = 0; i < 200 && engine.executable == null; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    expect(engine.executable, isNotNull);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('navigation-rail')),
+        matching: find.text('About'),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+  }
+
+  testWidgets('while the first Engine is starting, lists the licenses of the '
+      'Packages in the packages folder', (tester) async {
+    final packagesFolder = tempFolder();
+    installLicensedPackage(packagesFolder, 'ncnn', 'Tencent ncnn license text');
+    await pumpWithPackagesFolder(
+      tester,
+      packagesFolder,
+      FakeEngine(hello: helloResult(), hangsOnHello: true),
+    );
+
+    await openThirdPartyLicenses(tester);
+    await tester.tap(find.text('ncnn'));
+    await letLicensesLoad(tester);
+
+    expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
+  });
+
+  testWidgets('a license reached through a junction out of its Package is '
+      'unavailable', (tester) async {
+    final packagesFolder = tempFolder();
+    final separator = Platform.pathSeparator;
+    // A whole Package folder that is a junction to a folder elsewhere.
+    final elsewhere = tempFolder();
+    installLicensedPackage(elsewhere, 'linked', 'Outside license one');
+    Directory('${packagesFolder.path}${separator}linked').createSync();
+    // A folder inside a Package that is a junction to a folder elsewhere.
+    final inner = installPackage(
+      packagesFolder,
+      runtimeManifest('inner', '1.0.0'),
+    );
+    final outside = tempFolder();
+    File('${outside.path}${separator}LICENSE.txt')
+        .writeAsStringSync('Outside license two');
+    final manifest = File('${inner.path}${separator}package.json');
+    final json =
+        jsonDecode(manifest.readAsStringSync()) as Map<String, Object?>;
+    manifest.writeAsStringSync(
+      jsonEncode({
+        ...json,
+        'license': {
+          'id': 'MIT',
+          'files': ['docs/LICENSE.txt'],
+        },
+      }),
+    );
+    for (final (link, target) in [
+      (
+        '${packagesFolder.path}${separator}linked${separator}1.0.0',
+        '${elsewhere.path}${separator}linked${separator}1.0.0',
+      ),
+      ('${inner.path}${separator}docs', outside.path),
+    ]) {
+      final made = Process.runSync('cmd', ['/c', 'mklink', '/J', link, target]);
+      expect(made.exitCode, 0, reason: '${made.stdout}${made.stderr}');
+    }
+    await pumpWithPackagesFolder(
+      tester,
+      packagesFolder,
+      FakeEngine(hello: helloResult(), hangsOnHello: true),
+    );
+
+    await openThirdPartyLicenses(tester);
+    for (final package in ['linked', 'inner']) {
+      await tester.tap(find.text(package));
+      await letLicensesLoad(tester);
+      expect(
+        find.text('License file unavailable.'),
+        findsOneWidget,
+        reason: package,
+      );
+    }
+    expect(find.textContaining('Outside license'), findsNothing);
   });
 }

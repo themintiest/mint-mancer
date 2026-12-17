@@ -36,7 +36,11 @@ sealed class EngineState {
 
 /// The Engine is starting, or the handshake hasn't finished.
 class EngineStarting extends EngineState {
-  const EngineStarting();
+  const EngineStarting({this.launch});
+
+  /// What the Engine was started with, once its process has started.
+  @override
+  final EngineLaunch? launch;
 }
 
 /// The Engine is stopped, or stopping, for a planned change, and is
@@ -135,7 +139,7 @@ class EngineCubit extends Cubit<EngineState> {
   EngineEventRecord get events => _supervisor.events;
 
   static EngineState _mirror(EngineStatus status) => switch (status) {
-    EngineStatusStarting() => const EngineStarting(),
+    EngineStatusStarting(:final launch) => EngineStarting(launch: launch),
     EngineStatusReady(:final info, :final launch, :final cpuOnly) =>
       EngineReady(
         info.devices,
@@ -160,7 +164,10 @@ class EngineCubit extends Cubit<EngineState> {
   /// before it has known one.
   Future<List<PackageLicenseText>> packageLicenses() async =>
       switch ((state, _packagesFolder)) {
-        (EngineReady(:final packages), _) => readPackageLicenses(packages),
+        (EngineReady(:final packages, :final models), _) => readPackageLicenses(
+          packages,
+          models,
+        ),
         (_, final String folder) => readInstalledPackageLicenses(folder),
         _ => const [],
       };
