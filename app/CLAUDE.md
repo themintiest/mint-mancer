@@ -61,7 +61,7 @@ To add a Workspace (for example `video`):
 - `setState` is only for local UI state of one widget, such as a hover highlight or a text field's focus.
 - Business logic lives in Cubits, Blocs and `services`. Widgets render state and forward user input.
 - Cubits and Blocs receive their `services` through constructors, so tests can pass fakes.
-- The Device chosen in Settings is saved as a `SavedDevice` (`services/settings_service.dart`): a GPU with its PCI vendor id, device id and name, any other Device by its id alone. A GPU's id can change, so `savedDevice` (`services/device_choice.dart`) falls back to the GPU with the same vendor id, device id and name. When no Device matches, the App chooses automatically and the Device card says so.
+- The Device chosen in Settings is saved as a `SavedDevice` (`services/settings_service.dart`): a GPU with its PCI vendor id, device id and name, any other Device by its id alone. A GPU's id can change, so `savedDevice` (`services/device_choice.dart`) falls back to the only GPU with the same vendor id, device id and name. When no Device matches, or several identical GPUs do, the App chooses automatically and the Device card says so.
 
 ## Text and colors
 
