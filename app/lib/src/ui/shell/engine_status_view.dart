@@ -79,6 +79,8 @@ class _DeviceCard extends StatelessWidget {
         warning: true,
         message: choice.gpuOffForSession
             ? l10n.deviceNoneAfterGpuCrashes
+            : choice.cpuFallback == CpuFallback.runtimeUnavailable
+            ? l10n.gpuReasonRuntimeUnavailable
             : null,
       );
     }
@@ -107,16 +109,29 @@ class _DeviceCard extends StatelessWidget {
           : null,
       message: switch (fallback) {
         null => null,
-        CpuFallback.noGpu => l10n.cpuWarningNoNvidiaGpu,
-        CpuFallback.driverTooOld => l10n.cpuWarningDriverTooOld(
-          choice.driverFound!,
-          choice.driverRequired!,
-        ),
-        CpuFallback.detectionFailed => l10n.cpuWarningDetectionFailed,
-        CpuFallback.unknown => l10n.cpuWarningUnknown,
+        _ => '${_reason(l10n, choice, fallback)} ${l10n.cpuSlowNote}',
       },
     );
   }
+
+  /// Why no GPU can run Jobs, in one or two sentences.
+  static String _reason(
+    AppLocalizations l10n,
+    DeviceChoice choice,
+    CpuFallback fallback,
+  ) => switch (fallback) {
+    CpuFallback.noGpu => l10n.gpuReasonNoGpu,
+    CpuFallback.noVulkanDriver => l10n.gpuReasonNoVulkanDriver,
+    CpuFallback.detectionFailed => l10n.gpuReasonDetectionFailed,
+    CpuFallback.runtimeUnavailable => l10n.gpuReasonRuntimeUnavailable,
+    CpuFallback.noFp16 => l10n.gpuReasonNoFp16,
+    CpuFallback.noCuda => l10n.gpuReasonNoCuda,
+    CpuFallback.driverTooOld => l10n.gpuReasonDriverTooOld(
+      choice.driverFound!,
+      choice.driverRequired!,
+    ),
+    CpuFallback.unknown => l10n.gpuReasonUnknown,
+  };
 
   /// The card while the Engine starts.
   const _DeviceCard.starting(this.name)

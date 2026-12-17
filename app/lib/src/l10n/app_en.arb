@@ -58,13 +58,37 @@
   "@deviceNoneUsable": {
     "description": "On the Device card when the Engine reported no usable Device at all."
   },
-  "cpuWarningNoNvidiaGpu": "No NVIDIA graphics card was found, so MintMancer will use the processor (CPU). Upscaling will be much slower, often several minutes per image.",
-  "@cpuWarningNoNvidiaGpu": {
-    "description": "Warning on the Device card: there is no NVIDIA graphics card, so Jobs run on the slow processor (CPU). Jobs are still allowed."
+  "cpuSlowNote": "MintMancer will use the processor (CPU), which is much slower: a Full HD image takes about 4 minutes.",
+  "@cpuSlowNote": {
+    "description": "On the Device card, after the reason no graphics card can be used: Jobs run on the processor (CPU), and roughly how long a 1920×1080 image takes there. Jobs are still allowed."
   },
-  "cpuWarningDriverTooOld": "Your NVIDIA driver (version {found}) is too old. Update it to version {required} or newer to use your graphics card. Until then, MintMancer uses the processor (CPU), which is much slower.",
-  "@cpuWarningDriverTooOld": {
-    "description": "Warning on the Device card: the NVIDIA driver is too old, so Jobs run on the slow processor (CPU) until the user updates it. Jobs are still allowed.",
+  "gpuReasonNoGpu": "No graphics card was found.",
+  "@gpuReasonNoGpu": {
+    "description": "On the Device card: the Engine found no graphics card (`no_gpu`). Followed by cpuSlowNote."
+  },
+  "gpuReasonNoVulkanDriver": "No graphics driver that MintMancer can use was found. Install or update the driver for your graphics card.",
+  "@gpuReasonNoVulkanDriver": {
+    "description": "On the Device card: no Vulkan driver is installed, or none supports the graphics card (`no_vulkan_driver`). Followed by cpuSlowNote."
+  },
+  "gpuReasonDetectionFailed": "MintMancer couldn’t check your graphics card. Updating your graphics driver may help. If it doesn’t, use Copy diagnostics in About when you report it.",
+  "@gpuReasonDetectionFailed": {
+    "description": "On the Device card: checking the graphics cards crashed, hung or failed (`detection_failed`). 'Copy diagnostics' and 'About' name the button and the page. Followed by cpuSlowNote."
+  },
+  "gpuReasonRuntimeUnavailable": "MintMancer’s processing components are missing or damaged. Reinstall MintMancer to fix this.",
+  "@gpuReasonRuntimeUnavailable": {
+    "description": "On the Device card: no Runtime is available, so no Device can be used (`runtime_unavailable`). The installer always installs one, so reinstalling fixes it."
+  },
+  "gpuReasonNoFp16": "Your graphics card doesn’t support the half-precision (FP16) calculations MintMancer needs, and updating its driver won’t change that.",
+  "@gpuReasonNoFp16": {
+    "description": "On the Device card: the graphics card lacks the FP16 support the ncnn Runtime needs (`no_fp16`); no driver update helps. Followed by cpuSlowNote."
+  },
+  "gpuReasonNoCuda": "The PyTorch package can’t use your graphics card. It needs an NVIDIA graphics card and a PyTorch build with CUDA.",
+  "@gpuReasonNoCuda": {
+    "description": "On the Device card: the PyTorch Runtime package can't use the graphics card, which isn't NVIDIA, or PyTorch has no CUDA (`no_cuda`). About PyTorch only, not MintMancer as a whole. Followed by cpuSlowNote."
+  },
+  "gpuReasonDriverTooOld": "Your NVIDIA driver (version {found}) is too old for the PyTorch package. Update it to version {required} or newer to use your graphics card.",
+  "@gpuReasonDriverTooOld": {
+    "description": "On the Device card: the NVIDIA driver is too old for the PyTorch Runtime package's CUDA build (`driver_too_old`). About PyTorch only, not MintMancer as a whole. Followed by cpuSlowNote.",
     "placeholders": {
       "found": {
         "type": "String",
@@ -76,13 +100,9 @@
       }
     }
   },
-  "cpuWarningDetectionFailed": "MintMancer couldn’t check your NVIDIA graphics card, so it will use the processor (CPU). Upscaling will be much slower, often several minutes per image.",
-  "@cpuWarningDetectionFailed": {
-    "description": "Warning on the Device card: an NVIDIA driver is installed but checking the graphics card failed, so Jobs run on the slow processor (CPU). Jobs are still allowed."
-  },
-  "cpuWarningUnknown": "Your graphics card can’t be used, so MintMancer will use the processor (CPU). Upscaling will be much slower, often several minutes per image.",
-  "@cpuWarningUnknown": {
-    "description": "Warning on the Device card: no graphics card can be used, for a reason this App doesn't recognize, so Jobs run on the slow processor (CPU). Jobs are still allowed."
+  "gpuReasonUnknown": "Your graphics card can’t be used.",
+  "@gpuReasonUnknown": {
+    "description": "On the Device card: no graphics card can be used, for a reason this App doesn't recognize. Followed by cpuSlowNote."
   },
   "cpuWarningGpuOffAfterCrashes": "The graphics driver crashed twice during upscaling, so MintMancer turned off your graphics card until it restarts and uses the processor (CPU), which is much slower. Updating your graphics driver may help. To always use the processor, choose it in Settings.",
   "@cpuWarningGpuOffAfterCrashes": {

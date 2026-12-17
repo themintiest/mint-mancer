@@ -172,7 +172,7 @@ void main() {
     // The rest settle; the spinner above never does.
     'Image Workspace, empty, usable GPU': () =>
         FakeEngine(hello: helloResult()).start,
-    'Device card: NVIDIA driver too old': () => FakeEngine(
+    'Device card: NVIDIA driver too old for PyTorch': () => FakeEngine(
       hello: helloResult(
         devices: [
           {
@@ -187,7 +187,7 @@ void main() {
         ],
       ),
     ).start,
-    'Device card: no NVIDIA GPU, unnamed CPU': () => FakeEngine(
+    'Device card: no GPU, unnamed CPU': () => FakeEngine(
       hello: helloResult(
         devices: [
           {
@@ -200,7 +200,7 @@ void main() {
         ],
       ),
     ).start,
-    'Device card: NVIDIA GPU not checked': () => FakeEngine(
+    'Device card: GPUs not checked': () => FakeEngine(
       hello: helloResult(
         devices: [
           {
@@ -213,6 +213,50 @@ void main() {
             },
           },
           cpu,
+        ],
+      ),
+    ).start,
+    for (final code in ['no_fp16', 'no_cuda'])
+      'Device card: GPU refused, $code': () => FakeEngine(
+        hello: helloResult(
+          devices: [
+            {
+              ...usableGpu,
+              'status': 'unusable',
+              'reason': {'code': code, 'params': <String, Object?>{}},
+            },
+            cpu,
+          ],
+        ),
+      ).start,
+    'Device card: no Vulkan driver': () => FakeEngine(
+      hello: helloResult(
+        devices: [
+          {
+            'id': 'gpu',
+            'kind': 'gpu',
+            'status': 'unusable',
+            'reason': {
+              'code': 'no_vulkan_driver',
+              'params': <String, Object?>{},
+            },
+          },
+          cpu,
+        ],
+      ),
+    ).start,
+    'Device card: no Runtime available': () => FakeEngine(
+      hello: helloResult(
+        devices: [
+          for (final device in [usableGpu, cpu])
+            {
+              ...device,
+              'status': 'unusable',
+              'reason': {
+                'code': 'runtime_unavailable',
+                'params': <String, Object?>{},
+              },
+            },
         ],
       ),
     ).start,

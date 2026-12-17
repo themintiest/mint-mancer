@@ -1,16 +1,31 @@
 import 'package:mintmancer/src/services/protocol_types.dart';
 
-/// Why Jobs run on the processor (CPU) when the App chose the Device itself.
+/// Why no GPU can run Jobs, so that they run on the processor (CPU), or on
+/// no Device at all, when the App chose the Device itself.
 enum CpuFallback {
   /// No GPU was found (`no_gpu`).
   noGpu,
 
-  /// The NVIDIA driver is too old (`driver_too_old`); see
-  /// [DeviceChoice.driverFound] and [DeviceChoice.driverRequired].
-  driverTooOld,
+  /// No Vulkan driver is installed, or none that supports the GPU
+  /// (`no_vulkan_driver`).
+  noVulkanDriver,
 
   /// Detecting the GPUs failed (`detection_failed`).
   detectionFailed,
+
+  /// No Runtime is available, so no Device can be used
+  /// (`runtime_unavailable`).
+  runtimeUnavailable,
+
+  /// The GPU lacks the FP16 support ncnn needs (`no_fp16`).
+  noFp16,
+
+  /// PyTorch can't use the GPU (`no_cuda`).
+  noCuda,
+
+  /// The NVIDIA driver is too old for PyTorch (`driver_too_old`); see
+  /// [DeviceChoice.driverFound] and [DeviceChoice.driverRequired].
+  driverTooOld,
 
   /// No GPU can be used, for a reason this App doesn't recognize, or for none
   /// reported.
@@ -40,8 +55,8 @@ class DeviceChoice {
   /// so the App chose automatically instead.
   final bool overrideUnavailable;
 
-  /// Why the App chose the CPU, which is much slower; null when it chose a
-  /// GPU, or when the user chose the CPU.
+  /// Why the App chose the CPU, which is much slower, or why no Device can
+  /// be used; null when it chose a GPU, or when the user chose the CPU.
   final CpuFallback? cpuFallback;
 
   /// The driver version found and the one required, for
@@ -99,24 +114,37 @@ DeviceChoice chooseDevice(
     return DeviceChoice(device: gpu, overrideUnavailable: overrideUnavailable);
   }
   final device = devices.where((d) => d.usable).firstOrNull;
-  final reason = devices
-      .where((d) => d.kind != DeviceKind.cpu)
-      .map((d) => d.reason)
-      .nonNulls
-      .firstOrNull;
+  // With no Runtime available, nothing can use any Device, the CPU included.
+  final reason =
+      devices
+          .map((d) => d.reason)
+          .nonNulls
+          .where((r) => r.code == 'runtime_unavailable')
+          .firstOrNull ??
+      devices
+          .where((d) => d.kind != DeviceKind.cpu)
+          .map((d) => d.reason)
+          .nonNulls
+          .firstOrNull;
   final found = reason?.params['found'];
   final required = reason?.params['required'];
   final fallback = switch (reason?.code) {
     'no_gpu' => CpuFallback.noGpu,
+    'no_vulkan_driver' => CpuFallback.noVulkanDriver,
+    'detection_failed' => CpuFallback.detectionFailed,
+    'runtime_unavailable' => CpuFallback.runtimeUnavailable,
+    'no_fp16' => CpuFallback.noFp16,
+    'no_cuda' => CpuFallback.noCuda,
     'driver_too_old' when found != null && required != null =>
       CpuFallback.driverTooOld,
-    'detection_failed' => CpuFallback.detectionFailed,
     _ => CpuFallback.unknown,
   };
   return DeviceChoice(
     device: device,
     overrideUnavailable: overrideUnavailable,
-    cpuFallback: device?.kind == DeviceKind.cpu ? fallback : null,
+    cpuFallback: device == null || device.kind == DeviceKind.cpu
+        ? fallback
+        : null,
     driverFound: fallback == CpuFallback.driverTooOld ? found : null,
     driverRequired: fallback == CpuFallback.driverTooOld ? required : null,
   );

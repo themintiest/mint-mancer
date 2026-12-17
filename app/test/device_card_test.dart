@@ -27,9 +27,12 @@ const noDeviceAfterGpuCrashes =
     'turned off your graphics card, and the processor (CPU) can’t be used '
     'either. Update your graphics driver, then restart MintMancer. If it '
     'happens again, use Copy diagnostics in About when you report it.';
-const genericCpuWarning =
-    'Your graphics card can’t be used, so MintMancer will use the processor '
-    '(CPU). Upscaling will be much slower, often several minutes per image.';
+
+/// What the Device card adds to each reason when Jobs run on the CPU.
+const cpuSlowNote =
+    'MintMancer will use the processor (CPU), which is much slower: a Full '
+    'HD image takes about 4 minutes.';
+const genericCpuWarning = 'Your graphics card can’t be used. $cpuSlowNote';
 
 /// The Engine's entry for an NVIDIA GPU that can't be used for [code].
 Map<String, Object?> unusableGpu(
@@ -160,13 +163,33 @@ void main() {
       expect(inCard('Getting ready…'), findsOneWidget);
     });
 
-    for (final (code, device, message) in [
+    for (final (code, device, reason) in [
+      ('no_gpu', noGpu('no_gpu'), 'No graphics card was found.'),
       (
-        'no_gpu',
-        noGpu('no_gpu'),
-        'No NVIDIA graphics card was found, so MintMancer will use the '
-            'processor (CPU). Upscaling will be much slower, often several '
-            'minutes per image.',
+        'no_vulkan_driver',
+        noGpu('no_vulkan_driver'),
+        'No graphics driver that MintMancer can use was found. Install or '
+            'update the driver for your graphics card.',
+      ),
+      (
+        'detection_failed',
+        noGpu('detection_failed'),
+        'MintMancer couldn’t check your graphics card. Updating your graphics '
+            'driver may help. If it doesn’t, use Copy diagnostics in About '
+            'when you report it.',
+      ),
+      (
+        'no_fp16',
+        unusableGpu('no_fp16'),
+        'Your graphics card doesn’t support the half-precision (FP16) '
+            'calculations MintMancer needs, and updating its driver won’t '
+            'change that.',
+      ),
+      (
+        'no_cuda',
+        unusableGpu('no_cuda'),
+        'The PyTorch package can’t use your graphics card. It needs an NVIDIA '
+            'graphics card and a PyTorch build with CUDA.',
       ),
       (
         'driver_too_old',
@@ -174,19 +197,12 @@ void main() {
           'found': '531.18',
           'required': '570.65',
         }),
-        'Your NVIDIA driver (version 531.18) is too old. Update it to version '
-            '570.65 or newer to use your graphics card. Until then, '
-            'MintMancer uses the processor (CPU), which is much slower.',
-      ),
-      (
-        'detection_failed',
-        noGpu('detection_failed'),
-        'MintMancer couldn’t check your NVIDIA graphics card, so it will use '
-            'the processor (CPU). Upscaling will be much slower, often several '
-            'minutes per image.',
+        'Your NVIDIA driver (version 531.18) is too old for the PyTorch '
+            'package. Update it to version 570.65 or newer to use your '
+            'graphics card.',
       ),
     ]) {
-      testWidgets('explains $code and warns that the CPU is slow', (
+      testWidgets('explains $code and says how slow the CPU is', (
         tester,
       ) async {
         useEnglish(tester);
@@ -194,9 +210,41 @@ void main() {
         await pumpApp(tester, engine.start);
 
         expect(inCard(cpuName), findsOneWidget);
-        expect(inCard(message), findsOneWidget);
+        expect(inCard('$reason $cpuSlowNote'), findsOneWidget);
+        // Only PyTorch's reasons are about NVIDIA.
+        if (!{'no_cuda', 'driver_too_old'}.contains(code)) {
+          expect(reason, isNot(contains('NVIDIA')));
+        }
       });
     }
+
+    testWidgets('explains runtime_unavailable: no Device can be used', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      const reason = {
+        'code': 'runtime_unavailable',
+        'params': <String, Object?>{},
+      };
+      final engine = FakeEngine(
+        hello: helloResult(
+          devices: [
+            {...usableGpu, 'status': 'unusable', 'reason': reason},
+            {...cpu, 'status': 'unusable', 'reason': reason},
+          ],
+        ),
+      );
+      await pumpApp(tester, engine.start);
+
+      expect(inCard('No device can be used for upscaling.'), findsOneWidget);
+      expect(
+        inCard(
+          'MintMancer’s processing components are missing or damaged. '
+          'Reinstall MintMancer to fix this.',
+        ),
+        findsOneWidget,
+      );
+    });
 
     testWidgets('explains a reason code it does not know generically', (
       tester,
