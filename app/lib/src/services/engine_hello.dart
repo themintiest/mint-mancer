@@ -16,6 +16,7 @@ EngineInfo readEngineHello(Map<String, Object?> result) => EngineInfo(
             ...runtimes.whereType<String>(),
         ],
         package: _string(model['package']) ?? '',
+        license: _license(model['license']),
         reason: _unavailability(model, ok: 'usable'),
       ),
   ],
@@ -32,6 +33,7 @@ EngineInfo readEngineHello(Map<String, Object?> result) => EngineInfo(
         id: _string(package['id']) ?? '',
         version: _string(package['version']) ?? '',
         kind: _string(package['kind']),
+        license: _license(package['license']),
         reason: _unavailability(package, ok: 'ok'),
       ),
   ],
@@ -43,6 +45,14 @@ Iterable<Map<String, Object?>> _objects(Object? list) =>
         .whereType<Map<String, Object?>>();
 
 String? _string(Object? value) => value is String ? value : null;
+
+PackageLicense? _license(Object? license) => switch (license) {
+  {'id': final String id, 'files': final List<Object?> files} => PackageLicense(
+    id: id,
+    files: files.whereType<String>().toList(),
+  ),
+  _ => null,
+};
 
 int? _int(Object? value) => value is int ? value : null;
 

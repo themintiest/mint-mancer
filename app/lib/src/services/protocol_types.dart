@@ -61,6 +61,7 @@ class Model {
     required this.architecture,
     required this.runtimes,
     this.package = '',
+    this.license,
     this.reason,
   });
 
@@ -73,6 +74,9 @@ class Model {
 
   /// The id of its Model package.
   final String package;
+
+  /// Its own license, which may differ from its Model package's.
+  final PackageLicense? license;
 
   /// Why the Model can't run a Job, or null when it can.
   final Unavailability? reason;
@@ -92,12 +96,22 @@ class Runtime {
   bool get available => reason == null;
 }
 
+/// A Package's or a Model's license: its identifier (SPDX where one exists)
+/// and the absolute paths of its text files.
+class PackageLicense {
+  const PackageLicense({required this.id, required this.files});
+
+  final String id;
+  final List<String> files;
+}
+
 /// An installed Package, sound or broken.
 class InstalledPackage {
   const InstalledPackage({
     required this.id,
     required this.version,
     this.kind,
+    this.license,
     this.reason,
   });
 
@@ -106,6 +120,9 @@ class InstalledPackage {
 
   /// `runtime` or `model`; null when its manifest can't be read.
   final String? kind;
+
+  /// Its license; null when its manifest can't be read.
+  final PackageLicense? license;
 
   /// Why the Package is broken, or null when it is sound.
   final Unavailability? reason;

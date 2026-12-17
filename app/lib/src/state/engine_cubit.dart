@@ -3,10 +3,14 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/device_choice.dart';
 import 'package:mintmancer/src/services/engine_supervisor.dart';
+import 'package:mintmancer/src/services/package_licenses.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
+import 'package:mintmancer/src/services/settings_service.dart';
 
 export 'package:mintmancer/src/services/device_choice.dart'
-    show CpuFallback, DeviceChoice;
+    show CpuFallback, DeviceChoice, savedDevice;
+export 'package:mintmancer/src/services/package_licenses.dart'
+    show PackageLicenseText;
 export 'package:mintmancer/src/services/protocol_types.dart'
     show
         Device,
@@ -32,7 +36,11 @@ sealed class EngineState {
 
 /// The Engine is starting, or the handshake hasn't finished.
 class EngineStarting extends EngineState {
-  const EngineStarting();
+  const EngineStarting({this.launch});
+
+  /// What the Engine was started with, once its process has started.
+  @override
+  final EngineLaunch? launch;
 }
 
 /// The Engine is stopped, or stopping, for a planned change, and is
@@ -69,9 +77,9 @@ class EngineReady extends EngineState {
   /// The Model a Job runs with: the first usable one. Null when none is.
   Model? get jobModel => models.where((model) => model.usable).firstOrNull;
 
-  /// The Device Jobs run on, given the id of the Device the user [chosen] in
-  /// Settings (null for Automatic). See [chooseDevice].
-  DeviceChoice deviceChoice(String? chosen) =>
+  /// The Device Jobs run on, given the Device the user [chosen] in Settings
+  /// (null for Automatic). See [chooseDevice].
+  DeviceChoice deviceChoice(SavedDevice? chosen) =>
       chooseDevice(devices, chosen, cpuOnly: cpuOnly);
 
   @override
@@ -113,10 +121,16 @@ class EngineFailed extends EngineState {
 /// the Cubit's Engine starts the supervisor's; closing the Cubit disposes it.
 class EngineCubit extends Cubit<EngineState> {
   EngineCubit(this._supervisor) : super(_mirror(_supervisor.status)) {
+    _packagesFolder = state.launch?.packagesFolder;
     _statuses = _supervisor.statuses.listen((status) {
-      if (!isClosed) emit(_mirror(status));
+      if (isClosed) return;
+      emit(_mirror(status));
+      _packagesFolder = state.launch?.packagesFolder ?? _packagesFolder;
     });
   }
+
+  /// The packages folder the App last started the Engine with, if any.
+  String? _packagesFolder;
 
   final EngineSupervisor _supervisor;
   late final StreamSubscription<EngineStatus> _statuses;
@@ -125,7 +139,7 @@ class EngineCubit extends Cubit<EngineState> {
   EngineEventRecord get events => _supervisor.events;
 
   static EngineState _mirror(EngineStatus status) => switch (status) {
-    EngineStatusStarting() => const EngineStarting(),
+    EngineStatusStarting(:final launch) => EngineStarting(launch: launch),
     EngineStatusReady(:final info, :final launch, :final cpuOnly) =>
       EngineReady(
         info.devices,
@@ -143,6 +157,20 @@ class EngineCubit extends Cubit<EngineState> {
     EngineStatusIncompatible(:final found, :final expected, :final launch) =>
       EngineIncompatible(found: found, expected: expected, launch: launch),
   };
+
+  /// The license texts of the installed Packages, for About: those the
+  /// Engine reported when it is ready, or else those the App reads from the
+  /// manifests in the packages folder it last started the Engine with. None
+  /// before it has known one.
+  Future<List<PackageLicenseText>> packageLicenses() async =>
+      switch ((state, _packagesFolder)) {
+        (EngineReady(:final packages, :final models), _) => readPackageLicenses(
+          packages,
+          models,
+        ),
+        (_, final String folder) => readInstalledPackageLicenses(folder),
+        _ => const [],
+      };
 
   /// Starts the Engine. See [EngineSupervisor.start].
   Future<void> start() => _supervisor.start();
