@@ -8,10 +8,16 @@ import 'support/app.dart';
 import 'support/fake_engine.dart';
 
 void main() {
-  Future<void> pumpAbout(WidgetTester tester) async {
+  Future<void> pumpAbout(
+    WidgetTester tester, {
+    List<Map<String, Object?>> packages = const [defaultModelPackage],
+  }) async {
     tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
-    await pumpApp(tester, FakeEngine(hello: helloResult()).start);
+    await pumpApp(
+      tester,
+      FakeEngine(hello: helloResult(packages: packages)).start,
+    );
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('navigation-rail')),
@@ -88,30 +94,90 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
   });
 
+  /// Lets the license page read the licenses, which happens outside the
+  /// test's fake clock, until no progress indicator is left.
+  Future<void> letLicensesLoad(WidgetTester tester) async {
+    for (var i = 0; i < 100; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 100));
+      if (i >= 5 && find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+        break;
+      }
+    }
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> openThirdPartyLicenses(WidgetTester tester) async {
+    await tester.tap(find.text('Third-party licenses'));
+    await letLicensesLoad(tester);
+  }
+
   testWidgets('Third-party licenses lists the bundled notices', (tester) async {
     await pumpAbout(tester);
 
-    await tester.tap(find.text('Third-party licenses'));
-    // The license page collects the licenses outside the test's fake clock.
-    for (var i = 0; i < 5; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 50)),
-      );
-      await tester.pumpAndSettle();
-    }
+    await openThirdPartyLicenses(tester);
 
     // Flutter adds the Dart packages' licenses in a real build only.
     expect(find.byType(LicensePage), findsOneWidget);
     for (final package in [
-      'PyTorch',
-      'Real-ESRGAN',
-      'RealESRGAN_x4plus',
       'BasicSR',
       'SPAN',
       'Be Vietnam Pro',
       'Python',
+      'Microsoft Visual C++ runtime',
     ]) {
       expect(find.text(package), findsWidgets, reason: package);
     }
+    // Packages carry these now: About lists them from the installed ones.
+    for (final package in ['PyTorch', 'Real-ESRGAN', 'RealESRGAN_x4plus']) {
+      expect(find.text(package), findsNothing, reason: package);
+    }
+  });
+
+  testWidgets('Third-party licenses lists each installed Package’s license', (
+    tester,
+  ) async {
+    final folder = tempFolder();
+    final ncnnLicense = File('${folder.path}${Platform.pathSeparator}ncnn.txt')
+      ..writeAsStringSync('Tencent ncnn license text');
+    final modelLicense = File(
+      '${folder.path}${Platform.pathSeparator}realesrgan.txt',
+    )..writeAsStringSync('Real-ESRGAN license text');
+    await pumpAbout(
+      tester,
+      packages: [
+        {
+          'id': 'ncnn',
+          'version': '1.0.20250503',
+          'kind': 'runtime',
+          'license': {
+            'id': 'BSD-3-Clause',
+            'files': [ncnnLicense.path],
+          },
+          'status': 'ok',
+        },
+        {
+          'id': 'realesrgan-x4plus',
+          'version': '1.0.0',
+          'kind': 'model',
+          'license': {
+            'id': 'BSD-3-Clause',
+            'files': [modelLicense.path],
+          },
+          'status': 'ok',
+        },
+      ],
+    );
+
+    await openThirdPartyLicenses(tester);
+
+    expect(find.text('ncnn'), findsOneWidget);
+    expect(find.text('realesrgan-x4plus'), findsOneWidget);
+
+    await tester.tap(find.text('ncnn'));
+    await letLicensesLoad(tester);
+    expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
   });
 }

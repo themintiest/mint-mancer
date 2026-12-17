@@ -92,12 +92,22 @@ class Runtime {
   bool get available => reason == null;
 }
 
+/// A Package's license: its identifier (SPDX where one exists) and the
+/// absolute paths of its text files.
+class PackageLicense {
+  const PackageLicense({required this.id, required this.files});
+
+  final String id;
+  final List<String> files;
+}
+
 /// An installed Package, sound or broken.
 class InstalledPackage {
   const InstalledPackage({
     required this.id,
     required this.version,
     this.kind,
+    this.license,
     this.reason,
   });
 
@@ -106,6 +116,9 @@ class InstalledPackage {
 
   /// `runtime` or `model`; null when its manifest can't be read.
   final String? kind;
+
+  /// Its license; null when its manifest can't be read.
+  final PackageLicense? license;
 
   /// Why the Package is broken, or null when it is sound.
   final Unavailability? reason;

@@ -43,6 +43,8 @@ void registerFontLicense() {
   LicenseRegistry.addLicense(() async* {
     final text = await rootBundle.loadString(
       'assets/fonts/BeVietnamPro/OFL.txt',
+      // Read only when the license page opens: no need to keep it.
+      cache: false,
     );
     yield LicenseEntryWithLineBreaks([appFontFamily], text);
   });

@@ -1,9 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/diagnostics_cubit.dart';
+import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
 import 'package:mintmancer/src/ui/shell/dialogs.dart';
+import 'package:mintmancer/src/ui/shell/licenses.dart';
 import 'package:mintmancer/src/ui/shell/page_layout.dart';
 
 /// The About page: the App, its version, its legal notices and help with
@@ -61,8 +64,9 @@ class AboutPage extends StatelessWidget {
                   child: Text(l10n.viewLicense),
                 ),
                 FilledButton.tonal(
-                  onPressed: () => showLicensePage(
-                    context: context,
+                  onPressed: () => showThirdPartyLicenses(
+                    context,
+                    context.read<EngineCubit>(),
                     applicationName: 'MintMancer',
                     applicationVersion: appVersion,
                     applicationLegalese: l10n.aboutCopyright,

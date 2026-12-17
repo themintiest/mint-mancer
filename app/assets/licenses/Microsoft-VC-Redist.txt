@@ -1,0 +1,12 @@
+Microsoft Visual C++ runtime
+
+MintMancer redistributes these files of the Microsoft Visual C++ runtime:
+
+msvcp140.dll
+vcruntime140.dll
+vcruntime140_1.dll
+vcomp140.dll
+
+They are owned by Microsoft Corporation and are redistributed under the Distributable Code terms of the Microsoft Visual Studio license terms, published by Microsoft at:
+
+https://visualstudio.microsoft.com/license-terms/

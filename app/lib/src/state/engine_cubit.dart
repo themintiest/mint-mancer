@@ -3,11 +3,14 @@ import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/device_choice.dart';
 import 'package:mintmancer/src/services/engine_supervisor.dart';
+import 'package:mintmancer/src/services/package_licenses.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 
 export 'package:mintmancer/src/services/device_choice.dart'
     show CpuFallback, DeviceChoice, savedDevice;
+export 'package:mintmancer/src/services/package_licenses.dart'
+    show PackageLicenseText;
 export 'package:mintmancer/src/services/protocol_types.dart'
     show
         Device,
@@ -143,6 +146,13 @@ class EngineCubit extends Cubit<EngineState> {
     ),
     EngineStatusIncompatible(:final found, :final expected, :final launch) =>
       EngineIncompatible(found: found, expected: expected, launch: launch),
+  };
+
+  /// The license texts of the installed Packages the Engine reported, for
+  /// About; none until it is ready.
+  Future<List<PackageLicenseText>> packageLicenses() async => switch (state) {
+    EngineReady(:final packages) => readPackageLicenses(packages),
+    _ => const [],
   };
 
   /// Starts the Engine. See [EngineSupervisor.start].

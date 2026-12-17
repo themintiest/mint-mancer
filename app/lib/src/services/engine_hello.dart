@@ -32,6 +32,11 @@ EngineInfo readEngineHello(Map<String, Object?> result) => EngineInfo(
         id: _string(package['id']) ?? '',
         version: _string(package['version']) ?? '',
         kind: _string(package['kind']),
+        license: switch (package['license']) {
+          {'id': final String id, 'files': final List<Object?> files} =>
+            PackageLicense(id: id, files: files.whereType<String>().toList()),
+          _ => null,
+        },
         reason: _unavailability(package, ok: 'ok'),
       ),
   ],
