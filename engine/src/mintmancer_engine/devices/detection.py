@@ -30,6 +30,7 @@ _NVIDIA_SMI_TIMEOUT_SECONDS = 15
 # Job goes on with Vulkan's figure alone.
 _NVIDIA_SMI_SNAPSHOT_TIMEOUT_SECONDS = 3
 NVIDIA = 0x10DE
+INTEL = 0x8086
 
 GPU = "gpu"
 CPU = "cpu"
@@ -80,7 +81,15 @@ def _gpus() -> list[Device]:
         return [Device(id=GPU, kind=GPU, reason=DeviceReason("no_gpu"))]
     drivers = _nvidia_driver_versions() if any(d.vendor_id == NVIDIA for d in gpus) else {}
     for gpu in gpus:
-        logger.info("GPU %s: %s (%s)", gpu.uuid, gpu.name, gpu.type)
+        nvidia_smi = f", nvidia-smi {drivers[gpu.uuid]}" if gpu.uuid in drivers else ""
+        logger.info(
+            "GPU %s: %s (%s), driver %s%s",
+            gpu.uuid,
+            gpu.name,
+            gpu.type,
+            _driver_version_text(gpu.vendor_id, gpu.driver_version),
+            nvidia_smi,
+        )
     return [
         Device(
             id=gpu.uuid,
@@ -96,6 +105,18 @@ def _gpus() -> list[Device]:
         )
         for gpu in gpus
     ]
+
+
+def _driver_version_text(vendor_id: int, version: int) -> str:
+    """A Vulkan `driverVersion` as its vendor writes it: NVIDIA's 10.8.8.6 bits, Intel's
+    18.14 bits on Windows, and Vulkan's own major.minor.patch for every other vendor."""
+    if vendor_id == NVIDIA:
+        parts = (version >> 22, (version >> 14) & 0xFF, (version >> 6) & 0xFF, version & 0x3F)
+    elif vendor_id == INTEL:
+        parts = (version >> 14, version & 0x3FFF)
+    else:
+        parts = ((version >> 22) & 0x7F, (version >> 12) & 0x3FF, version & 0xFFF)
+    return ".".join(str(part) for part in parts)
 
 
 def _run_probe() -> list[PhysicalDevice] | DeviceReason:
@@ -160,6 +181,7 @@ def _physical_device(entry: Mapping[str, object]) -> PhysicalDevice:
         device_id=typed("device_id", int),
         name=typed("name", str),
         api_version=typed("api_version", int),
+        driver_version=typed("driver_version", int),
         fp16_storage=typed("fp16_storage", bool),
         fp16_arithmetic=typed("fp16_arithmetic", bool),
         heap_index=optional_int("heap_index"),
