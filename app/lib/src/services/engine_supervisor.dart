@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 
+import 'package:clock/clock.dart';
 import 'package:mintmancer/src/engine_client/engine_connection.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/engine_hello.dart';
 import 'package:mintmancer/src/services/engine_restart_policy.dart';
 import 'package:mintmancer/src/services/engine_change.dart';
+import 'package:mintmancer/src/services/engine_event_record.dart';
 import 'package:mintmancer/src/services/engine_status.dart';
 import 'package:mintmancer/src/services/job_outcome.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
@@ -13,6 +15,7 @@ import 'package:mintmancer/src/services/protocol_types.dart';
 export 'package:mintmancer/src/engine_client/engine_process.dart'
     show EngineLaunch, EngineStartFailure;
 export 'package:mintmancer/src/services/engine_change.dart';
+export 'package:mintmancer/src/services/engine_event_record.dart';
 export 'package:mintmancer/src/services/engine_status.dart';
 export 'package:mintmancer/src/services/job_outcome.dart';
 
@@ -83,23 +86,33 @@ class EngineTimings {
 /// The first start, a planned restart and [retry] read the command line
 /// (the Python, the packages folder and its Runtime packages) afresh; a
 /// restart after the Engine stopped reuses the last one.
+///
+/// It records the switch to the CPU, and each Engine it ended because a
+/// cancelled Job didn't stop, in [events].
 class EngineSupervisor {
   /// [stopwatch] times how long each Engine has run since its handshake;
-  /// tests pass one that follows their own clock.
+  /// tests pass one that follows their own clock. [eventCapacity] is how
+  /// many events [events] keeps.
   EngineSupervisor(
     this._start, {
     this.timings = EngineTimings.production,
     Stopwatch Function() stopwatch = Stopwatch.new,
+    int eventCapacity = EngineEventRecord.defaultCapacity,
   }) : _policy = EngineRestartPolicy(
          quickStop: timings.quickStop,
          stopwatch: stopwatch,
-       );
+       ),
+       events = EngineEventRecord(capacity: eventCapacity);
 
   final EngineStarter _start;
   final EngineRestartPolicy _policy;
 
   /// The deadlines this supervisor and its connections keep.
   final EngineTimings timings;
+
+  /// This session's switch to the CPU and the Engines ended because a
+  /// cancelled Job didn't stop, for diagnostics.
+  final EngineEventRecord events;
 
   final _statuses = StreamController<EngineStatus>.broadcast(sync: true);
   EngineStatus _status = const EngineStatusStarting();
@@ -143,6 +156,11 @@ class EngineSupervisor {
 
   /// The Job [runJob] is running, or null.
   String? _runningJobId;
+
+  /// The Job the policy was told started and not yet that it finished, and
+  /// its Device as the Engine reported it: the Job running when the Engine
+  /// ends, for [events].
+  _UnfinishedJob? _unfinishedJob;
 
   /// Whether the user asked to stop the running Job.
   var _cancelling = false;
@@ -289,6 +307,7 @@ class EngineSupervisor {
   }) async {
     if (planned) {
       _policy.plannedRestartFailed();
+      _unfinishedJob = null;
       _stopAll();
       _emit(EngineStatusFailed(failure, plannedRestart: true));
       return;
@@ -327,11 +346,18 @@ class EngineSupervisor {
     final jobEnded = _jobEnded;
     if (jobEnded != null) await jobEnded;
     if (_disposed) return;
-    final decision = _policy.ended(
-      identical(connection, _endedForCancel)
-          ? EngineEndCause.cancelTimedOut
-          : EngineEndCause.crash,
-    );
+    final cause = identical(connection, _endedForCancel)
+        ? EngineEndCause.cancelTimedOut
+        : EngineEndCause.crash;
+    final decision = _policy.ended(cause);
+    final job = _unfinishedJob;
+    _unfinishedJob = null;
+    if (cause == EngineEndCause.cancelTimedOut) {
+      _record(EngineEventKind.endedForCancel, job);
+    }
+    if (decision == RestartDecision.restartCpuOnly) {
+      _record(EngineEventKind.switchedToCpu, job);
+    }
     if (planned) return;
     final stopped = _failure(
       connection,
@@ -367,10 +393,12 @@ class EngineSupervisor {
         _closed[connection] == true) {
       throw const EngineNotReadyException();
     }
-    final deviceKind =
-        ready.info.devices.where((d) => d.id == job.device).firstOrNull?.kind ??
-        DeviceKind.other;
+    final device = ready.info.devices
+        .where((d) => d.id == job.device)
+        .firstOrNull;
+    final deviceKind = device?.kind ?? DeviceKind.other;
     _policy.jobStarted(deviceKind);
+    _unfinishedJob = (id: job.jobId, deviceId: job.device, device: device);
     final jobEnded = Completer<void>();
     _jobEnded = jobEnded.future;
     _runningJobId = job.jobId;
@@ -442,6 +470,7 @@ class EngineSupervisor {
       // answered after its process exited counts as ending with it.
       if (succeeded || _closed[connection] != true) {
         _policy.jobFinished(deviceKind, progressed: progressed);
+        _unfinishedJob = null;
       }
       if (identical(_jobEnded, jobEnded.future)) _jobEnded = null;
       jobEnded.complete();
@@ -528,6 +557,7 @@ class EngineSupervisor {
       // the change starts the next Engine as a first start.
       await Future.wait(_stopsHandled.toList());
       _policy.ended(EngineEndCause.deliberate);
+      _unfinishedJob = null;
       final connection = _connection;
       if (connection != null) {
         _connection = null;
@@ -562,6 +592,16 @@ class EngineSupervisor {
       _planned = false;
     }
   }
+
+  void _record(EngineEventKind kind, _UnfinishedJob? job) => events.add(
+    EngineEvent(
+      at: clock.now().toUtc(),
+      kind: kind,
+      jobId: job?.id,
+      deviceId: job?.deviceId,
+      deviceName: job?.device?.name,
+    ),
+  );
 
   /// Keeps [connection], whose Engine has stopped or is stopping, until its
   /// process has exited, however long that takes: the kill when its
@@ -626,6 +666,10 @@ class EngineSupervisor {
     );
   }
 }
+
+/// A Job the policy was told started: its id, and the id of its Device and
+/// the Device as the Engine reported it, if it did.
+typedef _UnfinishedJob = ({String id, String deviceId, Device? device});
 
 /// The Engine speaks protocol version [found], not this App's.
 class _ProtocolMismatch implements Exception {
