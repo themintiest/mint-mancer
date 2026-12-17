@@ -34,7 +34,7 @@ A plain `uv sync` gives an Engine without PyTorch, and the App then reports that
 
 The shared run configuration `.run/MintMancer.run.xml` sets no environment variables: IntelliJ's Flutter run configurations pass `$PROJECT_DIR$` through unexpanded.
 
-**Copy diagnostics** says which Python and packages folder the App started the Engine with, where each came from, and which Runtime packages it put on the import path or skipped, and why. When the Engine fails to start, it adds the start error or exit code and the start of the Engine's stderr. Once it has started, it lists the Devices, Runtimes, Models and installed Packages the Engine reported, with their reason codes.
+**Copy diagnostics** says which Python and packages folder the App started the Engine with, where each came from, and which Runtime packages it put on the import path or skipped, and why. When the Engine fails to start, it adds the start error or exit code and the start of the Engine's stderr. Once it has started, it lists the Devices, Runtimes, Models and installed Packages the Engine reported, with their reason codes. Its "App events" section is the session's record, kept in memory by `EngineSupervisor`, of the switch to the CPU after repeated GPU crashes and of each Engine the App ended because a cancelled Job didn't stop. Each event gives its time in UTC, the Job id and the Device's id and name, never a file path. The record keeps the last 50 events and says how many earlier ones it dropped.
 
 ## Layout
 

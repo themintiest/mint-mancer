@@ -121,6 +121,9 @@ class EngineCubit extends Cubit<EngineState> {
   final EngineSupervisor _supervisor;
   late final StreamSubscription<EngineStatus> _statuses;
 
+  /// The App's record of Engine events in this session, for diagnostics.
+  EngineEventRecord get events => _supervisor.events;
+
   static EngineState _mirror(EngineStatus status) => switch (status) {
     EngineStatusStarting() => const EngineStarting(),
     EngineStatusReady(:final info, :final launch, :final cpuOnly) =>

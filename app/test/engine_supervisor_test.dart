@@ -42,16 +42,19 @@ Future<void> until(bool Function() condition, [String? what]) async {
 /// A supervisor of fake Engines, each made by [make] with the number of
 /// Engines started before it, started at once and disposed after the test.
 /// [starter] makes the supervisor's Engine starter from the fakes; by
-/// default it starts each new fake directly.
+/// default it starts each new fake directly. [eventCapacity] is how many
+/// events its record keeps.
 class Supervised {
   Supervised(
     FakeEngine Function(int started) make, {
     EngineStarter Function(FakeEngines engines)? starter,
+    int eventCapacity = EngineEventRecord.defaultCapacity,
   }) {
     engines = FakeEngines(() => make(engines.started.length));
     supervisor = EngineSupervisor(
       starter?.call(engines) ?? engines.start,
       timings: timings,
+      eventCapacity: eventCapacity,
     );
     supervisor.statuses.listen(statuses.add);
     addTearDown(supervisor.dispose);
@@ -1106,6 +1109,171 @@ void main() {
       }
 
       expect(s.cpuOnly, isFalse);
+    });
+  });
+
+  group('the record of Engine events', () {
+    /// Matches an event of [kind] during the Job [jobId] on [device], taken
+    /// in UTC between [after] and now.
+    Matcher event(
+      EngineEventKind kind, {
+      required String jobId,
+      required Map<String, Object?> device,
+      required DateTime after,
+    }) => isA<EngineEvent>()
+        .having((e) => e.kind, 'kind', kind)
+        .having((e) => e.jobId, 'jobId', jobId)
+        .having((e) => e.deviceId, 'deviceId', device['id'])
+        .having((e) => e.deviceName, 'deviceName', device['name'])
+        .having((e) => e.at.isUtc, 'at.isUtc', isTrue)
+        .having(
+          (e) => !e.at.isBefore(after) && !e.at.isAfter(clock.now()),
+          'at is during the test',
+          isTrue,
+        );
+
+    /// Runs a Job on [device] on an Engine that never stops a cancelled Job,
+    /// cancels it, and waits for the next Engine.
+    Future<void> cancelStuckJob(Supervised s, {String device = gpuId}) async {
+      final count = s.engines.started.length;
+      final outcome = await s.startJob(device: device);
+      unawaited(
+        s.supervisor.cancelJob(
+          s.engines.current.jobRuns.single['job_id']! as String,
+        ),
+      );
+      expect(await outcome, isA<JobOutcomeCancelled>());
+      await s.ready(count + 1);
+    }
+
+    test('records the switch to the CPU, with when, the Job and its Device, '
+        'once', () async {
+      final start = clock.now();
+      final s = Supervised.healthy();
+      await s.ready(1);
+
+      await s.crashDuringGpuJob();
+      expect(s.supervisor.events.events, isEmpty);
+      await s.crashDuringGpuJob();
+      final onCpu = await s.startJob(device: 'cpu');
+      s.engines.current.crash();
+      await onCpu;
+      await s.ready(4);
+
+      expect(s.supervisor.events.events, [
+        event(
+          EngineEventKind.switchedToCpu,
+          jobId: 'job-2',
+          device: usableGpu,
+          after: start,
+        ),
+      ]);
+      expect(s.supervisor.events.dropped, 0);
+    });
+
+    test('records each Engine ended because a cancelled Job didn’t stop, on '
+        'a GPU or the CPU', () async {
+      final start = clock.now();
+      final s = Supervised(
+        (_) => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+      );
+      await s.ready(1);
+
+      await cancelStuckJob(s);
+      await cancelStuckJob(s, device: 'cpu');
+
+      expect(s.supervisor.events.events, [
+        event(
+          EngineEventKind.endedForCancel,
+          jobId: 'job-1',
+          device: usableGpu,
+          after: start,
+        ),
+        event(
+          EngineEventKind.endedForCancel,
+          jobId: 'job-2',
+          device: cpu,
+          after: start,
+        ),
+      ]);
+    });
+
+    test('a crash after Cancel, whose process is slow to exit, is a crash: '
+        'it counts toward the switch to the CPU, and isn’t recorded as ended '
+        'for the cancel', () async {
+      final start = clock.now();
+      final s = Supervised(
+        (started) => started == 1
+            ? FakeEngine(
+                hello: helloResult(),
+                hangsOnCancel: true,
+                exitDelay: timings.cancelTimeout * 2,
+              )
+            : FakeEngine(hello: helloResult()),
+      );
+      await s.ready(1);
+      await s.crashDuringGpuJob();
+
+      final outcome = await s.startJob();
+      unawaited(
+        s.supervisor.cancelJob(
+          s.engines.current.jobRuns.single['job_id']! as String,
+        ),
+      );
+      s.engines.current.crash();
+      await outcome;
+      await s.ready(3);
+
+      expect(s.cpuOnly, isTrue);
+      expect(s.supervisor.events.events, [
+        event(
+          EngineEventKind.switchedToCpu,
+          jobId: 'job-2',
+          device: usableGpu,
+          after: start,
+        ),
+      ]);
+    });
+
+    test('records nothing for a crash that doesn’t switch to the CPU, or a '
+        'planned change', () async {
+      final s = Supervised.healthy();
+      await s.ready(1);
+
+      await s.crashDuringGpuJob();
+      final onCpu = await s.startJob(device: 'cpu');
+      s.engines.current.crash();
+      await onCpu;
+      await s.ready(3);
+      final running = await s.startJob();
+      final change = s.supervisor.withEngineStopped(
+        () async {},
+        cancelRunning: true,
+      );
+      expect(await running, isA<JobOutcomeCancelled>());
+      expect(await change, isA<ChangeApplied>());
+      await s.ready(4);
+
+      expect(s.supervisor.events.events, isEmpty);
+      expect(s.supervisor.events.dropped, 0);
+    });
+
+    test('keeps only the last events, and counts those it dropped', () async {
+      final s = Supervised(
+        (_) => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+        eventCapacity: 2,
+      );
+      await s.ready(1);
+
+      for (var i = 0; i < 3; i++) {
+        await cancelStuckJob(s);
+      }
+
+      expect(s.supervisor.events.events.map((e) => e.jobId), [
+        'job-2',
+        'job-3',
+      ]);
+      expect(s.supervisor.events.dropped, 1);
     });
   });
 

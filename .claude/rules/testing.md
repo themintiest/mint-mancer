@@ -16,7 +16,7 @@ Test behaviour through the public seams, and assert only on what the other side 
 
 ## Seam 3: the Engine supervisor (App)
 
-- The App's Engine lifecycle (starting, the handshake and its timeout, running and cancelling Jobs, restarts, giving up, waiting for a stopped Engine to exit, planned changes and retrying) is tested through the interface of `EngineSupervisor` (`app/lib/src/services/engine_supervisor.dart`) in `app/test/engine_supervisor_test.dart`. Tests assert on its status, the outcomes of its Jobs, and what the fake Engine process saw: the requests it got, whether it was killed, and whether its pipes are still read.
+- The App's Engine lifecycle (starting, the handshake and its timeout, running and cancelling Jobs, restarts, giving up, waiting for a stopped Engine to exit, planned changes and retrying) is tested through the interface of `EngineSupervisor` (`app/lib/src/services/engine_supervisor.dart`) in `app/test/engine_supervisor_test.dart`. Tests assert on its status, the outcomes of its Jobs, its record of Engine events, and what the fake Engine process saw: the requests it got, whether it was killed, and whether its pipes are still read.
 - They run against the same fake Engine process as the App tests (`app/test/support/fake_engine.dart`), never a mocked connection, on real time with short `EngineTimings`.
 - Whole-App tests keep only what the user sees of the lifecycle: the message when the Engine stops during a Job, Try again on the restarted Engine, the failed screen with Try again, the message when the Engine doesn't come back after a planned change, a cancel that times out, a stopped Job's files being deleted, and the switch to the CPU for the session.
 

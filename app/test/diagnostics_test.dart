@@ -4,12 +4,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/diagnostics_service.dart';
+import 'package:mintmancer/src/services/engine_event_record.dart';
 import 'package:mintmancer/src/services/runtime_packages.dart';
 import 'package:mintmancer/src/services/windows_path_forms.dart';
 
 import 'support/app.dart';
 import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
+import 'support/image_files.dart';
 import 'support/packages.dart';
 
 /// An unexpected failure as the Engine logs it.
@@ -168,6 +170,151 @@ void main() {
     );
     expect(copied, endsWith('first line\nlast line\n'));
     expect(find.text('Diagnostics copied to the clipboard.'), findsOneWidget);
+  });
+
+  group('App events', () {
+    /// A timestamp in UTC, as diagnostics write it.
+    const at = r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z';
+
+    /// A Job id the App made.
+    const job = r'job-\d+-\d+';
+
+    /// Runs the image's Job again (Try again after a failure, Upscale after a
+    /// cancel), or starts the first one on a new image, and returns the
+    /// Device its `job.run` named.
+    Future<String> runJob(WidgetTester tester, FakeEngines engines) async {
+      final tryAgain = find.text('Try again');
+      if (tryAgain.evaluate().isNotEmpty) {
+        await tester.tap(tryAgain);
+      } else {
+        if (find.text('Upscaling cancelled.').evaluate().isEmpty) {
+          final images = ImageFiles(tempFolder());
+          await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+        }
+        await tester.tap(find.widgetWithText(FilledButton, 'Upscale'));
+      }
+      await tester.pumpAndSettle();
+      expect(engines.current.runningJob, isNotNull);
+      return engines.current.jobRuns.last['device']! as String;
+    }
+
+    /// Crashes the Engine during two GPU Jobs in a row, so that Jobs run on
+    /// the CPU for the session.
+    Future<void> crashTwiceOnGpu(
+      WidgetTester tester,
+      FakeEngines engines,
+    ) async {
+      for (var i = 0; i < 2; i++) {
+        expect(await runJob(tester, engines), gpuId);
+        engines.current.crash();
+        await tester.pumpAndSettle();
+      }
+    }
+
+    /// Runs a Job on an Engine that never stops a cancelled one, cancels it
+    /// and lets the App end the Engine.
+    Future<void> cancelStuckJob(
+      WidgetTester tester,
+      FakeEngines engines,
+    ) async {
+      await runJob(tester, engines);
+      await tester.tap(find.text('Cancel'));
+      await tester.pump(const Duration(seconds: 6));
+      await tester.pumpAndSettle();
+      expect(find.text('Upscaling cancelled.'), findsOneWidget);
+    }
+
+    testWidgets('says when there are none', (tester) async {
+      final copied = await copyFromAbout(tester);
+
+      expect(copied, contains('\nApp events:\n  (none)\n'));
+    });
+
+    testWidgets('the switch to the CPU and an Engine ended after a cancel: '
+        'when, the Job and its Device, and no path', (tester) async {
+      final clipboard = mockClipboard(tester);
+      final engines = FakeEngines(
+        () => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+      );
+      await pumpApp(tester, engines.start);
+
+      await crashTwiceOnGpu(tester, engines);
+      await cancelStuckJob(tester, engines);
+      await openAbout(tester);
+      final copied = await copyDiagnostics(tester, clipboard);
+
+      expect(
+        copied,
+        contains(
+          'Engine: ready; Jobs on the CPU for this session after repeated '
+          'GPU crashes\n',
+        ),
+      );
+      expect(
+        copied,
+        matches(
+          RegExp(
+            '\nApp events:\n'
+            '  $at switched Jobs to the CPU for the session after repeated '
+            'GPU crashes; Job $job on $gpuId \\(NVIDIA GeForce RTX 5070\\)\n'
+            '  $at ended the Engine: a cancelled Job didn’t stop; Job $job on '
+            'cpu \\(AMD Ryzen 5 7500F 6-Core Processor\\)\n\n',
+          ),
+        ),
+      );
+      expect(copied, isNot(contains('beach.png')));
+    });
+
+    testWidgets('are still copied after the Engine failed', (tester) async {
+      final clipboard = mockClipboard(tester);
+      final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+      await pumpApp(tester, engines.start);
+
+      await crashTwiceOnGpu(tester, engines);
+      // A restarted Engine that stops before any Job: the App gives up.
+      engines.current.crash();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('could not start its processing engine'),
+        findsOneWidget,
+      );
+      final copied = await copyDiagnostics(tester, clipboard);
+
+      expect(copied, contains('Engine: failed to start\n'));
+      expect(
+        copied,
+        matches(
+          RegExp(
+            '\nApp events:\n  $at switched Jobs to the CPU for the session',
+          ),
+        ),
+      );
+    });
+
+    testWidgets('past the most kept, says how many were dropped', (
+      tester,
+    ) async {
+      final clipboard = mockClipboard(tester);
+      final engines = FakeEngines(
+        () => FakeEngine(hello: helloResult(), hangsOnCancel: true),
+      );
+      await pumpApp(tester, engines.start);
+
+      for (var i = 0; i < EngineEventRecord.defaultCapacity + 2; i++) {
+        await cancelStuckJob(tester, engines);
+      }
+      await openAbout(tester);
+      final copied = await copyDiagnostics(tester, clipboard);
+
+      final section = copied.split('\nApp events:\n')[1].split('\n\n')[0];
+      final lines = section.split('\n');
+      expect(lines.first, '  (2 earlier events dropped)');
+      expect(lines.skip(1), hasLength(EngineEventRecord.defaultCapacity));
+      expect(
+        lines.skip(1),
+        everyElement(contains('ended the Engine: a cancelled Job')),
+      );
+    });
   });
 
   group('the Windows line', () {

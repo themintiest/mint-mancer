@@ -77,6 +77,22 @@ class _DeviceCard extends StatelessWidget {
         name: l10n.deviceNoneUsable,
         dot: _Dot.error,
         warning: true,
+        message: choice.gpuOffForSession
+            ? l10n.deviceNoneAfterGpuCrashes
+            : null,
+      );
+    }
+    if (choice.gpuOffForSession && !choice.chosenInSettings) {
+      return _DeviceCard(
+        name: deviceName(l10n, device),
+        dot: _Dot.warning,
+        warning: true,
+        note: choice.settingsChoiceSetAside
+            ? l10n.deviceSettingsChoiceSetAside
+            : choice.overrideUnavailable
+            ? l10n.deviceOverrideUnavailable
+            : null,
+        message: l10n.cpuWarningGpuOffAfterCrashes,
       );
     }
     final fallback = choice.cpuFallback;

@@ -11,7 +11,8 @@ enum DiagnosticsStatus { idle, copying }
 
 /// Copies diagnostics for a problem report to the clipboard: the App version,
 /// the Engine's state, what it was started with, Devices, Runtimes, Models
-/// and Packages, why it failed to start, and the end of the Engine's log.
+/// and Packages, why it failed to start, the App's record of Engine events,
+/// and the end of the Engine's log.
 class DiagnosticsCubit extends Cubit<DiagnosticsStatus> {
   DiagnosticsCubit(this._service, this._engine) : super(DiagnosticsStatus.idle);
 
@@ -27,7 +28,10 @@ class DiagnosticsCubit extends Cubit<DiagnosticsStatus> {
         engine: switch (engine) {
           EngineStarting() => 'starting',
           EngineStopping() => 'stopped for a change',
-          EngineReady() => 'ready',
+          EngineReady(cpuOnly: false) => 'ready',
+          EngineReady(cpuOnly: true) =>
+            'ready; Jobs on the CPU for this session after repeated GPU '
+                'crashes',
           EngineIncompatible(:final found, :final expected) =>
             'incompatible (protocol $found, App expects $expected)',
           EngineFailed(plannedRestart: false) => 'failed to start',
@@ -40,6 +44,7 @@ class DiagnosticsCubit extends Cubit<DiagnosticsStatus> {
         packages: engine is EngineReady ? engine.packages : const [],
         launch: engine.launch,
         startFailure: engine is EngineFailed ? engine.startFailure : null,
+        events: _engine.events,
       );
       await Clipboard.setData(ClipboardData(text: text));
     } finally {
