@@ -84,6 +84,18 @@
   "@cpuWarningUnknown": {
     "description": "Warning on the Device card: no graphics card can be used, for a reason this App doesn't recognize, so Jobs run on the slow processor (CPU). Jobs are still allowed."
   },
+  "cpuWarningGpuOffAfterCrashes": "The graphics driver crashed twice during upscaling, so MintMancer turned off your graphics card until it restarts and uses the processor (CPU), which is much slower. Updating your graphics driver may help. To always use the processor, choose it in Settings.",
+  "@cpuWarningGpuOffAfterCrashes": {
+    "description": "Warning on the Device card: the Engine crashed twice in a row during Jobs on the graphics card, most likely in its driver, so Jobs run on the slow processor (CPU) until the App restarts. Settings are unchanged. Jobs are still allowed."
+  },
+  "deviceSettingsChoiceSetAside": "The graphics card chosen in Settings will be used again when MintMancer restarts.",
+  "@deviceSettingsChoiceSetAside": {
+    "description": "Note on the Device card, under the warning that the graphics card is off for this session: the graphics card the user chose in Settings is set aside until the App restarts. The saved choice is kept."
+  },
+  "deviceNoneAfterGpuCrashes": "The graphics driver crashed twice during upscaling, so MintMancer turned off your graphics card, and the processor (CPU) can’t be used either. Update your graphics driver, then restart MintMancer. If it happens again, use Copy diagnostics in About when you report it.",
+  "@deviceNoneAfterGpuCrashes": {
+    "description": "On the Device card, under 'No device can be used for upscaling': the graphics card is off for this session after two driver crashes, and the Engine reported no usable processor, so no Job can run until the App restarts. 'Copy diagnostics' and 'About' name the button and the page."
+  },
   "advancedSection": "Advanced",
   "@advancedSection": {
     "description": "Heading of the Advanced section on the Settings page."

@@ -26,6 +26,8 @@ class DeviceChoice {
     this.cpuFallback,
     this.driverFound,
     this.driverRequired,
+    this.gpuOffForSession = false,
+    this.settingsChoiceSetAside = false,
   });
 
   /// The Device, or null when none is usable.
@@ -46,6 +48,15 @@ class DeviceChoice {
   /// [CpuFallback.driverTooOld].
   final String? driverFound;
   final String? driverRequired;
+
+  /// Whether the GPU is off for the rest of the session after repeated GPU
+  /// crashes, so that [device] is the CPU, or null when the CPU can't be
+  /// used either.
+  final bool gpuOffForSession;
+
+  /// Whether the user chose a usable GPU in Settings that is set aside for
+  /// the rest of the session, under [gpuOffForSession].
+  final bool settingsChoiceSetAside;
 }
 
 /// Chooses the Device Jobs run on: the one with id [chosen] when it is set
@@ -63,9 +74,15 @@ DeviceChoice chooseDevice(
     final cpu = devices
         .where((d) => d.usable && d.kind == DeviceKind.cpu)
         .firstOrNull;
+    final chosenInSettings = cpu != null && cpu.id == chosen;
+    final setAside =
+        !chosenInSettings && devices.any((d) => d.id == chosen && d.usable);
     return DeviceChoice(
       device: cpu,
-      chosenInSettings: cpu != null && cpu.id == chosen,
+      chosenInSettings: chosenInSettings,
+      overrideUnavailable: chosen != null && !chosenInSettings && !setAside,
+      gpuOffForSession: true,
+      settingsChoiceSetAside: setAside,
     );
   }
   if (chosen != null) {

@@ -14,6 +14,19 @@ const chosenInSettings = 'Chosen in Settings';
 const overrideUnavailable =
     'The device chosen in Settings isn’t available, so MintMancer chose '
     'automatically.';
+const gpuOffWarning =
+    'The graphics driver crashed twice during upscaling, so MintMancer '
+    'turned off your graphics card until it restarts and uses the processor '
+    '(CPU), which is much slower. Updating your graphics driver may help. To '
+    'always use the processor, choose it in Settings.';
+const settingsChoiceSetAside =
+    'The graphics card chosen in Settings will be used again when MintMancer '
+    'restarts.';
+const noDeviceAfterGpuCrashes =
+    'The graphics driver crashed twice during upscaling, so MintMancer '
+    'turned off your graphics card, and the processor (CPU) can’t be used '
+    'either. Update your graphics driver, then restart MintMancer. If it '
+    'happens again, use Copy diagnostics in About when you report it.';
 const genericCpuWarning =
     'Your graphics card can’t be used, so MintMancer will use the processor '
     '(CPU). Upscaling will be much slower, often several minutes per image.';
@@ -561,6 +574,12 @@ void main() {
 
         expect(engines.started, hasLength(3));
         expect(inCard(cpuName), findsOneWidget);
+        expect(inCard(gpuOffWarning), findsOneWidget);
+        expect(inCard(chosenInSettings), findsNothing);
+        expect(
+          inCard(settingsChoiceSetAside),
+          saved == null ? findsNothing : findsOneWidget,
+        );
         expect(await nextJobDevice(tester, engines), 'cpu');
 
         // Stays on the CPU after a further restart.
@@ -574,5 +593,61 @@ void main() {
         expect(await settingsFileContent(tester, file), before);
       });
     }
+
+    testWidgets('the CPU chosen in Settings afterwards shows as chosen, with '
+        'no warning', (tester) async {
+      useEnglish(tester);
+      final file = tempSettingsFile();
+      final engines = FakeEngines(() => FakeEngine(hello: helloResult()));
+      await pumpApp(tester, engines.start, settingsFile: file);
+
+      await crashDuringGpuJob(tester, engines);
+      await crashDuringGpuJob(tester, engines);
+      await openSettings(tester);
+      await chooseDevice(tester, cpuName);
+      await expectSavedDevice(tester, file, 'cpu');
+      await openImageWorkspace(tester);
+
+      expect(inCard(cpuName), findsOneWidget);
+      expect(inCard(chosenInSettings), findsOneWidget);
+      expect(inCard(gpuOffWarning), findsNothing);
+    });
+
+    testWidgets('with no usable CPU: says why no Device is left', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engines = FakeEngines(
+        () => FakeEngine(
+          hello: helloResult(
+            devices: [
+              usableGpu,
+              {
+                ...cpu,
+                'status': 'unusable',
+                'reason': {
+                  'code': 'runtime_unavailable',
+                  'params': <String, Object?>{},
+                },
+              },
+            ],
+          ),
+        ),
+      );
+      await pumpApp(tester, engines.start);
+
+      await crashDuringGpuJob(tester, engines);
+      await crashDuringGpuJob(tester, engines);
+
+      expect(inCard('No device can be used for upscaling.'), findsOneWidget);
+      expect(inCard(noDeviceAfterGpuCrashes), findsOneWidget);
+      expect(find.widgetWithText(FilledButton, 'Upscale'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Upscale'))
+            .onPressed,
+        isNull,
+      );
+    });
   });
 }

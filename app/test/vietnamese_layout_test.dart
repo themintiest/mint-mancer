@@ -321,6 +321,61 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (situation, chosen, devices) in [
+    ('GPU chosen in Settings', gpuId, [usableGpu, cpu]),
+    (
+      'no usable CPU',
+      null,
+      [
+        usableGpu,
+        {
+          ...cpu,
+          'status': 'unusable',
+          'reason': {
+            'code': 'runtime_unavailable',
+            'params': <String, Object?>{},
+          },
+        },
+      ],
+    ),
+  ]) {
+    testWidgets('GPU off after two crashes, $situation, fits in Vietnamese at '
+        'the minimum size', (tester) async {
+      setVietnamese(tester);
+      final file = tempSettingsFile();
+      if (chosen != null) {
+        await tester.runAsync(() async {
+          await file.parent.create(recursive: true);
+          await file.writeAsString('{"device": "$chosen"}');
+        });
+      }
+      final engines = FakeEngines(
+        () => FakeEngine(hello: helloResult(devices: devices)),
+      );
+      await pumpApp(
+        tester,
+        engines.start,
+        settingsFile: file,
+        windowSize: minimumWindowSize,
+      );
+
+      await startJob(tester);
+      engines.current.crash();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Thử lại'));
+      await tester.pumpAndSettle();
+      expect(engines.current.jobRuns.single['device'], gpuId);
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(
+        find.textContaining('gặp sự cố hai lần khi phóng to ảnh'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('No usable Model, image chosen fits in Vietnamese at the minimum '
       'size', (tester) async {
     setVietnamese(tester);
