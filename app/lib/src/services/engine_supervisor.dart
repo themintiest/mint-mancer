@@ -489,6 +489,9 @@ class EngineSupervisor {
       _cancelling = true;
       if (connection != null) {
         _cancelTimer = Timer(timings.cancelTimeout, () {
+          // An Engine that stopped meanwhile crashed, even while its
+          // process is still exiting: the App didn't end it.
+          if (_closed[connection] == true) return;
           _endedForCancel = connection;
           _close(
             connection,

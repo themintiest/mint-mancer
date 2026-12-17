@@ -1198,6 +1198,43 @@ void main() {
       ]);
     });
 
+    test('a crash after Cancel, whose process is slow to exit, is a crash: '
+        'it counts toward the switch to the CPU, and isn’t recorded as ended '
+        'for the cancel', () async {
+      final start = clock.now();
+      final s = Supervised(
+        (started) => started == 1
+            ? FakeEngine(
+                hello: helloResult(),
+                hangsOnCancel: true,
+                exitDelay: timings.cancelTimeout * 2,
+              )
+            : FakeEngine(hello: helloResult()),
+      );
+      await s.ready(1);
+      await s.crashDuringGpuJob();
+
+      final outcome = await s.startJob();
+      unawaited(
+        s.supervisor.cancelJob(
+          s.engines.current.jobRuns.single['job_id']! as String,
+        ),
+      );
+      s.engines.current.crash();
+      await outcome;
+      await s.ready(3);
+
+      expect(s.cpuOnly, isTrue);
+      expect(s.supervisor.events.events, [
+        event(
+          EngineEventKind.switchedToCpu,
+          jobId: 'job-2',
+          device: usableGpu,
+          after: start,
+        ),
+      ]);
+    });
+
     test('records nothing for a crash that doesn’t switch to the CPU, or a '
         'planned change', () async {
       final s = Supervised.healthy();
