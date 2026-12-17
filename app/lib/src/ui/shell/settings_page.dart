@@ -97,7 +97,11 @@ class _DeviceDropdown extends StatelessWidget {
     final settings = context.watch<SettingsCubit>();
     final engine = context.watch<EngineCubit>().state;
     final devices = engine is EngineReady ? engine.devices : const <Device>[];
-    final chosen = settings.state.device;
+    final saved = settings.state.device;
+    // A saved GPU whose id changed shows as the Device it now matches.
+    final chosen = saved == null
+        ? null
+        : savedDevice(devices, saved)?.id ?? saved.id;
     // A GPU entry without a name stands for the absence of one.
     final listed = [
       ...devices.where((d) => d.kind != DeviceKind.cpu && d.name != null),
@@ -109,7 +113,8 @@ class _DeviceDropdown extends StatelessWidget {
         isExpanded: true,
         value: chosen ?? _automatic,
         onChanged: (id) {
-          if (id != null) settings.setDevice(id == _automatic ? null : id);
+          if (id == null) return;
+          settings.setDevice(devices.where((d) => d.id == id).firstOrNull);
         },
         items: [
           DropdownMenuItem(

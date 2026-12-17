@@ -1,8 +1,14 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:mintmancer/src/services/protocol_types.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 
 export 'package:mintmancer/src/services/settings_service.dart'
-    show ColorSchemePreference, LanguagePreference, Settings, WorkspaceId;
+    show
+        ColorSchemePreference,
+        LanguagePreference,
+        SavedDevice,
+        Settings,
+        WorkspaceId;
 
 /// The user's preferences. Every change applies at once and is saved.
 class SettingsCubit extends Cubit<Settings> {
@@ -24,10 +30,12 @@ class SettingsCubit extends Cubit<Settings> {
   Future<void> setLastWorkspace(WorkspaceId workspace) =>
       _update(state.copyWith(lastWorkspace: workspace));
 
-  /// Chooses the Device Jobs run on, by its id from the Engine; null for
-  /// Automatic.
-  Future<void> setDevice(String? device) =>
-      _update(state.copyWith(device: () => device));
+  /// Chooses the Device Jobs run on; null for Automatic.
+  Future<void> setDevice(Device? device) => _update(
+    state.copyWith(
+      device: () => device == null ? null : SavedDevice.of(device),
+    ),
+  );
 
   Future<void> _update(Settings settings) async {
     if (settings == state) return;

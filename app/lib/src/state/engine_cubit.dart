@@ -4,9 +4,10 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/device_choice.dart';
 import 'package:mintmancer/src/services/engine_supervisor.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
+import 'package:mintmancer/src/services/settings_service.dart';
 
 export 'package:mintmancer/src/services/device_choice.dart'
-    show CpuFallback, DeviceChoice;
+    show CpuFallback, DeviceChoice, savedDevice;
 export 'package:mintmancer/src/services/protocol_types.dart'
     show
         Device,
@@ -69,9 +70,9 @@ class EngineReady extends EngineState {
   /// The Model a Job runs with: the first usable one. Null when none is.
   Model? get jobModel => models.where((model) => model.usable).firstOrNull;
 
-  /// The Device Jobs run on, given the id of the Device the user [chosen] in
-  /// Settings (null for Automatic). See [chooseDevice].
-  DeviceChoice deviceChoice(String? chosen) =>
+  /// The Device Jobs run on, given the Device the user [chosen] in Settings
+  /// (null for Automatic). See [chooseDevice].
+  DeviceChoice deviceChoice(SavedDevice? chosen) =>
       chooseDevice(devices, chosen, cpuOnly: cpuOnly);
 
   @override

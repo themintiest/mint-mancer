@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:mintmancer/src/services/app_data_folder.dart';
+import 'package:mintmancer/src/services/protocol_types.dart';
 
 /// The language the user chose for the App.
 enum LanguagePreference {
@@ -24,6 +25,73 @@ enum ColorSchemePreference {
 enum WorkspaceId {
   /// The Image Workspace.
   image,
+}
+
+/// The Device the user chose to run Jobs on, as saved in the settings file:
+/// its id as the Engine reported it, and the GPU's PCI vendor id, device id
+/// and name, which find it again if its id changes.
+class SavedDevice {
+  const SavedDevice(this.id, {this.vendorId, this.deviceId, this.name});
+
+  /// What to save for [device]: a GPU with its PCI ids and name, any other
+  /// Device by its id alone.
+  factory SavedDevice.of(Device device) => device.kind == DeviceKind.gpu
+      ? SavedDevice(
+          device.id,
+          vendorId: device.vendorId,
+          deviceId: device.deviceId,
+          name: device.name,
+        )
+      : SavedDevice(device.id);
+
+  /// Reads a saved choice: an object, or an id alone as earlier versions
+  /// saved it. Null for Automatic, or when the value is invalid.
+  static SavedDevice? fromJson(Object? json) => switch (json) {
+    // Earlier versions named a GPU by its CUDA index (`cuda:0`); GPUs are now
+    // named by their hardware id, so such a choice names no Device.
+    final String id when id.startsWith('cuda:') => null,
+    final String id when id.isNotEmpty => SavedDevice(id),
+    {'id': final String id} when id.isNotEmpty && !id.startsWith('cuda:') =>
+      SavedDevice(
+        id,
+        vendorId: switch (json['vendor_id']) {
+          final int value => value,
+          _ => null,
+        },
+        deviceId: switch (json['device_id']) {
+          final int value => value,
+          _ => null,
+        },
+        name: switch (json['name']) {
+          final String value when value.isNotEmpty => value,
+          _ => null,
+        },
+      ),
+    _ => null,
+  };
+
+  final String id;
+  final int? vendorId;
+  final int? deviceId;
+  final String? name;
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'vendor_id': ?vendorId,
+    'device_id': ?deviceId,
+    'name': ?name,
+  };
+
+  @override
+  bool operator ==(Object other) =>
+      other is SavedDevice &&
+      other.id == id &&
+      other.vendorId == vendorId &&
+      other.deviceId == deviceId &&
+      other.name == name;
+
+  @override
+  int get hashCode => Object.hash(id, vendorId, deviceId, name);
 }
 
 /// The user's preferences, as saved in the settings file.
@@ -57,13 +125,7 @@ class Settings {
       WorkspaceId.values,
       const Settings().lastWorkspace,
     ),
-    device: switch (json['device']) {
-      // Earlier versions named a GPU by its CUDA index (`cuda:0`); GPUs are
-      // now named by their hardware id, so such a choice names no Device.
-      final String id when id.startsWith('cuda:') => null,
-      final String id when id.isNotEmpty => id,
-      _ => null,
-    },
+    device: SavedDevice.fromJson(json['device']),
   );
 
   final LanguagePreference language;
@@ -72,23 +134,23 @@ class Settings {
   /// The Workspace the App opens in.
   final WorkspaceId lastWorkspace;
 
-  /// The id of the Device the user chose to run Jobs on, as the Engine
-  /// reported it; null for Automatic. It is kept when that Device is missing
-  /// or unusable, in which case the App chooses automatically.
-  final String? device;
+  /// The Device the user chose to run Jobs on; null for Automatic. It is
+  /// kept when that Device is missing or unusable, in which case the App
+  /// chooses automatically.
+  final SavedDevice? device;
 
   Map<String, Object?> toJson() => {
     'language': language.name,
     'color_scheme': colorScheme.name,
     'last_workspace': lastWorkspace.name,
-    'device': device,
+    'device': device?.toJson(),
   };
 
   Settings copyWith({
     LanguagePreference? language,
     ColorSchemePreference? colorScheme,
     WorkspaceId? lastWorkspace,
-    String? Function()? device,
+    SavedDevice? Function()? device,
   }) => Settings(
     language: language ?? this.language,
     colorScheme: colorScheme ?? this.colorScheme,

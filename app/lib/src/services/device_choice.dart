@@ -1,4 +1,5 @@
 import 'package:mintmancer/src/services/protocol_types.dart';
+import 'package:mintmancer/src/services/settings_service.dart';
 
 /// Why no GPU can run Jobs, so that they run on the processor (CPU), or on
 /// no Device at all, when the App chose the Device itself.
@@ -74,17 +75,45 @@ class DeviceChoice {
   final bool settingsChoiceSetAside;
 }
 
-/// Chooses the Device Jobs run on: the one with id [chosen] when it is set
-/// and usable, otherwise the first usable GPU, otherwise the first usable
-/// Device (the CPU).
+/// The Device the user [chosen] in Settings: the one with its id, or else,
+/// since a GPU's id can change, the first GPU with its PCI vendor id, device
+/// id and name. Null for Automatic, or when no Device matches.
+Device? savedDevice(List<Device> devices, SavedDevice? chosen) {
+  if (chosen == null) return null;
+  return devices.where((d) => d.id == chosen.id).firstOrNull ??
+      switch (chosen) {
+        SavedDevice(
+          vendorId: final int vendorId,
+          deviceId: final int deviceId,
+          name: final String name,
+        ) =>
+          devices
+              .where(
+                (d) =>
+                    d.kind == DeviceKind.gpu &&
+                    d.vendorId == vendorId &&
+                    d.deviceId == deviceId &&
+                    d.name == name,
+              )
+              .firstOrNull,
+        _ => null,
+      };
+}
+
+/// Chooses the Device Jobs run on: the one the user [chosen] in Settings
+/// (see [savedDevice]) when it is set and usable, otherwise the first usable
+/// GPU, otherwise the first usable Device (the CPU).
 ///
 /// With [cpuOnly], after repeated GPU crashes in the session, it is the CPU
 /// whatever was [chosen].
 DeviceChoice chooseDevice(
   List<Device> devices,
-  String? chosen, {
+  SavedDevice? saved, {
   bool cpuOnly = false,
 }) {
+  final chosen = saved == null
+      ? null
+      : savedDevice(devices, saved)?.id ?? saved.id;
   if (cpuOnly) {
     final cpu = devices
         .where((d) => d.usable && d.kind == DeviceKind.cpu)
