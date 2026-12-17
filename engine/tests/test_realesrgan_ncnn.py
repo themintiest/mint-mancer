@@ -6,6 +6,7 @@ run ncnn with Vulkan, and compare it with PyTorch on CUDA.
 """
 
 import math
+import re
 import threading
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
@@ -57,6 +58,19 @@ MIN_KEPT_WIDTH = 0.5
 # hide in the PSNR.
 SMALL, LARGE = 8, 32
 MAX_SHARE_ABOVE_SMALL = 0.001
+# How closely the KiB per pixel that `tiled()` logs for an image matches what the memory
+# tests measure from outside the Engine for the same Job.
+LOGGED_MEMORY_TOLERANCE = 0.10
+NCNN_OPTIONS = re.compile(
+    r"ncnn network loaded on (?P<device>\S+) \(FP16 packing (?P<packing>True|False), "
+    r"storage (?P<storage>True|False), arithmetic (?P<arithmetic>True|False); "
+    r"BF16 storage (?P<bf16>True|False)\)"
+)
+TILING = re.compile(
+    r"Tiled: tile size \d+ px, final (?P<final>\d+) px; \d+ tiles?; "
+    r"largest tile (?P<width>\d+)x(?P<height>\d+) px; "
+    r"peak (?:commit|GPU memory) [\d.]+ MiB; (?P<kib>[\d.]+) KiB per pixel"
+)
 
 
 def psnr(a: np.ndarray, b: np.ndarray) -> float:
@@ -119,6 +133,10 @@ def test_the_model_on_the_cpu_matches_pytorch_on_one_tile(
     )
     reference = np.asarray(Image.open(ONE_TILE_REFERENCE).convert("RGB"))
     assert_matches(read_image(tmp_path / "output.png"), reference, CPU_MIN_PSNR)
+    # FP32 on the CPU, and the log says so.
+    options = NCNN_OPTIONS.search(engine.log())
+    assert options, "The log doesn't give ncnn's options"
+    assert options.groups() == ("cpu", "False", "False", "False", "False")
 
 
 def test_the_model_on_the_cpu_runs_an_image_of_several_tiles(
@@ -335,6 +353,11 @@ def test_ncnn_on_vulkan_uses_at_most_its_registered_memory_per_pixel(
     assert side**2 == progress[0]["params"]["done"] and side < 1500
     per_pixel = (peak.value - baseline) / largest_tile_pixels(1500, side)
     assert per_pixel <= REGISTERED_GPU_BYTES_PER_PIXEL, per_pixel
+    log = engine.log()
+    options = NCNN_OPTIONS.search(log)
+    assert options and options["device"] == gpu, "The log doesn't give ncnn's options"
+    assert options["storage"] == "True" or options["arithmetic"] == "True"
+    assert_logged_memory_matches(log, side, largest_tile_pixels(1500, side), per_pixel)
 
 
 @pytest.mark.gpu
@@ -365,6 +388,23 @@ def test_ncnn_on_the_cpu_uses_at_most_its_registered_memory_per_pixel(
     # The CPU's pools are emptied after every tile, so the peak is the largest tile's.
     per_pixel = (after.peak - before.now) / largest_tile_pixels(300, side)
     assert per_pixel <= REGISTERED_CPU_BYTES_PER_PIXEL, per_pixel
+    assert_logged_memory_matches(engine.log(), side, largest_tile_pixels(300, side), per_pixel)
+
+
+def assert_logged_memory_matches(
+    log: str, side: int, largest_tile_pixels: int, measured_bytes_per_pixel: float
+) -> None:
+    """The last image's tiling line gives the tile size and largest tile the test worked
+    out, and KiB per pixel within LOGGED_MEMORY_TOLERANCE of what the test measured."""
+    lines = list(TILING.finditer(log))
+    assert lines, "The log has no tiling line with a figure per pixel"
+    line = lines[-1]
+    assert int(line["final"]) == side
+    assert int(line["width"]) * int(line["height"]) == largest_tile_pixels
+    measured_kib = measured_bytes_per_pixel / 1024
+    figures = f"KiB per pixel: logged {line['kib']}, measured {measured_kib:.1f}"
+    print(figures)  # noqa: T201  # for the record, with `pytest -s`
+    assert float(line["kib"]) == pytest.approx(measured_kib, rel=LOGGED_MEMORY_TOLERANCE), figures
 
 
 @pytest.mark.gpu

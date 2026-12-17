@@ -23,6 +23,8 @@ def physical_device(
     name: str = "AMD Radeon RX 6800",
     fp16_storage: bool = True,
     fp16_arithmetic: bool = True,
+    driver_version: int = (2 << 22) | 302,
+    memory_budget: bool = True,
 ) -> dict[str, Any]:
     """A physical device as the Vulkan probe reports it."""
     return {
@@ -32,11 +34,12 @@ def physical_device(
         "device_id": device_id,
         "name": name,
         "api_version": (1 << 22) | (3 << 12),
+        "driver_version": driver_version,
         "fp16_storage": fp16_storage,
         "fp16_arithmetic": fp16_arithmetic,
         "heap_index": 0,
         "heap_bytes": 16 * 2**30,
-        "memory_budget": True,
+        "memory_budget": memory_budget,
     }
 
 

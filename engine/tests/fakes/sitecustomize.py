@@ -140,7 +140,11 @@ _BYTES_PER_PIXEL = {
     "gpu": 16 * 1024,
     "cpu": int(os.environ.get("MINTMANCER_FAKE_CPU_BYTES_PER_PIXEL", 16 * 1024)),
 }
-REGISTRY[(ARCHITECTURE, RUNTIME)] = tiled(FakeNearestTiles, bytes_per_pixel=_BYTES_PER_PIXEL)
+# On a GPU, the `fake` Runtime's memory is read as Vulkan's, as ncnn's is; the spare
+# Runtime's isn't, as PyTorch's on CUDA isn't.
+REGISTRY[(ARCHITECTURE, RUNTIME)] = tiled(
+    FakeNearestTiles, bytes_per_pixel=_BYTES_PER_PIXEL, vulkan=True
+)
 REGISTRY[(ARCHITECTURE, SPARE_RUNTIME)] = tiled(FakeNearestTiles, bytes_per_pixel=_BYTES_PER_PIXEL)
 RUNTIME_CHECKS[RUNTIME] = fake_runtime_works
 RUNTIME_CHECKS[SPARE_RUNTIME] = fake_spare_runtime_works

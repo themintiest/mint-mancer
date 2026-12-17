@@ -200,6 +200,8 @@ class PhysicalDevice:
     device_id: int
     name: str
     api_version: int
+    # `driverVersion`, encoded as its vendor chooses.
+    driver_version: int
     fp16_storage: bool
     fp16_arithmetic: bool
     # The largest device-local heap: its index and size, and whether the device reports
@@ -317,6 +319,7 @@ class VulkanInstance:
             device_id=p.deviceID,
             name=p.deviceName.decode("utf-8", "replace"),
             api_version=p.apiVersion,
+            driver_version=p.driverVersion,
             fp16_storage=storage,
             fp16_arithmetic=arithmetic,
             heap_index=heap_index,

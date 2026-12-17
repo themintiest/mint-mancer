@@ -111,12 +111,13 @@ class JobRunner:
 
 def _outcome(job: PreparedJob, report: ReportProgress) -> JobOutcome:
     logger.info(
-        "Job %s: %s -> %s with %s on %s",
+        "Job %s: %s -> %s with %s on %s, Runtime %s",
         job.id,
         job.input_path.name,
         job.output_path.name,
         job.model.id,
         job.device.id,
+        job.model.runtime,
     )
     try:
         preview_path = job.run(

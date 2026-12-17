@@ -31,9 +31,9 @@ Imports point downward only. Each side has a static check that reads the source 
 | `rpc` (stdio framing, dispatch, schema validation) | `jobs` |
 | `jobs` (`job.run` / `job.cancel`, the Task mapping, which Runtimes and Models are usable, mapping errors to protocol codes) | `pipeline`, `architectures`, `imaging`, `devices`, `packages` |
 | `pipeline` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation, and the Model cache, which checks a Model's weights checksum before loading it) | `architectures`, `imaging` |
-| `architectures` (the upscaling contract, the `tiled()` adapter, the registry, every implementation, and one usability check per Runtime) | `devices` |
+| `architectures` (the upscaling contract, the `tiled()` adapter, which logs each image's tiling and peak memory, the registry, every implementation, and one usability check per Runtime) | `devices` |
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
-| `devices` (Device detection: hardware facts with no Runtime's requirements in them, the Vulkan probe, the Engine's own Vulkan instance, free-memory snapshots) | nothing |
+| `devices` (Device detection: hardware facts with no Runtime's requirements in them, the Vulkan probe, the Engine's own Vulkan instance, free-memory snapshots, readings of the memory the Engine itself uses: its commit charge and its `heapUsage` of a GPU) | nothing |
 | `packages` (finding installed Packages under `--packages-dir` and reading their manifests, read-only; which `--import-path` folders belong to sound Runtime packages) | nothing |
 | `logs` (the rotating log file, stdout and stderr capture, removing the home folder from log lines; set up by `__main__`) | nothing |
 
