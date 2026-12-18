@@ -236,7 +236,13 @@ void main() {
     await tester.tap(find.text('ncnn'));
     await letLicensesLoad(tester);
     expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
-    expect(find.textContaining('Microsoft Corporation'), findsOneWidget);
+    expect(
+      find.textContaining('MintMancer redistributes these files'),
+      findsOneWidget,
+    );
+    // Each file and each clause of Microsoft's terms is a paragraph of its own.
+    expect(find.text('vcruntime140_1.dll'), findsOneWidget);
+    expect(find.text('MICROSOFT SOFTWARE LICENSE TERMS'), findsOneWidget);
   });
 
   testWidgets('a broken installed Package is still listed, its license '
