@@ -144,6 +144,21 @@ jobs:
           if-no-files-found: error
           # The installer is already compressed.
           compression-level: 0
+      # The installer's size budget: the first build was 68,327,901 bytes. It fails the build
+      # when a stray dependency makes the installer grow, and is raised only by a decision.
+      # It runs after the upload, so that an installer over the budget can be looked at.
+      - name: Size budget
+        working-directory: installer/dist
+        shell: bash
+        env:
+          BUDGET_BYTES: "100000000"
+        run: |
+          size=$(stat -c %s MintMancer-Setup.exe)
+          if [ "$size" -gt "$BUDGET_BYTES" ]; then
+            echo "::error::MintMancer-Setup.exe is $size bytes, over its budget of $BUDGET_BYTES"
+            exit 1
+          fi
+          echo "Within the size budget of $BUDGET_BYTES bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
   dco:
     name: DCO sign-off
