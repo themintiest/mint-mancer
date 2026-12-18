@@ -45,6 +45,9 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run pyright
+      # The installer's payload script, with the Engine's ruff settings.
+      - run: uv run ruff format --check --config pyproject.toml ../installer
+      - run: uv run ruff check --config pyproject.toml ../installer
       # The real RealESRGAN_x4plus on ncnn, on the CPU: the ncnn Runtime package and the
       # Model's ncnn weights, built by the same scripts as on a development machine. Their
       # downloads are cached under their pinned checksums, so a run doesn't need GitHub

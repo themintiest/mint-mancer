@@ -1,0 +1,330 @@
+"""Build what the installer ships besides the App, into installer/build/payload/:
+
+- `python/`: a python-build-standalone CPython with the Engine and its locked dependencies
+  installed by uv, installed next to the App as `engine/python/`;
+- `packages/`: the ncnn Runtime package and the RealESRGAN_x4plus Model package with its
+  ncnn weights only, pre-installed into `%LOCALAPPDATA%\\MintMancer\\packages\\`.
+
+Run it from engine/, in the Engine's development environment:
+
+    uv run python ../installer/build_payload.py [--downloads <folder>]
+
+The Packages are built by engine/scripts/build_runtime_packages.py and
+engine/scripts/build_model_packages.py, as in CI. Python and its site-packages, and the
+ncnn Runtime package's Python files, are precompiled with
+`--invalidation-mode unchecked-hash`: the Engine never writes bytecode, and a timestamp
+check would ignore `.pyc` files whose sources were copied with new times. Last, the script
+starts the built Engine on the built Packages and upscales a small image on the CPU.
+
+Python is downloaded with a pinned SHA-256; `--downloads` names a folder to keep every
+download in for the next run. A payload already built is built again.
+"""
+
+import argparse
+import hashlib
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request  # noqa: TID251  # a build tool outside the Engine: downloads Python
+from collections.abc import Iterator
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from PIL import Image
+
+logger = logging.getLogger("build_payload")
+
+INSTALLER = Path(__file__).resolve().parent
+ENGINE = INSTALLER.parent / "engine"
+DEFAULT_OUT = INSTALLER / "build" / "payload"
+DEFAULT_DOWNLOADS = INSTALLER / "build" / "downloads"
+MODEL_PACKAGE = "realesrgan-x4plus"
+MODEL = "RealESRGAN_x4plus"
+
+
+@dataclass(frozen=True)
+class Download:
+    """A file downloaded as it is, with its pinned SHA-256."""
+
+    url: str
+    sha256: str
+
+    @property
+    def name(self) -> str:
+        return self.url.rsplit("/", 1)[1].replace("%2B", "+")
+
+
+# CPython 3.13 for the Engine, from python-build-standalone, without debug symbols. Its
+# minor version must be the one engine/pyproject.toml requires.
+PYTHON = Download(
+    "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/"
+    "cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+    "8eeb270d51cc9cd544cb6c314719f170b251859b61016ec7915494d016ef5932",
+)
+# What the Engine never uses: Tk and IDLE, turtle, pip and ensurepip (which install
+# packages), CPython's own test modules, and the headers and import libraries for building
+# extensions. Paths relative to the Python folder.
+LEFT_OUT = (
+    "include",
+    "libs",
+    "Scripts",
+    "tcl",
+    "Lib/ensurepip",
+    "Lib/idlelib",
+    "Lib/tkinter",
+    "Lib/turtle.py",
+    "Lib/turtledemo",
+    "DLLs/_tkinter.pyd",
+    "DLLs/tcl86t.dll",
+    "DLLs/tk86t.dll",
+)
+LEFT_OUT_PATTERNS = (
+    "Lib/site-packages/pip",
+    "Lib/site-packages/pip-*.dist-info",
+    "DLLs/_test*.pyd",
+    "DLLs/_ctypes_test.pyd",
+)
+
+
+def uv() -> str:
+    """The uv that runs this script (`uv run` sets UV), else the one on PATH."""
+    found = os.environ.get("UV") or shutil.which("uv")
+    if not found:
+        raise SystemExit("uv not found: run this script with `uv run`")
+    return found
+
+
+def run(*command: str | Path, cwd: Path = ENGINE) -> str:
+    """Run a fixed tool, failing on its failure; returns its stdout. Its stderr is shown."""
+    return subprocess.run(  # noqa: S603  # fixed tools, with argument lists
+        [str(part) for part in command], cwd=cwd, check=True, stdout=subprocess.PIPE, text=True
+    ).stdout
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        while chunk := file.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def fetch(source: Download, downloads: Path) -> Path:
+    """The downloaded file, from `downloads` when it is there with the pinned checksum."""
+    target = downloads / source.name
+    if target.is_file() and sha256_of(target) == source.sha256:
+        return target
+    downloads.mkdir(parents=True, exist_ok=True)
+    logger.info("Downloading %s", source.url)
+    partial = target.with_name(target.name + ".partial")
+    with (
+        urllib.request.urlopen(source.url, timeout=60) as response,  # noqa: S310  # pinned https URL
+        partial.open("wb") as file,
+    ):
+        shutil.copyfileobj(response, file)
+    actual = sha256_of(partial)
+    if actual != source.sha256:
+        partial.unlink()
+        raise SystemExit(f"{source.name}: SHA-256 {actual}, expected {source.sha256}")
+    partial.replace(target)
+    return target
+
+
+def remove(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
+def install_python(archive: Path, target: Path) -> Path:
+    """Extract Python into `target`; returns its python.exe."""
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".python-") as scratch:
+        with tarfile.open(archive) as tar:
+            tar.extractall(scratch, filter="data")
+        (Path(scratch) / "python").replace(target)
+    return target / "python.exe"
+
+
+def prune(folder: Path) -> None:
+    """Leave out of the Python in `folder` what the Engine never uses, including what
+    installing put back, such as the dependencies' launchers in `Scripts`."""
+    for name in LEFT_OUT:
+        if (folder / name).exists():
+            remove(folder / name)
+    for pattern in LEFT_OUT_PATTERNS:
+        for path in folder.glob(pattern):
+            remove(path)
+
+
+def install_engine(python: Path) -> None:
+    """Install the Engine and the dependencies uv.lock pins for it, hashes checked."""
+    requirements = run(
+        uv(),
+        "export",
+        "--frozen",
+        "--no-default-groups",
+        "--no-emit-project",
+        "--no-header",
+        "--no-annotate",
+        "--format",
+        "requirements.txt",
+    )
+    with tempfile.TemporaryDirectory() as scratch:
+        locked = Path(scratch) / "requirements.txt"
+        locked.write_text(requirements, encoding="utf-8")
+        install = (uv(), "pip", "install", "--python", python, "--no-compile-bytecode")
+        run(*install, "--require-hashes", "--no-deps", "-r", locked)
+        run(*install, "--no-deps", ENGINE)
+
+
+def build_packages(packages: Path, downloads: Path) -> None:
+    """The ncnn Runtime package, and the Model package with its ncnn weights only."""
+    scripts = ENGINE / "scripts"
+    common = ("--out", packages, "--downloads", downloads)
+    run(sys.executable, scripts / "build_runtime_packages.py", *common)
+    run(sys.executable, scripts / "build_model_packages.py", "--runtimes", "ncnn", *common)
+    found = sorted(p.name for p in packages.iterdir())
+    if found != ["ncnn", MODEL_PACKAGE]:
+        raise SystemExit(f"Expected the ncnn and {MODEL_PACKAGE} Packages, built {found}")
+
+
+def import_paths(packages: Path) -> Iterator[Path]:
+    """The import-path folders of the Runtime packages in `packages`."""
+    for manifest_file in sorted(packages.glob("*/*/package.json")):
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        if manifest["kind"] == "runtime":
+            for folder in manifest["runtime"]["import_paths"]:
+                yield manifest_file.parent / folder
+
+
+def precompile(python: Path, *folders: Path) -> None:
+    """Compile every Python file in `folders` with `python`, for the Engine to use as they
+    are. In one process: on Windows, a worker that imports a module while another replaces
+    its `.pyc` file makes the replacing fail."""
+    subprocess.run(  # noqa: S603  # the built Python, fixed arguments
+        [python, "-I", "-B", "-m", "compileall", "-q", "-f"]
+        + ["--invalidation-mode", "unchecked-hash", *folders],
+        check=True,
+    )
+
+
+def size_of(folder: Path) -> int:
+    return sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
+
+
+class Engine:
+    """The built Engine, started as the App starts it, in its Python's folder."""
+
+    def __init__(self, python: Path, packages: Path, scratch: Path) -> None:
+        command = [str(python), "-I", "-m", "mintmancer_engine", "--packages-dir", str(packages)]
+        for folder in import_paths(packages):
+            command += ["--import-path", str(folder)]
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("VK_ICD_FILENAMES", "VK_DRIVER_FILES", "NCNN_VULKAN_DRIVER")
+            and not k.startswith("PYTHON")
+        }
+        # Its log goes there, not into the builder's own MintMancer folder.
+        env["LOCALAPPDATA"] = str(scratch)
+        self.process = subprocess.Popen(  # noqa: S603  # the built Engine, fixed arguments
+            command,
+            cwd=python.parent,
+            env=env,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+        )
+
+    def request(self, message: dict[str, Any]) -> dict[str, Any]:
+        """Send a request and return its response, skipping notifications."""
+        assert self.process.stdin is not None and self.process.stdout is not None  # noqa: S101
+        self.process.stdin.write(json.dumps(message) + "\n")
+        self.process.stdin.flush()
+        while line := self.process.stdout.readline():
+            reply = json.loads(line)
+            if reply.get("id") == message["id"]:
+                return reply
+        raise SystemExit(f"The built Engine exited with {self.process.wait()}")
+
+    def close(self) -> None:
+        if self.process.stdin is not None:
+            self.process.stdin.close()
+        self.process.wait(timeout=60)
+
+
+def check(python: Path, packages: Path) -> None:
+    """Start the built Engine and upscale a small image with the Model on ncnn, on the CPU."""
+    with tempfile.TemporaryDirectory() as scratch_name:
+        scratch = Path(scratch_name)
+        Image.new("RGB", (16, 12), (40, 160, 90)).save(scratch / "input.png")
+        engine = Engine(python, packages, scratch)
+        try:
+            hello = engine.request({"jsonrpc": "2.0", "id": 1, "method": "engine.hello"})
+            result = hello.get("result")
+            if result is None:
+                raise SystemExit(f"engine.hello failed: {hello}")
+            problems = [p for p in result["packages"] if p["status"] != "ok"]
+            problems += [r for r in result["runtimes"] if r["id"] == "ncnn" and "reason" in r]
+            problems += [m for m in result["models"] if m["id"] == MODEL and "reason" in m]
+            if problems or not any(m["id"] == MODEL for m in result["models"]):
+                raise SystemExit(f"The built Engine can't use {MODEL} on ncnn: {result}")
+            job = {
+                "job_id": "payload-check",
+                "task": "image_upscaling",
+                "input_path": str(scratch / "input.png"),
+                "output_path": str(scratch / "output.png"),
+                "model": MODEL,
+                "device": "cpu",
+                "params": {"target_scale": 4},
+            }
+            ran = engine.request({"jsonrpc": "2.0", "id": 2, "method": "job.run", "params": job})
+            if "result" not in ran:
+                raise SystemExit(f"The built Engine's Job failed: {ran}")
+        finally:
+            engine.close()
+        with Image.open(scratch / "output.png") as output:
+            if output.size != (64, 48):
+                raise SystemExit(f"The built Engine wrote a {output.size} image, not 64x48")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--out", type=Path, default=DEFAULT_OUT, help="the payload folder")
+    parser.add_argument(
+        "--downloads",
+        type=Path,
+        default=DEFAULT_DOWNLOADS,
+        help="a folder to keep downloads in, for the next run",
+    )
+    args = parser.parse_args()
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    out: Path = args.out.resolve()
+    downloads: Path = args.downloads.resolve()
+
+    if out.exists():
+        shutil.rmtree(out)
+    out.mkdir(parents=True)
+    python = install_python(fetch(PYTHON, downloads), out / "python")
+    logger.info("Python %s", run(python, "-I", "-c", "import sys; print(sys.version)").strip())
+    install_engine(python)
+    prune(python.parent)
+    packages = out / "packages"
+    build_packages(packages, downloads)
+    precompile(python, out / "python", *import_paths(packages))
+    check(python, packages)
+    for part in ("python", "packages"):
+        logger.info("%s: %.1f MB", part, size_of(out / part) / 1e6)
+    logger.info("Payload built in %s", out)
+
+
+if __name__ == "__main__":
+    main()
