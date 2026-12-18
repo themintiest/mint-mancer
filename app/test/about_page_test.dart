@@ -199,27 +199,6 @@ void main() {
     expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
   });
 
-  /// A runtime Package [id] reported by the Engine with the license
-  /// [files].
-  Map<String, Object?> licensedPackage(String id, List<File> files) => {
-    'id': id,
-    'version': '1.0.0',
-    'kind': 'runtime',
-    'license': {
-      'id': 'BSD-3-Clause',
-      'files': [for (final file in files) file.path],
-    },
-    'status': 'ok',
-  };
-
-  /// A copy of the bundled notice [asset], as a Package carries one.
-  File copyOfNotice(String asset) {
-    final copy = File(
-      '${tempFolder().path}${Platform.pathSeparator}notice.txt',
-    );
-    return copy..writeAsBytesSync(File(asset).readAsBytesSync());
-  }
-
   testWidgets('with the ncnn Runtime package\'s copy of Microsoft\'s terms, '
       'the Microsoft Visual C++ runtime is listed once', (tester) async {
     // The ncnn Runtime package carries Microsoft's terms for the Visual C++
