@@ -87,6 +87,10 @@ var
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
+  // Called again when the wizard goes back from the Preparing page: python.old is then
+  // this Setup's own copy, to keep.
+  if MovedAside then
+    Exit;
   PythonDir := ExpandConstant('{app}\engine\python');
   OldPythonDir := PythonDir + '.old';
   // Left by an earlier Setup that couldn't delete it.
