@@ -167,7 +167,9 @@ def prune(folder: Path) -> None:
 
 
 def install_engine(python: Path) -> None:
-    """Install the Engine and the dependencies uv.lock pins for it, hashes checked."""
+    """Install the Engine and the dependencies uv.lock pins for it, hashes checked. The
+    Engine's wheel is built with the hatchling that uv.lock pins in the dev group, which this
+    script runs in, never with one downloaded for the build."""
     requirements = run(
         uv(),
         "export",
@@ -184,7 +186,9 @@ def install_engine(python: Path) -> None:
         locked.write_text(requirements, encoding="utf-8")
         install = (uv(), "pip", "install", "--python", python, "--no-compile-bytecode")
         run(*install, "--require-hashes", "--no-deps", "-r", locked)
-        run(*install, "--no-deps", ENGINE)
+        run(uv(), "build", "--wheel", "--no-build-isolation", "--offline", "--out-dir", scratch)
+        (wheel,) = Path(scratch).glob("mintmancer_engine-*.whl")
+        run(*install, "--no-deps", wheel)
 
 
 def build_packages(packages: Path, downloads: Path) -> None:

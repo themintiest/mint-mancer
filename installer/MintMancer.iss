@@ -82,17 +82,22 @@ Type: filesandordirs; Name: "{app}\engine"
 // doesn't restore what [InstallDelete] deletes.
 var
   PythonDir, OldPythonDir: String;
-  Installed: Boolean;
+  MovedAside, Installed: Boolean;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   Result := '';
   PythonDir := ExpandConstant('{app}\engine\python');
   OldPythonDir := PythonDir + '.old';
-  if DirExists(OldPythonDir) then
-    DelTree(OldPythonDir, True, True, True);
-  if DirExists(PythonDir) and not RenameFile(PythonDir, OldPythonDir) then
-    Result := FmtMessage(CustomMessage('PythonInUse'), [PythonDir]);
+  // Left by an earlier Setup that couldn't delete it.
+  if DirExists(OldPythonDir) and not DelTree(OldPythonDir, True, True, True) then
+    Result := FmtMessage(CustomMessage('PythonInUse'), [OldPythonDir])
+  else if DirExists(PythonDir) then
+  begin
+    MovedAside := RenameFile(PythonDir, OldPythonDir);
+    if not MovedAside then
+      Result := FmtMessage(CustomMessage('PythonInUse'), [PythonDir]);
+  end;
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
@@ -107,7 +112,7 @@ end;
 
 procedure DeinitializeSetup();
 begin
-  if not Installed and (OldPythonDir <> '') and DirExists(OldPythonDir) then
+  if MovedAside and not Installed then
   begin
     if DirExists(PythonDir) then
       DelTree(PythonDir, True, True, True);

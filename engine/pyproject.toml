@@ -13,6 +13,9 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    # The build backend, pinned here so that installer/build_payload.py builds the Engine's
+    # wheel with a locked hatchling instead of downloading one.
+    "hatchling>=1.33.0",
     "jsonschema>=4.26.0",
     "pyright>=1.1.414",
     "pytest>=8",
