@@ -5,8 +5,11 @@ build. It installs the ncnn wheel that uv.lock pins in the `ncnn` dependency gro
 the wheel's SHA-256 checked and without the wheel's declared dependencies (`requests`,
 `tqdm`, `portalocker`, which `import ncnn` never loads). It removes the wheel's `model_zoo`
 and `utils` folders, the only code in it that downloads anything, so no network code
-reaches the Engine's import path. The result is a Runtime package in the production
-format, whose import path is its `site-packages` folder:
+reaches the Engine's import path. The Package's license is ncnn's, plus the license of
+each DLL the wheel bundles (Microsoft's Visual C++ runtime, put there by delvewheel), with
+its text in the Package's `licenses` folder; a DLL with no known license fails the build.
+The result is a Runtime package in the production format, whose import path is its
+`site-packages` folder:
 
     uv run python scripts/build_runtime_packages.py
     uv run python scripts/build_runtime_packages.py --out <packages folder> --downloads <folder>
@@ -21,6 +24,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -40,8 +44,23 @@ PACKAGE_SCHEMA = ENGINE.parent / "protocol" / "package.schema.json"
 PACKAGE_ID = "ncnn"
 RUNTIME_ID = "ncnn"
 # The wheel's own license file: ncnn's BSD-3-Clause, with its third-party parts under the
-# zlib and BSD-2-Clause licenses.
-LICENSE_ID = "BSD-3-Clause AND Zlib AND BSD-2-Clause"
+# BSD-2-Clause and zlib licenses.
+NCNN_LICENSE_ID = "BSD-3-Clause AND BSD-2-Clause AND Zlib"
+MICROSOFT_VC_REDIST = "LicenseRef-Microsoft-VC-Redist"
+# The license of each DLL the wheel bundles (delvewheel puts them in `ncnn.libs`), by its
+# name without delvewheel's `-<hash>` suffix. A DLL missing here fails the build.
+BUNDLED_DLL_LICENSES = {
+    "msvcp140.dll": MICROSOFT_VC_REDIST,
+    "vcomp140.dll": MICROSOFT_VC_REDIST,
+    "vcruntime140.dll": MICROSOFT_VC_REDIST,
+    "vcruntime140_1.dll": MICROSOFT_VC_REDIST,
+}
+# The text of each license a bundled DLL is under, copied into the Package's `licenses`
+# folder. Microsoft's is the App's own entry for the same runtime, so the two stay one text.
+LICENSE_TEXTS = {
+    MICROSOFT_VC_REDIST: ENGINE.parent / "app" / "assets" / "licenses" / "Microsoft-VC-Redist.txt",
+}
+DELVEWHEEL_SUFFIX = re.compile(r"-[0-9a-f]{32}(?=\.dll$)", re.IGNORECASE)
 # The folders of the `ncnn` Python package that download things, and aren't installed.
 LEFT_OUT = ("model_zoo", "utils")
 # Files of the wheel's metadata that list or record its installation, which no longer
@@ -132,18 +151,54 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def manifest(folder: Path, version: str) -> dict[str, object]:
-    files = sorted(p for p in folder.rglob("*") if p.is_file())
-    licenses = [p.relative_to(folder).as_posix() for p in files if p.parent.name == "licenses"]
-    if not licenses:
+def bundled_dll_licenses(folder: Path) -> list[str]:
+    """The licenses of the DLLs in `folder`, in BUNDLED_DLL_LICENSES's order, each once.
+    Fails on a DLL it can't map, naming it."""
+    found: set[str] = set()
+    for dll in sorted(folder.rglob("*.dll")):
+        license_id = BUNDLED_DLL_LICENSES.get(DELVEWHEEL_SUFFIX.sub("", dll.name).lower())
+        if license_id is None:
+            raise SystemExit(
+                f"No license known for {dll.name}, bundled in the ncnn wheel: "
+                "add it to BUNDLED_DLL_LICENSES"
+            )
+        found.add(license_id)
+    return [i for i in dict.fromkeys(BUNDLED_DLL_LICENSES.values()) if i in found]
+
+
+def package_license(folder: Path) -> dict[str, object]:
+    """The Package's license: ncnn's own, and the license of each DLL the wheel bundles,
+    whose text it copies into `folder/licenses`."""
+    site_packages = folder / "site-packages"
+    files = sorted(
+        p.relative_to(folder).as_posix()
+        for p in site_packages.glob(f"{PACKAGE_ID}-*.dist-info/licenses/*")
+        if p.is_file()
+    )
+    if not files:
         raise SystemExit("The ncnn wheel has no license file")
+    ids = [NCNN_LICENSE_ID]
+    for license_id in bundled_dll_licenses(site_packages):
+        text = LICENSE_TEXTS[license_id]
+        copy = folder / "licenses" / text.name
+        copy.parent.mkdir(exist_ok=True)
+        shutil.copyfile(text, copy)
+        ids.append(license_id)
+        files.append(copy.relative_to(folder).as_posix())
+    return {"id": " AND ".join(ids), "files": files}
+
+
+def manifest(folder: Path, version: str) -> dict[str, object]:
+    """The manifest of the Package built in `folder`, whose license files it adds there."""
+    license_ = package_license(folder)
+    files = sorted(p for p in folder.rglob("*") if p.is_file())
     return {
         "format": 2,
         "id": PACKAGE_ID,
         "kind": "runtime",
         "version": version,
         "compatible_engine": {"min": __version__},
-        "license": {"id": LICENSE_ID, "files": licenses},
+        "license": license_,
         "files": [
             {"path": p.relative_to(folder).as_posix(), "sha256": sha256_of(p)} for p in files
         ],

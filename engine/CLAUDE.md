@@ -46,7 +46,7 @@ The core Engine runs with no Runtime and no Model installed. It finds Models in 
 
    The script is a developer tool outside the Engine package and is never imported by it. Its network use has a narrow `ruff` exemption in `pyproject.toml`; the Engine's network ban is unchanged.
 
-3. **ncnn**: `scripts/build_runtime_packages.py` builds the ncnn Runtime package into `engine/.dev-packages/ncnn/<version>/`, in the production format. It installs the ncnn wheel pinned with its hashes in `uv.lock` (the `ncnn` dependency group, which is never synced into the Engine's environment) without its declared dependencies, and leaves out the wheel's `model_zoo` and `utils` folders, its only code that downloads. The Runtime package's import path is its `site-packages` folder, which the App passes as `--import-path`:
+3. **ncnn**: `scripts/build_runtime_packages.py` builds the ncnn Runtime package into `engine/.dev-packages/ncnn/<version>/`, in the production format. It installs the ncnn wheel pinned with its hashes in `uv.lock` (the `ncnn` dependency group, which is never synced into the Engine's environment) without its declared dependencies, and leaves out the wheel's `model_zoo` and `utils` folders, its only code that downloads. Its license is ncnn's plus that of each DLL the wheel bundles: Microsoft's Visual C++ runtime DLLs, which delvewheel puts in `ncnn.libs`, add `LicenseRef-Microsoft-VC-Redist`, with the App's own text for it (`app/assets/licenses/Microsoft-VC-Redist.txt`) as a license file. A DLL it can't map to a license, by its name without delvewheel's `-<hash>` suffix, fails the build. The Runtime package's import path is its `site-packages` folder, which the App passes as `--import-path`:
 
    ```sh
    uv run python scripts/build_runtime_packages.py
