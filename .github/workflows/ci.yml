@@ -45,6 +45,9 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run pyright
+      # The installer's payload script, with the Engine's ruff settings.
+      - run: uv run ruff format --check --config pyproject.toml ../installer
+      - run: uv run ruff check --config pyproject.toml ../installer
       # The real RealESRGAN_x4plus on ncnn, on the CPU: the ncnn Runtime package and the
       # Model's ncnn weights, built by the same scripts as on a development machine. Their
       # downloads are cached under their pinned checksums, so a run doesn't need GitHub
@@ -69,6 +72,93 @@ jobs:
           # A test of a real Model fails, instead of being skipped, when its development
           # Package is missing.
           MINTMANCER_REQUIRE_DEV_PACKAGES: "1"
+
+  installer:
+    name: Installer
+    runs-on: windows-latest
+    env:
+      # Inno Setup, pinned with the SHA-256 of its release asset.
+      INNO_SETUP_URL: https://github.com/jrsoftware/issrc/releases/download/is-6_7_4/innosetup-6.7.4.exe
+      INNO_SETUP_SHA256: a549929319f9120716677c685535ca4671e4b937b5fdc87e2585f32d8eb30e8c
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.0
+          channel: stable
+          cache: true
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - name: The App's release build
+        working-directory: app
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter build windows --release
+      - run: uv sync --locked
+        working-directory: engine
+      # Python and the Packages' downloads, cached under their pinned checksums.
+      - name: Pinned checksums of the payload's downloads
+        id: pins
+        working-directory: engine
+        shell: bash
+        run: |
+          wheel=$(uv export --frozen --only-group ncnn --no-emit-project --no-header \
+            --no-annotate | grep -o 'sha256:[0-9a-f]*' | sort | sha256sum | cut -c1-16)
+          files=$(grep -oh '"[0-9a-f]\{64\}"' scripts/build_model_packages.py \
+            ../installer/build_payload.py | sort | sha256sum | cut -c1-16)
+          echo "key=installer-downloads-$wheel-$files" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/downloads
+          key: ${{ steps.pins.outputs.key }}
+      - run: uv run python ../installer/build_payload.py --downloads "${{ runner.temp }}/downloads"
+        working-directory: engine
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest -Uri $env:INNO_SETUP_URL -OutFile $setup
+          $actual = (Get-FileHash -Algorithm SHA256 $setup).Hash.ToLower()
+          if ($actual -ne $env:INNO_SETUP_SHA256) { throw "Inno Setup's SHA-256 is $actual" }
+          $dir = Join-Path $env:RUNNER_TEMP 'InnoSetup'
+          Start-Process -Wait -FilePath $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES',
+            '/NORESTART', '/CURRENTUSER', '/PORTABLE=1', "/DIR=$dir"
+          if (-not (Test-Path (Join-Path $dir 'ISCC.exe'))) { throw 'ISCC.exe was not installed' }
+      - name: Build the installer
+        shell: pwsh
+        run: '& (Join-Path $env:RUNNER_TEMP "InnoSetup\ISCC.exe") /Q installer\MintMancer.iss'
+      - name: Checksum and size
+        working-directory: installer/dist
+        shell: bash
+        run: |
+          sha256sum MintMancer-Setup.exe | tee MintMancer-Setup.exe.sha256
+          size=$(stat -c %s MintMancer-Setup.exe)
+          echo "MintMancer-Setup.exe: $size bytes" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MintMancer-Setup
+          path: |
+            installer/dist/MintMancer-Setup.exe
+            installer/dist/MintMancer-Setup.exe.sha256
+          if-no-files-found: error
+          # The installer is already compressed.
+          compression-level: 0
+      # The installer's size budget: the first build was 68,327,901 bytes. It fails the build
+      # when a stray dependency makes the installer grow, and is raised only by a decision.
+      # It runs after the upload, so that an installer over the budget can be looked at.
+      - name: Size budget
+        working-directory: installer/dist
+        shell: bash
+        env:
+          BUDGET_BYTES: "100000000"
+        run: |
+          size=$(stat -c %s MintMancer-Setup.exe)
+          if [ "$size" -gt "$BUDGET_BYTES" ]; then
+            echo "::error::MintMancer-Setup.exe is $size bytes, over its budget of $BUDGET_BYTES"
+            exit 1
+          fi
+          echo "Within the size budget of $BUDGET_BYTES bytes" | tee -a "$GITHUB_STEP_SUMMARY"
 
   dco:
     name: DCO sign-off

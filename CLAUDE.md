@@ -7,7 +7,7 @@ Offline Windows desktop app for local AI image upscaling.
 | `app/` | Flutter **App**: UI, settings, the Job queue | `app/CLAUDE.md` |
 | `engine/` | Python **Engine**: runs Jobs, talks to the App over JSON-RPC stdio | `engine/CLAUDE.md` |
 | `protocol/` | `protocol.schema.json`: the App ↔ Engine protocol, shared by both sides' tests | |
-| `installer/` | Windows installer | |
+| `installer/` | Windows installer: the Inno Setup script and the payload it bundles | `installer/README.md` |
 | `docs/` | Private planning: gitignored, its own repo, present only on maintainer machines | |
 
 Project-wide rules live in `.claude/rules/`: `architecture.md` (boundaries, ownership, import direction), `code-organization.md` (file names and layout), `testing.md` and `security.md`.
@@ -19,7 +19,7 @@ Project-wide rules live in `.claude/rules/`: `architecture.md` (boundaries, owne
 - Name things with the domain terms in `docs/GLOSSARY.md` (App, Engine, Job, Model, Architecture, Device, Target scale, …) in code, tests and commit messages.
 - Content from `docs/` stays in `docs/`. Commits, code comments and PR descriptions in this repo describe the change on its own terms, without task text, ADR text or internal notes.
 - One `.gitignore` at the repo root. Anchor subproject rules (for example `/app/build/`).
-- Before pushing, run the checks in `app/CLAUDE.md` and/or `engine/CLAUDE.md` for each side you touched.
+- Before pushing, run the checks in `app/CLAUDE.md`, `engine/CLAUDE.md` and/or `installer/README.md` for each part you touched.
 
 ## Agent skills
 
