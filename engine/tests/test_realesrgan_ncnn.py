@@ -36,6 +36,9 @@ REGISTERED_GPU_BYTES_PER_PIXEL = 44 * 1024
 REGISTERED_CPU_BYTES_PER_PIXEL = 52 * 1024
 TILE_OVERLAP = 10
 REFERENCES = Path(__file__).resolve().parent / "references"
+MICROSOFT_VC_REDIST = (
+    Path(__file__).resolve().parents[2] / "app" / "assets" / "licenses" / "Microsoft-VC-Redist.txt"
+)
 # PyTorch's output on the CPU for the CPU tests' inputs: see references/README.md.
 ONE_TILE_REFERENCE = REFERENCES / "realesrgan_x4plus_200x40.png"
 SEVERAL_TILES_REFERENCE = REFERENCES / "realesrgan_x4plus_600x40.png"
@@ -115,6 +118,28 @@ def test_the_engine_reports_ncnn_available_and_the_model_usable(
     assert model["status"] == "usable"
     assert "ncnn" in model["runtimes"]
     assert next(d for d in result["devices"] if d["id"] == "cpu")["status"] == "usable"
+
+
+def test_the_ncnn_package_reports_microsoft_s_terms_for_the_dlls_it_bundles(
+    start_engine: StartEngine, packages_dir: Path
+):
+    import_paths = install_ncnn(packages_dir)
+
+    response = start_engine(packages_dir, import_paths=import_paths).request(HELLO)
+
+    assert_valid(response, "EngineHelloResponse")
+    package = next(p for p in response["result"]["packages"] if p["id"] == "ncnn")
+    assert package["status"] == "ok"
+    license_id = package["license"]["id"]
+    assert set(license_id.split(" AND ")) == {
+        "BSD-3-Clause",
+        "BSD-2-Clause",
+        "Zlib",
+        "LicenseRef-Microsoft-VC-Redist",
+    }
+    texts = [Path(file).read_text(encoding="utf-8") for file in package["license"]["files"]]
+    # The same text as the App's entry for the Microsoft Visual C++ runtime.
+    assert MICROSOFT_VC_REDIST.read_text(encoding="utf-8") in texts
 
 
 def test_the_model_on_the_cpu_matches_pytorch_on_one_tile(

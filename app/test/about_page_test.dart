@@ -199,6 +199,50 @@ void main() {
     expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
   });
 
+  testWidgets('a Package license with the text of a bundled notice is listed '
+      'once, under the notice', (tester) async {
+    // The ncnn Runtime package carries Microsoft's terms for the Visual C++
+    // runtime DLLs it bundles, in the same text as the App's notice.
+    const notice = 'assets/licenses/Microsoft-VC-Redist.txt';
+    final folder = tempFolder();
+    final ncnnLicense = File('${folder.path}${Platform.pathSeparator}ncnn.txt')
+      ..writeAsStringSync('Tencent ncnn license text');
+    final microsoftTerms = File(
+      '${folder.path}${Platform.pathSeparator}Microsoft-VC-Redist.txt',
+    )..writeAsBytesSync(File(notice).readAsBytesSync());
+    await pumpAbout(
+      tester,
+      packages: [
+        {
+          'id': 'ncnn',
+          'version': '1.0.20261020',
+          'kind': 'runtime',
+          'license': {
+            'id':
+                'BSD-3-Clause AND BSD-2-Clause AND Zlib AND '
+                'LicenseRef-Microsoft-VC-Redist',
+            'files': [ncnnLicense.path, microsoftTerms.path],
+          },
+          'status': 'ok',
+        },
+      ],
+    );
+
+    await openThirdPartyLicenses(tester);
+    await tester.tap(find.text('ncnn'));
+    await letLicensesLoad(tester);
+
+    expect(find.textContaining('Tencent ncnn license text'), findsOneWidget);
+    expect(find.textContaining('Microsoft Corporation'), findsNothing);
+
+    // The window is wide enough for the package list to stay beside the
+    // licenses.
+    await tester.tap(find.text('Microsoft Visual C++ runtime'));
+    await letLicensesLoad(tester);
+
+    expect(find.textContaining('Microsoft Corporation'), findsOneWidget);
+  });
+
   testWidgets('a broken installed Package is still listed, its license '
       'unavailable', (tester) async {
     await pumpAbout(

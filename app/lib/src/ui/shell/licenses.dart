@@ -37,21 +37,31 @@ void registerLicenses() {
   registerFontLicense();
   LicenseRegistry.addLicense(() async* {
     for (final (packages, asset) in _bundledNotices) {
-      yield LicenseEntryWithLineBreaks(
-        packages,
-        // Read only when the license page opens: no need to keep them.
-        await rootBundle.loadString(asset, cache: false),
-      );
+      yield LicenseEntryWithLineBreaks(packages, await _bundledNotice(asset));
     }
   });
   LicenseRegistry.addLicense(() async* {
+    // A Package's copy of a bundled notice, such as the ncnn Runtime
+    // package's Microsoft terms, is listed once, under the notice.
+    final notices = {
+      for (final (_, asset) in _bundledNotices)
+        _comparable(await _bundledNotice(asset)),
+    };
     for (final license in await _packageLicenses()) {
-      yield LicenseEntryWithLineBreaks([
-        license.name,
-      ], license.text ?? _unavailable);
+      final text = license.text;
+      if (text != null && notices.contains(_comparable(text))) continue;
+      yield LicenseEntryWithLineBreaks([license.name], text ?? _unavailable);
     }
   });
 }
+
+// Read only when the license page opens: no need to keep them.
+Future<String> _bundledNotice(String asset) =>
+    rootBundle.loadString(asset, cache: false);
+
+/// [text] with the line endings and the surrounding white space that a copy
+/// may change made uniform.
+String _comparable(String text) => text.replaceAll('\r\n', '\n').trim();
 
 /// Opens the license page, with the licenses of the installed Packages that
 /// [engine] knows of (see [EngineCubit.packageLicenses]), each one that is
