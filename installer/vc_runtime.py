@@ -18,13 +18,9 @@ from pathlib import Path
 
 logger = logging.getLogger("build_payload")
 
-NOTICE = (
-    Path(__file__).resolve().parent.parent
-    / "app"
-    / "assets"
-    / "licenses"
-    / "Microsoft-VC-Redist.txt"
-)
+REPO = Path(__file__).resolve().parent.parent
+NOTICE = REPO / "app" / "assets" / "licenses" / "Microsoft-VC-Redist.txt"
+APP_EXE = REPO / "app" / "build" / "windows" / "x64" / "runner" / "Release" / "mintmancer.exe"
 # What the App's executable and its plugins import from the runtime.
 APP_RUNTIME = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
 # The Visual Studio whose license terms the notice holds, by its product line version
@@ -92,6 +88,32 @@ def find_visual_studio() -> Path:
             f"{licensed}: update it to this one's terms first"
         )
     return Path(instance["installationPath"])
+
+
+def linker_version(binary: Path) -> tuple[int, int]:
+    """The version of the linker that built the Windows executable or DLL `binary`, which is
+    that of its MSVC toolset, from its PE optional header."""
+    data = binary.read_bytes()
+    pe = int.from_bytes(data[0x3C:0x40], "little")
+    if data[:2] != b"MZ" or data[pe : pe + 4] != b"PE\0\0":
+        raise SystemExit(f"{binary.name} is not a Windows executable")
+    optional = pe + 4 + 20
+    return data[optional + 2], data[optional + 3]
+
+
+def check_app_toolset(redist: Redist, app_exe: Path) -> None:
+    """Fail unless `redist` is at least as new as the toolset that linked the App: an older
+    runtime than its toolset may not load it."""
+    if not app_exe.is_file():
+        raise SystemExit(f"{app_exe} is missing: run `flutter build windows --release` in app/")
+    built_with = linker_version(app_exe)
+    major, minor = (int(part) for part in redist.version.split(".")[:2])
+    if (major, minor) < built_with:
+        raise SystemExit(
+            f"{app_exe.name} was linked by MSVC {built_with[0]}.{built_with[1]}, newer than the "
+            f"Visual C++ runtime {redist.version} found: build the App with the Visual Studio "
+            "that vswhere finds as the newest one with the C++ tools"
+        )
 
 
 def copy_app_runtime(redist: Redist, target: Path) -> None:

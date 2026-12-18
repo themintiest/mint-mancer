@@ -105,3 +105,41 @@ def test_a_named_dll_that_doesnt_ship_fails(tmp_path: Path) -> None:
     )
     with pytest.raises(SystemExit, match=r"names \['concrt140.dll', 'msvcp140.dll'"):
         module.check_notice(notice, redist, out / "app", out / "python")
+
+
+def linked_by(path: Path, major: int, minor: int) -> Path:
+    """A Windows executable whose PE optional header names linker version major.minor."""
+    header = bytearray(0x40 + 4 + 20 + 4)
+    header[:2] = b"MZ"
+    header[0x3C:0x40] = (0x40).to_bytes(4, "little")
+    header[0x40:0x44] = b"PE\0\0"
+    header[0x40 + 24 : 0x40 + 26] = (0x20B).to_bytes(2, "little")
+    header[0x40 + 26] = major
+    header[0x40 + 27] = minor
+    path.write_bytes(bytes(header))
+    return path
+
+
+@pytest.mark.parametrize(("major", "minor"), [(14, 44), (14, 52)])
+def test_a_runtime_as_new_as_the_apps_toolset_is_taken(
+    tmp_path: Path, major: int, minor: int
+) -> None:
+    module = vc_runtime()
+    redist = module.redist_of(visual_studio(tmp_path / "vs"))
+    module.check_app_toolset(redist, linked_by(tmp_path / "mintmancer.exe", major, minor))
+
+
+def test_a_runtime_older_than_the_apps_toolset_fails(tmp_path: Path) -> None:
+    module = vc_runtime()
+    redist = module.redist_of(visual_studio(tmp_path / "vs"))
+    with pytest.raises(
+        SystemExit, match=r"linked by MSVC 14\.53, newer than the Visual C\+\+ runtime 14\.52"
+    ):
+        module.check_app_toolset(redist, linked_by(tmp_path / "mintmancer.exe", 14, 53))
+
+
+def test_a_missing_app_build_fails(tmp_path: Path) -> None:
+    module = vc_runtime()
+    redist = module.redist_of(visual_studio(tmp_path / "vs"))
+    with pytest.raises(SystemExit, match="flutter build windows --release"):
+        module.check_app_toolset(redist, tmp_path / "mintmancer.exe")

@@ -19,7 +19,8 @@ check would ignore `.pyc` files whose sources were copied with new times. The nc
 Runtime package's manifest then lists its `.pyc` files too, with their SHA-256. Last, the
 script starts the built Engine on the built Packages and upscales a small image on the CPU,
 and checks that the App's notice for the Visual C++ runtime names exactly the runtime DLLs
-that ship outside Packages.
+that ship outside Packages. The App's release build must exist: the runtime copied for it
+must be at least as new as the toolset that linked mintmancer.exe.
 
 Python is downloaded with a pinned SHA-256; `--downloads` names a folder to keep every
 download in for the next run. A payload already built is built again.
@@ -43,7 +44,15 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from PIL import Image
-from vc_runtime import NOTICE, check_notice, copy_app_runtime, find_visual_studio, redist_of
+from vc_runtime import (
+    APP_EXE,
+    NOTICE,
+    check_app_toolset,
+    check_notice,
+    copy_app_runtime,
+    find_visual_studio,
+    redist_of,
+)
 
 logger = logging.getLogger("build_payload")
 
@@ -349,6 +358,9 @@ def main() -> None:
     out: Path = args.out.resolve()
     downloads: Path = args.downloads.resolve()
 
+    # First, since it fails without the App's release build or with the wrong Visual Studio.
+    redist = redist_of(find_visual_studio())
+    check_app_toolset(redist, APP_EXE)
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -361,7 +373,6 @@ def main() -> None:
     precompile(python, out / "python", *import_paths(packages))
     list_bytecode(packages)
     check(python, packages)
-    redist = redist_of(find_visual_studio())
     copy_app_runtime(redist, out / "app")
     check_notice(NOTICE, redist, out / "app", out / "python")
     for part in ("python", "packages", "app"):
