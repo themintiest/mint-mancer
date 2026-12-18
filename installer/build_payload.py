@@ -13,8 +13,9 @@ The Packages are built by engine/scripts/build_runtime_packages.py and
 engine/scripts/build_model_packages.py, as in CI. Python and its site-packages, and the
 ncnn Runtime package's Python files, are precompiled with
 `--invalidation-mode unchecked-hash`: the Engine never writes bytecode, and a timestamp
-check would ignore `.pyc` files whose sources were copied with new times. Last, the script
-starts the built Engine on the built Packages and upscales a small image on the CPU.
+check would ignore `.pyc` files whose sources were copied with new times. The ncnn
+Runtime package's manifest then lists its `.pyc` files too, with their SHA-256. Last, the
+script starts the built Engine on the built Packages and upscales a small image on the CPU.
 
 Python is downloaded with a pinned SHA-256; `--downloads` names a folder to keep every
 download in for the next run. A payload already built is built again.
@@ -36,6 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from jsonschema import Draft202012Validator
 from PIL import Image
 
 logger = logging.getLogger("build_payload")
@@ -44,6 +46,7 @@ INSTALLER = Path(__file__).resolve().parent
 ENGINE = INSTALLER.parent / "engine"
 DEFAULT_OUT = INSTALLER / "build" / "payload"
 DEFAULT_DOWNLOADS = INSTALLER / "build" / "downloads"
+PACKAGE_SCHEMA = INSTALLER.parent / "protocol" / "package.schema.json"
 MODEL_PACKAGE = "realesrgan-x4plus"
 MODEL = "RealESRGAN_x4plus"
 
@@ -215,6 +218,33 @@ def precompile(python: Path, *folders: Path) -> None:
     )
 
 
+def list_bytecode(packages: Path) -> None:
+    """Add the `.pyc` files compiled into each Runtime package to its manifest, with their
+    SHA-256, so that it still lists every file the Package holds. Fails on any other file
+    the manifest doesn't list."""
+    validator = Draft202012Validator(json.loads(PACKAGE_SCHEMA.read_text(encoding="utf-8")))
+    for manifest_file in sorted(packages.glob("*/*/package.json")):
+        manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+        if manifest["kind"] != "runtime":
+            continue
+        folder = manifest_file.parent
+        listed = {entry["path"] for entry in manifest["files"]}
+        unlisted = sorted(
+            p.relative_to(folder).as_posix()
+            for p in folder.rglob("*")
+            if p.is_file() and p != manifest_file and p.relative_to(folder).as_posix() not in listed
+        )
+        strays = [p for p in unlisted if not (p.endswith(".pyc") and "/__pycache__/" in p)]
+        if strays:
+            raise SystemExit(f"{folder.name}: files its manifest doesn't list: {strays}")
+        manifest["files"] = sorted(
+            [*manifest["files"], *({"path": p, "sha256": sha256_of(folder / p)} for p in unlisted)],
+            key=lambda entry: entry["path"],
+        )
+        validator.validate(manifest)
+        manifest_file.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
 def size_of(folder: Path) -> int:
     return sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())
 
@@ -320,6 +350,7 @@ def main() -> None:
     packages = out / "packages"
     build_packages(packages, downloads)
     precompile(python, out / "python", *import_paths(packages))
+    list_bytecode(packages)
     check(python, packages)
     for part in ("python", "packages"):
         logger.info("%s: %.1f MB", part, size_of(out / part) / 1e6)

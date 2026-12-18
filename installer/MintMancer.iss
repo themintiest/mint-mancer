@@ -45,12 +45,12 @@ OutputBaseFilename=MintMancer-Setup
 Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "vietnamese"; MessagesFile: "languages\Vietnamese.isl"
 
+[CustomMessages]
+english.PythonInUse=Setup can't replace MintMancer's bundled Python in %1. Close any program that uses it, then run Setup again.
+vietnamese.PythonInUse=Trình cài đặt không thể thay thế Python đi kèm của MintMancer trong %1. Hãy đóng mọi chương trình đang dùng thư mục này rồi chạy lại trình cài đặt.
+
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
-
-[InstallDelete]
-; The bundled Python is replaced as a whole, so that no file of an earlier one stays.
-Type: filesandordirs; Name: "{app}\engine\python"
 
 [Files]
 Source: "{#AppBuild}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -72,3 +72,45 @@ Type: filesandordirs; Name: "{#AppData}\installing"
 Type: filesandordirs; Name: "{#AppData}\downloads"
 Type: filesandordirs; Name: "{#AppData}\logs"
 Type: filesandordirs; Name: "{#AppData}\work"
+; The bundled Python, with anything written into it after Setup.
+Type: filesandordirs; Name: "{app}\engine"
+
+[Code]
+// The bundled Python is replaced as a whole, so that no file of an earlier one stays. The
+// earlier one is moved aside before the files are copied and deleted once Setup has
+// finished; when Setup is cancelled or fails, it is moved back. Inno Setup's rollback
+// doesn't restore what [InstallDelete] deletes.
+var
+  PythonDir, OldPythonDir: String;
+  Installed: Boolean;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+begin
+  Result := '';
+  PythonDir := ExpandConstant('{app}\engine\python');
+  OldPythonDir := PythonDir + '.old';
+  if DirExists(OldPythonDir) then
+    DelTree(OldPythonDir, True, True, True);
+  if DirExists(PythonDir) and not RenameFile(PythonDir, OldPythonDir) then
+    Result := FmtMessage(CustomMessage('PythonInUse'), [PythonDir]);
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+  begin
+    Installed := True;
+    if DirExists(OldPythonDir) then
+      DelTree(OldPythonDir, True, True, True);
+  end;
+end;
+
+procedure DeinitializeSetup();
+begin
+  if not Installed and (OldPythonDir <> '') and DirExists(OldPythonDir) then
+  begin
+    if DirExists(PythonDir) then
+      DelTree(PythonDir, True, True, True);
+    RenameFile(OldPythonDir, PythonDir);
+  end;
+end;
