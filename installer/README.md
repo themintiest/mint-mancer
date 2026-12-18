@@ -28,7 +28,7 @@ iscc installer/MintMancer.iss
 
 `build_payload.py` downloads Python with a pinned SHA-256, installs the Engine and the dependencies `engine/uv.lock` pins into it, and builds the Packages with `engine/scripts/build_runtime_packages.py` and `engine/scripts/build_model_packages.py --runtimes ncnn`. It precompiles Python, its site-packages and the ncnn Runtime package's Python files with `compileall --invalidation-mode unchecked-hash`, since the Engine never writes bytecode. Then it starts the built Engine on the built Packages and upscales a small image on the CPU, and fails if that doesn't work. `--downloads <folder>` keeps its downloads for the next run (by default `build/downloads/`).
 
-The installer is written to `dist/MintMancer-Setup.exe`, unsigned.
+The installer is written to `dist/MintMancer-Setup.exe`, unsigned. CI builds it the same way in the `installer` job and uploads it, with its SHA-256 checksum in `MintMancer-Setup.exe.sha256`, as the `MintMancer-Setup` artifact.
 
 ## Checks
 
