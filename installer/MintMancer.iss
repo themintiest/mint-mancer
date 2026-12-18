@@ -9,7 +9,7 @@
 #if !FileExists(AppBuild + "\" + AppExe)
   #error The App's release build is missing: run `flutter build windows --release` in app/
 #endif
-#if !FileExists(Payload + "\python\python.exe")
+#if !FileExists(Payload + "\python\python.exe") || !FileExists(Payload + "\app\vcruntime140.dll")
   #error The payload is missing: run build_payload.py
 #endif
 #define AppVersion GetStringFileInfo(AppBuild + "\" + AppExe, "ProductVersion")
@@ -54,6 +54,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 
 [Files]
 Source: "{#AppBuild}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The Visual C++ runtime the App imports, next to mintmancer.exe.
+Source: "{#Payload}\app\*"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Payload}\python\*"; DestDir: "{app}\engine\python"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "{#Payload}\packages\*"; DestDir: "{#AppData}\packages"; Flags: ignoreversion recursesubdirs createallsubdirs
 

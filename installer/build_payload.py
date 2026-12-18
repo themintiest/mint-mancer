@@ -3,7 +3,9 @@
 - `python/`: a python-build-standalone CPython with the Engine and its locked dependencies
   installed by uv, installed next to the App as `engine/python/`;
 - `packages/`: the ncnn Runtime package and the RealESRGAN_x4plus Model package with its
-  ncnn weights only, pre-installed into `%LOCALAPPDATA%\\MintMancer\\packages\\`.
+  ncnn weights only, pre-installed into `%LOCALAPPDATA%\\MintMancer\\packages\\`;
+- `app/`: the Visual C++ runtime DLLs the App imports, from the newest Visual Studio with
+  the C++ tools (the one that builds the App), installed next to mintmancer.exe.
 
 Run it from engine/, in the Engine's development environment:
 
@@ -15,7 +17,9 @@ ncnn Runtime package's Python files, are precompiled with
 `--invalidation-mode unchecked-hash`: the Engine never writes bytecode, and a timestamp
 check would ignore `.pyc` files whose sources were copied with new times. The ncnn
 Runtime package's manifest then lists its `.pyc` files too, with their SHA-256. Last, the
-script starts the built Engine on the built Packages and upscales a small image on the CPU.
+script starts the built Engine on the built Packages and upscales a small image on the CPU,
+and checks that the App's notice for the Visual C++ runtime names exactly the runtime DLLs
+that ship outside Packages.
 
 Python is downloaded with a pinned SHA-256; `--downloads` names a folder to keep every
 download in for the next run. A payload already built is built again.
@@ -39,6 +43,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from PIL import Image
+from vc_runtime import NOTICE, check_notice, copy_app_runtime, find_visual_studio, redist_of
 
 logger = logging.getLogger("build_payload")
 
@@ -356,7 +361,10 @@ def main() -> None:
     precompile(python, out / "python", *import_paths(packages))
     list_bytecode(packages)
     check(python, packages)
-    for part in ("python", "packages"):
+    redist = redist_of(find_visual_studio())
+    copy_app_runtime(redist, out / "app")
+    check_notice(NOTICE, redist, out / "app", out / "python")
+    for part in ("python", "packages", "app"):
         logger.info("%s: %.1f MB", part, size_of(out / part) / 1e6)
     logger.info("Payload built in %s", out)
 
