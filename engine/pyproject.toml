@@ -20,6 +20,8 @@ dev = [
     "pyright>=1.1.414",
     "pytest>=8",
     "ruff>=0.17.6",
+    # installer/python_notices.py reads python-build-standalone's full build, a .tar.zst.
+    "zstandard>=0.25.0",
 ]
 # The ncnn wheel that scripts/build_runtime_packages.py builds the ncnn Runtime package from,
 # pinned here with its hashes. Never synced into the Engine's environment: the Engine finds

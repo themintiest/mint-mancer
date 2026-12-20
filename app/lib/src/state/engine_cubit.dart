@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:mintmancer/src/services/bundled_python_notices.dart';
 import 'package:mintmancer/src/services/device_choice.dart';
 import 'package:mintmancer/src/services/engine_supervisor.dart';
 import 'package:mintmancer/src/services/package_licenses.dart';
@@ -122,15 +123,20 @@ class EngineFailed extends EngineState {
 class EngineCubit extends Cubit<EngineState> {
   EngineCubit(this._supervisor) : super(_mirror(_supervisor.status)) {
     _packagesFolder = state.launch?.packagesFolder;
+    _python = state.launch?.python;
     _statuses = _supervisor.statuses.listen((status) {
       if (isClosed) return;
       emit(_mirror(status));
       _packagesFolder = state.launch?.packagesFolder ?? _packagesFolder;
+      _python = state.launch?.python ?? _python;
     });
   }
 
   /// The packages folder the App last started the Engine with, if any.
   String? _packagesFolder;
+
+  /// The Python the App last started the Engine with, if any.
+  String? _python;
 
   final EngineSupervisor _supervisor;
   late final StreamSubscription<EngineStatus> _statuses;
@@ -170,6 +176,15 @@ class EngineCubit extends Cubit<EngineState> {
         ),
         (_, final String folder) => readInstalledPackageLicenses(folder),
         _ => const [],
+      };
+
+  /// The notices for everything the bundled Python ships, for About: from
+  /// the notices file next to the Python the App last started the Engine
+  /// with. None before it has started one.
+  Future<List<PackageLicenseText>> bundledPythonNotices() async =>
+      switch (_python) {
+        final String python => readBundledPythonNotices(python),
+        null => const [],
       };
 
   /// Starts the Engine. See [EngineSupervisor.start].

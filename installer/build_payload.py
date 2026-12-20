@@ -18,9 +18,11 @@ ncnn Runtime package's Python files, are precompiled with
 check would ignore `.pyc` files whose sources were copied with new times. The ncnn
 Runtime package's manifest then lists its `.pyc` files too, with their SHA-256. Last, the
 script starts the built Engine on the built Packages and upscales a small image on the CPU,
-and checks that the App's notice for the Visual C++ runtime names exactly the runtime DLLs
-that ship outside Packages. The App's release build must exist: the runtime copied for it
-must be at least as new as the toolset that linked mintmancer.exe.
+checks that the App's notice for the Visual C++ runtime names exactly the runtime DLLs
+that ship outside Packages, and writes the notices for everything else the bundled Python
+ships into its folder, as `third-party-notices.json`, failing when a binary or a
+distribution there has none (python_notices.py). The App's release build must exist: the
+runtime copied for it must be at least as new as the toolset that linked mintmancer.exe.
 
 Python is downloaded with a pinned SHA-256; `--downloads` names a folder to keep every
 download in for the next run. A payload already built is built again.
@@ -44,6 +46,7 @@ from typing import Any
 
 from jsonschema import Draft202012Validator
 from PIL import Image
+from python_notices import generate, read_build_licenses, write_notices
 from vc_runtime import (
     APP_EXE,
     NOTICE,
@@ -84,9 +87,17 @@ PYTHON = Download(
     "cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
     "8eeb270d51cc9cd544cb6c314719f170b251859b61016ec7915494d016ef5932",
 )
+# The full build of the same Python, for its `licenses` folder only: the license of each
+# library linked into the Python that ships, which the install-only archive leaves out.
+PYTHON_FULL_BUILD = Download(
+    "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/"
+    "cpython-3.13.18%2B20261215-x86_64-pc-windows-msvc-pgo-full.tar.zst",
+    "3a46491073f9dfbd0174fc62cba52e0432e17becc531a5cb8e3502e9000540d8",
+)
 # What the Engine never uses: Tk and IDLE, turtle, pip and ensurepip (which install
-# packages), CPython's own test modules, and the headers and import libraries for building
-# extensions. Paths relative to the Python folder.
+# packages), TLS and SQLite (OpenSSL's and SQLite's DLLs and the modules that load them;
+# hashlib falls back to CPython's built-in hashes), CPython's own test modules, and the
+# headers and import libraries for building extensions. Paths relative to the Python folder.
 LEFT_OUT = (
     "include",
     "libs",
@@ -98,6 +109,12 @@ LEFT_OUT = (
     "Lib/turtle.py",
     "Lib/turtledemo",
     "DLLs/_tkinter.pyd",
+    "DLLs/_ssl.pyd",
+    "DLLs/_hashlib.pyd",
+    "DLLs/libssl-3-x64.dll",
+    "DLLs/libcrypto-3-x64.dll",
+    "DLLs/_sqlite3.pyd",
+    "DLLs/sqlite3.dll",
     "DLLs/tcl86t.dll",
     "DLLs/tk86t.dll",
 )
@@ -309,8 +326,18 @@ class Engine:
         self.process.wait(timeout=60)
 
 
+# Fails unless the built Python hashes without OpenSSL and can't load what was left out.
+LEFT_OUT_CHECK = """
+import hashlib, importlib.util
+assert hashlib.sha256(b"").hexdigest().startswith("e3b0c442"), "sha256"
+for name in ("_ssl", "_hashlib", "_sqlite3"):
+    assert importlib.util.find_spec(name) is None, name
+"""
+
+
 def check(python: Path, packages: Path) -> None:
     """Start the built Engine and upscale a small image with the Model on ncnn, on the CPU."""
+    run(python, "-I", "-c", LEFT_OUT_CHECK)
     with tempfile.TemporaryDirectory() as scratch_name:
         scratch = Path(scratch_name)
         Image.new("RGB", (16, 12), (40, 160, 90)).save(scratch / "input.png")
@@ -375,6 +402,10 @@ def main() -> None:
     check(python, packages)
     copy_app_runtime(redist, out / "app")
     check_notice(NOTICE, redist, out / "app", out / "python")
+    build_licenses = read_build_licenses(fetch(PYTHON_FULL_BUILD, downloads))
+    notices = generate(python.parent, build_licenses, redist.runtime_names())
+    write_notices(python.parent, notices)
+    logger.info("Notices for the bundled Python: %s", ", ".join(n.name for n in notices))
     for part in ("python", "packages", "app"):
         logger.info("%s: %.1f MB", part, size_of(out / part) / 1e6)
     logger.info("Payload built in %s", out)
