@@ -143,6 +143,95 @@ void main() {
     }
   });
 
+  /// Pumps the App on a fake Engine started as the App starts the Engine,
+  /// with the Python at [python], and opens About.
+  Future<void> pumpAboutWithPython(WidgetTester tester, String python) async {
+    tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
+    addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    await pumpApp(
+      tester,
+      engineProcessStarter(
+        environment: {
+          'LOCALAPPDATA': tempFolder().path,
+          'MINTMANCER_PACKAGES_DIR': tempFolder().path,
+          'MINTMANCER_ENGINE_PYTHON': python,
+        },
+        release: false,
+        readRuntimePackages: readRuntimePackages,
+        spawn: FakeEngine(
+          hello: helloResult(packages: const [], models: const []),
+        ).spawn,
+      ),
+      settle: false,
+    );
+    // Reading the packages folder is real I/O, outside the test's fake clock.
+    for (var i = 0; i < 20; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 10)),
+      );
+      await tester.pump();
+    }
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('navigation-rail')),
+        matching: find.text('About'),
+      ),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets('Third-party licenses lists the notices next to the bundled '
+      'Python', (tester) async {
+    final python = tempFolder();
+    final separator = Platform.pathSeparator;
+    File('${python.path}${separator}third-party-notices.json')
+        .writeAsStringSync(
+          jsonEncode({
+            'notices': [
+              {'name': 'Python', 'text': 'PSF license text'},
+              {'name': 'libffi', 'text': 'libffi license text'},
+              {'name': 'numpy', 'text': 'numpy license text'},
+            ],
+          }),
+        );
+    await pumpAboutWithPython(tester, '${python.path}${separator}python.exe');
+
+    await openThirdPartyLicenses(tester);
+
+    for (final (name, text) in [
+      ('Python', 'PSF license text'),
+      ('libffi', 'libffi license text'),
+      ('numpy', 'numpy license text'),
+    ]) {
+      await tester.tap(find.text(name));
+      await letLicensesLoad(tester);
+      expect(find.textContaining(text), findsOneWidget, reason: name);
+    }
+  });
+
+  for (final (problem, content) in [
+    ('missing', null),
+    ('malformed', '{not json'),
+    ('without notices', '{"notices": []}'),
+  ]) {
+    testWidgets('with the bundled Python’s notices file $problem, Python is '
+        'listed as unavailable', (tester) async {
+      final python = tempFolder();
+      final separator = Platform.pathSeparator;
+      if (content != null) {
+        File('${python.path}${separator}third-party-notices.json')
+            .writeAsStringSync(content);
+      }
+      await pumpAboutWithPython(tester, '${python.path}${separator}python.exe');
+
+      await openThirdPartyLicenses(tester);
+
+      await tester.tap(find.text('Python'));
+      await letLicensesLoad(tester);
+      expect(find.text('License file unavailable.'), findsOneWidget);
+    });
+  }
+
   testWidgets('Third-party licenses lists each installed Package’s license', (
     tester,
   ) async {
