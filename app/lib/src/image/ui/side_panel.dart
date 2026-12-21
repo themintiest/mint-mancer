@@ -1,10 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
-import 'package:mintmancer/src/state/image/upscale_cubit.dart';
-import 'package:mintmancer/src/state/image/upscale_state.dart';
-import 'package:mintmancer/src/ui/image/file_names.dart';
-import 'package:mintmancer/src/ui/image/job_footer.dart';
+import 'package:mintmancer/src/image/state/upscale_cubit.dart';
+import 'package:mintmancer/src/image/state/upscale_state.dart';
+import 'package:mintmancer/src/image/ui/file_names.dart';
+import 'package:mintmancer/src/image/ui/job_footer.dart';
 import 'package:mintmancer/src/ui/shell/engine_status_view.dart';
 
 /// The Image Workspace's side panel: the Device card pinned at the top, the

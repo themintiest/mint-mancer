@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
-import 'package:mintmancer/src/state/image/upscale_cubit.dart';
-import 'package:mintmancer/src/state/image/upscale_state.dart';
+import 'package:mintmancer/src/image/state/upscale_cubit.dart';
+import 'package:mintmancer/src/image/state/upscale_state.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
-import 'package:mintmancer/src/ui/image/discard_dialog.dart';
-import 'package:mintmancer/src/ui/image/result_export.dart';
+import 'package:mintmancer/src/image/ui/discard_dialog.dart';
+import 'package:mintmancer/src/image/ui/result_export.dart';
 import 'package:mintmancer/src/ui/shell/choose_image.dart';
 import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
 

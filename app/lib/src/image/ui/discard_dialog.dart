@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
-import 'package:mintmancer/src/state/image/upscale_cubit.dart';
-import 'package:mintmancer/src/state/image/upscale_state.dart';
-import 'package:mintmancer/src/ui/image/result_export.dart';
+import 'package:mintmancer/src/image/state/upscale_cubit.dart';
+import 'package:mintmancer/src/image/state/upscale_state.dart';
+import 'package:mintmancer/src/image/ui/result_export.dart';
 import 'package:mintmancer/src/ui/shell/dialogs.dart';
 
 enum _Choice { export, discard }

@@ -1,9 +1,9 @@
 import 'dart:math' as math;
 
-import 'package:mintmancer/src/services/image_facts.dart';
+import 'package:mintmancer/src/image/services/image_facts.dart';
 import 'package:mintmancer/src/state/job_queue_state.dart';
 
-export 'package:mintmancer/src/services/image_facts.dart'
+export 'package:mintmancer/src/image/services/image_facts.dart'
     show ImageFacts, ImageFormat;
 export 'package:mintmancer/src/state/job_queue_state.dart'
     show JobOutput, engineCrashedCode;

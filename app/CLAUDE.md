@@ -38,26 +38,27 @@ The shared run configuration `.run/MintMancer.run.xml` sets no environment varia
 
 ## Layout
 
-Code lives in `lib/src/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`: `ui` → `state` → `services` → `engine_client`, plus `l10n` and `theme` for `ui`. Import other App files as `package:mintmancer/...`. File names and where state types go (`<name>_state.dart`) are in `.claude/rules/code-organization.md`.
+Code lives in `lib/src/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. The shared modules form layers, `ui` → `state` → `services` → `engine_client`, plus `l10n` and `theme` for `ui`. Each Workspace is a slice, `lib/src/<workspace>/{ui,state,services}`, with the same layers inside it. Import other App files as `package:mintmancer/...`. File names and where state types go (`<name>_state.dart`) are in `.claude/rules/code-organization.md`.
 
 ### Workspaces
 
 Screens are grouped into one Workspace per Media type, reached from the navigation rail. See "Workspaces" in `.claude/rules/architecture.md` for the rules.
 
-- `lib/src/ui/shell/`: the rail, Settings, About and widgets shared by Workspaces.
-- `lib/src/ui/<workspace>/`: a Workspace's screens. Its entry widget, `<Workspace>Workspace` in `<workspace>_workspace.dart`, is the only file the shell imports.
-- `lib/src/state/<workspace>/`: a Workspace's Cubits and Blocs. Shared ones, such as the Job queue, sit directly in `lib/src/state/`.
+- `lib/src/<workspace>/ui/`: a Workspace's screens. Its entry widget, `<Workspace>Workspace` in `<workspace>_workspace.dart`, is the only file the shell imports.
+- `lib/src/<workspace>/state/`: a Workspace's Cubits and Blocs.
+- `lib/src/<workspace>/services/`: a Workspace's own plain-Dart services, such as the Image Workspace's image facts and regions.
+- `lib/src/ui/shell/`: the rail, Settings, About and widgets shared by Workspaces. Shared Cubits and Blocs, such as the Job queue, sit directly in `lib/src/state/`, and shared services in `lib/src/services/`.
 
 To add a Workspace (for example `video`):
 
 1. Add its name to `appWorkspaces` in `test/import_boundaries_test.dart` and to the Workspaces section of `.claude/rules/architecture.md`.
-2. Create `lib/src/ui/<workspace>/<workspace>_workspace.dart` with the entry widget, and `lib/src/state/<workspace>/` if it has its own state.
+2. Create `lib/src/<workspace>/ui/<workspace>_workspace.dart` with the entry widget, and `lib/src/<workspace>/state/` and `lib/src/<workspace>/services/` as it needs them.
 3. Add it to the rail in `ui/shell`, with its label in `l10n`.
 4. Move anything it shares with another Workspace into `ui/shell`, shared `state` or `services`; never import the other Workspace.
 
 ## State
 
-- State management is `flutter_bloc`. Use a **Cubit** by default, and a **Bloc** when the state needs explicit events or transitions. Cubits and Blocs go in `lib/src/state/`.
+- State management is `flutter_bloc`. Use a **Cubit** by default, and a **Bloc** when the state needs explicit events or transitions. Cubits and Blocs go in `lib/src/state/`, or in `lib/src/<workspace>/state/` when only one Workspace uses them.
 - `setState` is only for local UI state of one widget, such as a hover highlight or a text field's focus.
 - Business logic lives in Cubits, Blocs and `services`. Widgets render state and forward user input.
 - Cubits and Blocs receive their `services` through constructors, so tests can pass fakes.
@@ -76,4 +77,4 @@ To add a Workspace (for example `video`):
 
 - Widget tests pump the App with a fake Engine. See `.claude/rules/testing.md`.
 - The Engine's lifecycle is tested at `EngineSupervisor`'s interface (`test/engine_supervisor_test.dart`), against the same fake Engine on real time with short `EngineTimings`. See "Seam 3" in `.claude/rules/testing.md`.
-- `test/import_boundaries_test.dart` enforces the layering, the Workspace boundaries, generic file names, and the no-network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.
+- `test/import_boundaries_test.dart` enforces the layering, the Workspace slices and their boundaries, that no import cycle runs through the shell, generic file and folder names, and the no-network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.
