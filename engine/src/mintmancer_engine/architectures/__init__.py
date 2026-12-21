@@ -6,6 +6,7 @@ tiles.
 """
 
 from mintmancer_engine.architectures.contract import (
+    Cancelled,
     Context,
     DeviceFacts,
     Image,
@@ -24,6 +25,7 @@ from mintmancer_engine.devices import DeviceReason
 __all__ = [
     "REGISTRY",
     "RUNTIME_CHECKS",
+    "Cancelled",
     "Context",
     "DeviceFacts",
     "DeviceReason",

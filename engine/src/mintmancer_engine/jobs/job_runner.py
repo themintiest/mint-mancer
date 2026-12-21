@@ -11,8 +11,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
-from mintmancer_engine.architectures import OutOfMemory
-from mintmancer_engine.image_upscaling import Cancelled
+from mintmancer_engine.architectures import Cancelled, ImageUpscaler, OutOfMemory
 from mintmancer_engine.imaging import UnreadableImage
 from mintmancer_engine.jobs.availability import Availability
 from mintmancer_engine.jobs.job_request import ModelUnavailable, PreparedJob, prepare_job
@@ -115,6 +114,21 @@ class JobRunner:
         finished(outcome)
 
 
+def _load_once(load: Callable[[], ImageUpscaler]) -> Callable[[], ImageUpscaler]:
+    """The Job's loader, which the Task's code may call at most once. A second call is a
+    programming error: it raises RuntimeError, and the Job fails as `internal`."""
+    called = False
+
+    def load_upscaler() -> ImageUpscaler:
+        nonlocal called
+        if called:
+            raise RuntimeError("programming error: the Job's loader was already called")
+        called = True
+        return load()
+
+    return load_upscaler
+
+
 def _outcome(job: PreparedJob, models: ModelCache, report: ReportProgress) -> JobOutcome:
     logger.info(
         "Job %s: %s -> %s with %s on %s, Runtime %s",
@@ -131,7 +145,7 @@ def _outcome(job: PreparedJob, models: ModelCache, report: ReportProgress) -> Jo
             output_path=job.output_path,
             model=job.model,
             device=job.device,
-            load_upscaler=lambda: models.upscaler(job.model, job.device),
+            load_upscaler=_load_once(lambda: models.upscaler(job.model, job.device)),
             report=lambda done, total: report(job.id, done, total),
             cancel=job.cancel,
         )

@@ -17,6 +17,7 @@ from typing import Literal
 import numpy as np
 
 from mintmancer_engine.architectures import (
+    Cancelled,
     Context,
     DeviceFacts,
     Image,
@@ -42,10 +43,6 @@ OUTPUT_FORMATS: dict[str, OutputFormat] = {"png": "png", "same_as_input": "same_
 # The longest side of a Preview, in pixels.
 PREVIEW_MAX_SIDE = 4096
 _PARAMS = {"target_scale", "output_format"}
-
-
-class Cancelled(Exception):
-    """The Job was cancelled."""
 
 
 class JobContext:

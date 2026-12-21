@@ -3,7 +3,6 @@
 from mintmancer_engine.image_upscaling.image_upscaling_job import (
     OUTPUT_FORMATS,
     PREVIEW_MAX_SIDE,
-    Cancelled,
     ImageUpscalingJob,
     JobContext,
     OutputFormat,
@@ -15,7 +14,6 @@ from mintmancer_engine.image_upscaling.image_upscaling_job import (
 __all__ = [
     "OUTPUT_FORMATS",
     "PREVIEW_MAX_SIDE",
-    "Cancelled",
     "ImageUpscalingJob",
     "JobContext",
     "OutputFormat",

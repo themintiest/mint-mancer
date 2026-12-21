@@ -47,8 +47,8 @@ Imports point downward only. Each side has a static check that reads the source 
 
 ### Tasks
 
-- Every `job.run` names its Task. `jobs` picks the code for a Job from one plain mapping of Task id to implementation; it does not branch on the Task elsewhere.
-- `jobs` owns the Model cache and hands each Job's Task code a loader for the Job's `ImageUpscaler`. The Task's code calls it at most once, when it is ready to upscale (after reading its input), and never once the Job is cancelled; it never deals with caching or weights.
+- Every `job.run` names its Task. `jobs` picks the code for a Job from one plain mapping of Task id to implementation, in `jobs/tasks.py`; it does not branch on the Task elsewhere. That mapping is the one file of `jobs` that imports a Task package (`image_upscaling` today), and it imports only the Task's `prepare`. What every Task shares, such as `Cancelled`, lives in `architectures`.
+- `jobs` owns the Model cache and hands each Job's Task code a loader for the Job's `ImageUpscaler`. The Task's code calls it at most once, when it is ready to upscale (after reading its input), and never once the Job is cancelled; it never deals with caching or weights. A second call is a programming error: the loader raises `RuntimeError`, and the Job fails as `internal`.
 - Adding a Task means a new entry in that mapping, plus new sibling modules in the map above when the Task needs them. `image_upscaling` belongs to the Image Upscaling Task, and `architectures` is shared by the upscaling Tasks; another Task gets its own modules instead of a branch inside them.
 - The Engine knows nothing about Workspaces. It deals in Tasks and their Media types only.
 
@@ -88,6 +88,7 @@ lib/src/services/              shared services
 
   No layer is skipped: a Workspace's `ui` never imports `services`, its own or the shared ones. `<workspace>/services` is plain Dart, like `services`.
 - A Workspace imports only itself and shared code, never another Workspace. Code two Workspaces need goes in `ui/shell`, shared `state` or `services`.
+- `lib/main.dart`, the App's entry point, imports shared code and `ui/shell` only, never Workspace code (not even an entry widget).
 - Shared code imports no Workspace code, with one exception: `ui/shell` may import a Workspace's **entry widget**, which is the file `<workspace>/ui/<workspace>_workspace.dart` (for example `image/ui/image_workspace.dart`, defining `ImageWorkspace`). It is identified by that path.
 - No import cycle runs through the shell. A Workspace file may not import a shell file from which, by following shell imports, Workspace code can be reached (today `app_shell.dart` and `mintmancer_app.dart`). The test follows the chain, and a failure prints it.
 - Shared code knows Workspace ids (`WorkspaceId`), never Workspace code. The shell decides which Workspace receives a dropped or picked file, by its file type.

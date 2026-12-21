@@ -291,6 +291,39 @@ List<String> shellCycleViolations(
   ];
 }
 
+/// Imports of Workspace code from the App's entry point, `lib/main.dart`, and
+/// any other file in lib/ outside lib/src/. Takes each file's path relative to
+/// lib/ and the URIs it imports. The entry point builds the App from shared
+/// code and the shell, which reaches each Workspace through its entry widget,
+/// so it imports no Workspace file, the entry widget included.
+List<String> entryPointViolations(
+  Map<String, Iterable<String>> importsByLibPath, {
+  Set<String> workspaces = appWorkspaces,
+}) => [
+  for (final MapEntry(key: path, value: uris) in importsByLibPath.entries)
+    for (final uri in uris)
+      if (_srcPathOfImport(uri) ?? _srcPathOfRelativeImport(uri)
+          case final target?)
+        if (_workspaceOf(target, workspaces) case final workspace?)
+          "$path -> $uri: the entry point imports the '$workspace' "
+              'Workspace; reach it through ui/$shellFolder',
+];
+
+/// `src/image/ui/x.dart`, imported relative to lib/ -> `image/ui/x.dart`.
+String? _srcPathOfRelativeImport(String uri) {
+  const prefix = 'src/';
+  return uri.startsWith(prefix) ? uri.substring(prefix.length) : null;
+}
+
+/// `lib/main.dart` -> `main.dart`; files under lib/src/ -> null.
+String? _entryPointPathOfFile(String path) {
+  final normalized = path.replaceAll(r'\', '/');
+  if (_srcPathOfFile(normalized) != null) return null;
+  const marker = 'lib/';
+  final start = normalized.indexOf(marker);
+  return start < 0 ? null : normalized.substring(start + marker.length);
+}
+
 Iterable<String> _imports(File file) =>
     _importPattern.allMatches(file.readAsStringSync()).map((m) => m.group(1)!);
 
@@ -317,6 +350,51 @@ void main() {
 
   test('no import cycle runs through the shell', () {
     expect(shellCycleViolations(importsBySrcPath), isEmpty);
+  });
+
+  test('lib/main.dart imports shared code and the shell, no Workspace', () {
+    final importsByEntryPoint = {
+      for (final f in libFiles)
+        ?_entryPointPathOfFile(f.path): _imports(f).toList(),
+    };
+    expect(importsByEntryPoint.keys, contains('main.dart'));
+    expect(entryPointViolations(importsByEntryPoint), isEmpty);
+  });
+
+  group('the entry point check', () {
+    // A planted main.dart; `video` stands in for a second Workspace.
+    const planted = {'image', 'video'};
+    const src = 'package:mintmancer/src';
+
+    List<String> check(List<String> imports) =>
+        entryPointViolations({'main.dart': imports}, workspaces: planted);
+
+    test('passes shared code and the shell', () {
+      expect(
+        check([
+          'package:flutter/material.dart',
+          '$src/engine_client/engine_process.dart',
+          '$src/services/engine_supervisor.dart',
+          '$src/state/job_queue_cubit.dart',
+          '$src/ui/shell/mintmancer_app.dart',
+          '$src/l10n/generated/app_localizations.dart',
+          '$src/theme/app_theme.dart',
+        ]),
+        isEmpty,
+      );
+    });
+
+    test('fails Workspace code, the entry widget included', () {
+      expect(
+        check([
+          '$src/video/ui/video_workspace.dart',
+          '$src/video/state/frames_cubit.dart',
+          '$src/image/services/image_facts.dart',
+          'src/image/state/upscale_cubit.dart',
+        ]),
+        hasLength(4),
+      );
+    });
   });
 
   group('the layout and import checks', () {
