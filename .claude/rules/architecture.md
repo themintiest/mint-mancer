@@ -52,32 +52,46 @@ Imports point downward only. Each side has a static check that reads the source 
 - Adding a Task means a new entry in that mapping, plus new sibling modules in the map above when the Task needs them. `image_upscaling` belongs to the Image Upscaling Task, and `architectures` is shared by the upscaling Tasks; another Task gets its own modules instead of a branch inside them.
 - The Engine knows nothing about Workspaces. It deals in Tasks and their Media types only.
 
-**App** (`app/test/import_boundaries_test.dart`), modules are folders under `lib/src/`:
+**App** (`app/test/import_boundaries_test.dart`). Every folder at the top of `lib/src/` is either a shared module or a Workspace's slice. The shared modules form layers:
 
 ```text
 ui ──► state ──► services ──► engine_client
 ui ──► l10n, theme
 ```
 
-- `state` holds every Cubit and Bloc and their state types, and nothing else.
+- `state` holds every shared Cubit and Bloc and their state types, and nothing else. A Workspace's own Cubits and Blocs live in its slice's `state/`.
 - `services` and `engine_client` are plain Dart, with no Flutter or `flutter_bloc` imports.
 - Only `engine_client` starts processes and speaks JSON-RPC.
+- `package_downloads` is reserved for the Package download module: a shared, plain-Dart module next to `engine_client`, imported only by `services`, and the App's only exemption from the network ban. The task that creates it adds it to the map.
 
 ### Workspaces
 
 The App has one Workspace per Media type. Only the Image Workspace exists today.
 
 ```text
-lib/src/ui/shell/          shared shell: navigation rail, Settings, About, shared widgets
-lib/src/ui/<workspace>/    one Workspace's screens
-lib/src/state/<workspace>/ one Workspace's Cubits and Blocs
-lib/src/state/             shared Cubits and Blocs (for example the Job queue), directly in the folder
+lib/src/<workspace>/ui/        one Workspace's screens
+lib/src/<workspace>/state/     one Workspace's Cubits and Blocs
+lib/src/<workspace>/services/  one Workspace's plain-Dart services
+lib/src/ui/shell/              shared shell: navigation rail, Settings, About, shared widgets
+lib/src/state/                 shared Cubits and Blocs (for example the Job queue), directly in the folder
+lib/src/services/              shared services
 ```
 
-- A Workspace never imports another Workspace's `ui` or `state` code. Code two Workspaces need goes in `ui/shell`, shared `state`, or `services`.
-- Shared code imports no Workspace code, with one exception: `ui/shell` may import a Workspace's **entry widget**, which is the file `ui/<workspace>/<workspace>_workspace.dart` (for example `ui/image/image_workspace.dart`, defining `ImageWorkspace`). It is identified by that path.
-- Every folder in `ui/` is `shell` or a Workspace, and every folder in `state/` is a Workspace.
-- `import_boundaries_test.dart` enforces this from its `appWorkspaces` list. To add a Workspace, add its name there and to the first line of this section in the same change.
+- A Workspace's slice holds only `ui/`, `state/` and `services/`. Shared `ui` is `ui/shell/`, and shared `state` holds no folders.
+- Inside a slice, imports point down as they do in the shared layers. A slice layer may import its own layer, the same Workspace's layer just below it, and these shared modules:
+
+  | From | May import |
+  |---|---|
+  | `<workspace>/ui` | `<workspace>/state`, `ui/shell`, `state`, `l10n`, `theme` |
+  | `<workspace>/state` | `<workspace>/services`, `state`, `services` |
+  | `<workspace>/services` | `services`, `engine_client` |
+
+  No layer is skipped: a Workspace's `ui` never imports `services`, its own or the shared ones. `<workspace>/services` is plain Dart, like `services`.
+- A Workspace imports only itself and shared code, never another Workspace. Code two Workspaces need goes in `ui/shell`, shared `state` or `services`.
+- Shared code imports no Workspace code, with one exception: `ui/shell` may import a Workspace's **entry widget**, which is the file `<workspace>/ui/<workspace>_workspace.dart` (for example `image/ui/image_workspace.dart`, defining `ImageWorkspace`). It is identified by that path.
+- No import cycle runs through the shell. A Workspace file may not import a shell file from which, by following shell imports, Workspace code can be reached (today `app_shell.dart` and `mintmancer_app.dart`). The test follows the chain, and a failure prints it.
+- Shared code knows Workspace ids (`WorkspaceId`), never Workspace code. The shell decides which Workspace receives a dropped or picked file, by its file type.
+- `import_boundaries_test.dart` enforces this from its `allowedImports` map and `appWorkspaces` list. To add a Workspace, add its name to `appWorkspaces` and to the first line of this section in the same change.
 
 ### Colors
 

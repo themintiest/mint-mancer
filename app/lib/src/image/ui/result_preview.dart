@@ -6,10 +6,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
-import 'package:mintmancer/src/state/image/full_resolution_cubit.dart';
-import 'package:mintmancer/src/state/image/upscale_state.dart';
+import 'package:mintmancer/src/image/state/full_resolution_cubit.dart';
+import 'package:mintmancer/src/image/state/upscale_state.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
-import 'package:mintmancer/src/ui/image/preview_controls.dart';
+import 'package:mintmancer/src/image/ui/preview_controls.dart';
 
 /// The finished result beside the original: a split slider with "Before" on
 /// the left and "After" on the right, which zoom and pan together.

@@ -2,9 +2,10 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:mintmancer/src/services/image_regions.dart';
+import 'package:mintmancer/src/image/services/image_regions.dart';
 
-export 'package:mintmancer/src/services/image_regions.dart' show ImageRegion;
+export 'package:mintmancer/src/image/services/image_regions.dart'
+    show ImageRegion;
 
 /// The part of a result's full-size output that the Preview shows from 100%
 /// zoom, in place of the Preview copy. Null until a part is read.

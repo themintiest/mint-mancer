@@ -5,7 +5,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/incoming_files_cubit.dart';
 import 'package:mintmancer/src/state/navigation_cubit.dart';
-import 'package:mintmancer/src/ui/image/image_workspace.dart';
+import 'package:mintmancer/src/image/ui/image_workspace.dart';
 import 'package:mintmancer/src/ui/shell/about_page.dart';
 import 'package:mintmancer/src/ui/shell/choose_image.dart';
 import 'package:mintmancer/src/ui/shell/navigation_rail.dart';
