@@ -1,4 +1,4 @@
-"""The Model cache: the one Model the Engine keeps loaded between Jobs.
+"""The Model cache: the one Model the Engine keeps loaded between Jobs, whatever their Task.
 
 Loading a Model reads its weights and moves them to the Device, so the ImageUpscaler of the
 last Job stays loaded. A Job with the same Model on the same Device uses it as it is; a Job

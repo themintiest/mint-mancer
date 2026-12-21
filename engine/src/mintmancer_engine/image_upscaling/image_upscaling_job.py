@@ -3,7 +3,8 @@
 It reads the image, runs it through the Model's ImageUpscaler, resamples from the Native
 scale to the Target scale and writes the output and its Preview. It provides the Job's
 progress and cancellation context, and knows nothing about how an implementation does its
-work. The ImageUpscaler comes from the Model cache, which keeps it loaded for later Jobs.
+work. It loads the Model's ImageUpscaler through the loader that `jobs` gives it, once the
+image has been read, so a Job whose image can't be read never loads a Model.
 """
 
 import contextlib
@@ -22,7 +23,6 @@ from mintmancer_engine.architectures import (
     ImageUpscaler,
     Model,
 )
-from mintmancer_engine.image_upscaling.model_cache import ModelCache
 from mintmancer_engine.imaging import (
     ImageFormat,
     Pixels,
@@ -42,9 +42,6 @@ OUTPUT_FORMATS: dict[str, OutputFormat] = {"png": "png", "same_as_input": "same_
 # The longest side of a Preview, in pixels.
 PREVIEW_MAX_SIDE = 4096
 _PARAMS = {"target_scale", "output_format"}
-
-# The Engine's Model cache. Jobs run one at a time, so one cache serves them all.
-_MODELS = ModelCache()
 
 
 class Cancelled(Exception):
@@ -125,6 +122,7 @@ class ImageUpscalingJob:
         output_path: Path,
         model: Model,
         device: DeviceFacts,
+        load_upscaler: Callable[[], ImageUpscaler],
         report: ReportProgress,
         cancel: threading.Event,
     ) -> Path:
@@ -132,14 +130,16 @@ class ImageUpscalingJob:
 
         Colour and alpha each go through the Model; together they make the Job's progress.
         A Job that fails or is cancelled leaves neither the output nor the Preview behind.
-        Raises WeightsMismatch when the Model's weights don't match their checksum.
+        `load_upscaler` is called at most once, after the image is read and never once the
+        Job is cancelled; what it raises propagates.
         """
         ctx = JobContext(device, report, cancel)
         ctx.raise_if_cancelled()
         source = read_image(input_path)
         height, width = source.color.shape[:2]
 
-        upscaler = _MODELS.upscaler(model, device)
+        ctx.raise_if_cancelled()
+        upscaler = load_upscaler()
         ctx.raise_if_cancelled()
         passes = 1 if source.alpha is None else 2
         color = upscaler.upscale(source.color, _PassContext(ctx, 0, passes))

@@ -147,6 +147,41 @@ def test_a_model_is_checked_again_when_a_later_job_asks_for_it(
         assert_job_failed(response, "model_unavailable")
 
 
+def test_a_job_whose_image_is_unreadable_neither_loads_its_model_nor_replaces_the_loaded_one(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """The image is read before the Model is loaded, so a Job that can't read it leaves the
+    Model cache as it was."""
+    write_image(tmp_path / "input.png", 40, 30)
+    (tmp_path / "broken.png").write_bytes(b"not an image at all")
+    engine = start_engine_with_fake()
+    _, response = run_job(engine, job_run(tmp_path, 1, model="fake_x2"))
+    assert_valid(response, "JobRunResponse")
+
+    _, failed = run_job(
+        engine, job_run(tmp_path, 2, model="fake_x4", target_scale=4, input_name="broken.png")
+    )
+    assert_job_failed(failed, "unsupported_input")
+    _, response = run_job(engine, job_run(tmp_path, 3, model="fake_x2"))
+
+    assert_valid(response, "JobRunResponse")
+    assert loads(engine, "fake_x4") == 0
+    assert loads(engine, "fake_x2") == 1
+    assert engine.log().count("Model fake_x2 is already loaded on cpu") == 1
+
+
+def test_an_unreadable_image_is_reported_before_its_models_weights_are_checked(
+    start_engine_with_fake: StartEngine, tampered_packages: Path, tmp_path: Path
+):
+    (tmp_path / "input.png").write_bytes(b"not an image at all")
+    engine = start_engine_with_fake(packages=tampered_packages)
+
+    _, response = run_job(engine, job_run(tmp_path, model="fake_x2"))
+
+    assert_job_failed(response, "unsupported_input")
+    assert not [line for line in engine.log().splitlines() if "checksum" in line]
+
+
 def test_a_second_job_with_the_same_model_and_device_does_not_load_it_again(
     start_engine_with_fake: StartEngine, tmp_path: Path
 ):
