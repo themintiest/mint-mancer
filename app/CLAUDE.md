@@ -77,4 +77,4 @@ To add a Workspace (for example `video`):
 
 - Widget tests pump the App with a fake Engine. See `.claude/rules/testing.md`.
 - The Engine's lifecycle is tested at `EngineSupervisor`'s interface (`test/engine_supervisor_test.dart`), against the same fake Engine on real time with short `EngineTimings`. See "Seam 3" in `.claude/rules/testing.md`.
-- `test/import_boundaries_test.dart` enforces the layering, the Workspace slices and their boundaries, that no import cycle runs through the shell, generic file and folder names, and the no-network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.
+- `test/import_boundaries_test.dart` enforces the layering, the Workspace slices and their boundaries, that `lib/main.dart` imports no Workspace code, that no import cycle runs through the shell, generic file and folder names, and the no-network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.

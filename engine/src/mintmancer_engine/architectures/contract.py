@@ -71,6 +71,10 @@ class Context(Protocol):
         ...
 
 
+class Cancelled(Exception):
+    """The Job was cancelled: what `Context.raise_if_cancelled` raises."""
+
+
 class OutOfMemory(Exception):
     """The Device ran out of memory, after any back-off the implementation does itself."""
 

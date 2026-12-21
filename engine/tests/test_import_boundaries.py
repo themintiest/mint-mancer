@@ -38,6 +38,13 @@ ALLOWED_IMPORTS: dict[str, set[str]] = {
     "logs": set(),
 }
 
+# The Task packages: each holds one Task's code (`video_upscaling` joins when it exists).
+# `jobs` reaches a Task only through the Task mapping, `jobs/tasks.py`, and only its
+# `prepare`, so the rest of `jobs` stays the same for every Task.
+TASK_PACKAGES = {"image_upscaling"}
+TASK_MAPPING = Path("jobs") / "tasks.py"
+TASK_MAPPING_MAY_IMPORT = {"prepare"}
+
 # Only these Engine modules may import torch, and only these ncnn.
 TORCH_ALLOWED = {"architectures", "devices"}
 NCNN_ALLOWED = {"architectures"}
@@ -116,6 +123,64 @@ def test_engine_modules_import_only_downward():
             if target not in ALLOWED_IMPORTS.get(owner, set()):
                 violations.append(f"{path.relative_to(ENGINE)}: {owner} -> {target}")
     assert not violations, "Imports against the layer direction:\n" + "\n".join(violations)
+
+
+def task_package_imports(path: Path, relative: Path) -> list[str]:
+    """The imports of a Task package in `path`, a file of `jobs` at `relative` below the
+    package, that break the rule: any in a file other than the Task mapping, and in the
+    mapping any but `from <Task package> import prepare`."""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    violations: list[str] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            targets = [(alias.name, None) for alias in node.names]
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            targets = [(node.module, {alias.name for alias in node.names})]
+        else:
+            continue
+        for module, names in targets:
+            if engine_module_of(module) not in TASK_PACKAGES:
+                continue
+            if relative == TASK_MAPPING and names is not None:
+                if names <= TASK_MAPPING_MAY_IMPORT:
+                    continue
+                violations.append(f"{relative}: {module} {sorted(names)}")
+            else:
+                violations.append(f"{relative}: {module}")
+    return violations
+
+
+def test_jobs_imports_a_task_package_only_through_the_task_mapping():
+    assert TASK_PACKAGES <= ALLOWED_IMPORTS.keys()
+    violations = [
+        line
+        for owner, path in source_files()
+        if owner == "jobs"
+        for line in task_package_imports(path, path.relative_to(SOURCE))
+    ]
+    assert not violations, (
+        f"Only {TASK_MAPPING.as_posix()} may import a Task package, and only "
+        f"{sorted(TASK_MAPPING_MAY_IMPORT)}:\n" + "\n".join(violations)
+    )
+
+
+def test_the_task_package_check_fails_other_imports(tmp_path: Path):
+    cases = {
+        "from mintmancer_engine.image_upscaling import prepare\n": [],
+        "from mintmancer_engine.image_upscaling import JobContext\n": [TASK_MAPPING],
+        "from mintmancer_engine.image_upscaling import prepare, JobContext\n": [TASK_MAPPING],
+        "import mintmancer_engine.image_upscaling\n": [TASK_MAPPING],
+        "from mintmancer_engine.image_upscaling.image_upscaling_job import prepare\n": [],
+    }
+    other = Path("jobs") / "job_runner.py"
+    for index, (source, failing) in enumerate(cases.items()):
+        path = tmp_path / f"planted_{index}.py"
+        path.write_text(source, encoding="utf-8")
+        failed = [r for r in (TASK_MAPPING, other) if task_package_imports(path, r)]
+        assert failed == [*failing, other], source
+    fine = tmp_path / "fine.py"
+    fine.write_text("from mintmancer_engine.architectures import Cancelled\n", encoding="utf-8")
+    assert task_package_imports(fine, other) == []
 
 
 def test_only_architectures_and_devices_import_torch():

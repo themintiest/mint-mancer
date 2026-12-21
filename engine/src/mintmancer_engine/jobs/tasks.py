@@ -17,6 +17,7 @@ class TaskRun(Protocol):
     cache, and raises WeightsMismatch when the Model's weights don't match their checksum.
     The Task calls it at most once, when it is ready to upscale (after reading its input,
     so that a Job with unreadable input loads nothing), and never once the Job is cancelled.
+    A second call raises RuntimeError, a programming error: the Job fails as `internal`.
     """
 
     def __call__(
