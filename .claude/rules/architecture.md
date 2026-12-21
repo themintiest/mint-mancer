@@ -29,8 +29,8 @@ Imports point downward only. Each side has a static check that reads the source 
 | Module | May import |
 |---|---|
 | `rpc` (stdio framing, dispatch, schema validation) | `jobs` |
-| `jobs` (`job.run` / `job.cancel`, the Task mapping, which Runtimes and Models are usable, mapping errors to protocol codes) | `image_upscaling`, `architectures`, `imaging`, `devices`, `packages` |
-| `image_upscaling` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation, and the Model cache, which checks a Model's weights checksum before loading it) | `architectures`, `imaging` |
+| `jobs` (`job.run` / `job.cancel`, the Task mapping, which Runtimes and Models are usable, the Model cache, which checks a Model's weights checksum before loading it, mapping errors to protocol codes) | `image_upscaling`, `architectures`, `imaging`, `devices`, `packages` |
+| `image_upscaling` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation; loads its `ImageUpscaler` through the loader that `jobs` hands it, once the image is read) | `architectures`, `imaging` |
 | `architectures` (shared by every upscaling Task: the upscaling contracts, their adapters, such as `tiled()`, which logs each image's tiling and peak memory, the registry, every implementation, and the Runtime checks, one usability check per Runtime) | `devices` |
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
 | `devices` (Device detection: hardware facts with no Runtime's requirements in them, the Vulkan probe, the Engine's own Vulkan instance, free-memory snapshots, readings of the memory the Engine itself uses: its commit charge and its `heapUsage` of a GPU) | nothing |
@@ -48,6 +48,7 @@ Imports point downward only. Each side has a static check that reads the source 
 ### Tasks
 
 - Every `job.run` names its Task. `jobs` picks the code for a Job from one plain mapping of Task id to implementation; it does not branch on the Task elsewhere.
+- `jobs` owns the Model cache and hands each Job's Task code a loader for the Job's `ImageUpscaler`. The Task's code calls it at most once, when it is ready to upscale (after reading its input), and never once the Job is cancelled; it never deals with caching or weights.
 - Adding a Task means a new entry in that mapping, plus new sibling modules in the map above when the Task needs them. `image_upscaling` belongs to the Image Upscaling Task, and `architectures` is shared by the upscaling Tasks; another Task gets its own modules instead of a branch inside them.
 - The Engine knows nothing about Workspaces. It deals in Tasks and their Media types only.
 

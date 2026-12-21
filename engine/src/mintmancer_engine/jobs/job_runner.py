@@ -1,4 +1,5 @@
-"""The Job runner: one Job at a time on a worker thread, and failures mapped to protocol codes.
+"""The Job runner: one Job at a time on a worker thread, its Model from the Model cache, and
+failures mapped to protocol codes.
 
 Failures are mapped here to the protocol's error codes; the modules below raise their own
 exceptions.
@@ -11,10 +12,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mintmancer_engine.architectures import OutOfMemory
-from mintmancer_engine.image_upscaling import Cancelled, WeightsMismatch
+from mintmancer_engine.image_upscaling import Cancelled
 from mintmancer_engine.imaging import UnreadableImage
 from mintmancer_engine.jobs.availability import Availability
 from mintmancer_engine.jobs.job_request import ModelUnavailable, PreparedJob, prepare_job
+from mintmancer_engine.jobs.model_cache import ModelCache, WeightsMismatch
 
 logger = logging.getLogger(__name__)
 
@@ -50,10 +52,14 @@ type JobOutcome = JobSucceeded | JobFailed
 
 
 class JobRunner:
-    """Runs one Job at a time on a worker thread and cancels it on request."""
+    """Runs one Job at a time on a worker thread and cancels it on request.
+
+    It holds the Engine's Model cache: Jobs run one at a time, so one cache serves them all.
+    """
 
     def __init__(self, availability: Availability) -> None:
         self._availability = availability
+        self._models = ModelCache()
         self._lock = threading.Lock()
         self._current: PreparedJob | None = None
         self._thread: threading.Thread | None = None
@@ -103,13 +109,13 @@ class JobRunner:
     def _run(
         self, job: PreparedJob, report: ReportProgress, finished: Callable[[JobOutcome], None]
     ) -> None:
-        outcome = _outcome(job, report)
+        outcome = _outcome(job, self._models, report)
         with self._lock:
             self._current = None
         finished(outcome)
 
 
-def _outcome(job: PreparedJob, report: ReportProgress) -> JobOutcome:
+def _outcome(job: PreparedJob, models: ModelCache, report: ReportProgress) -> JobOutcome:
     logger.info(
         "Job %s: %s -> %s with %s on %s, Runtime %s",
         job.id,
@@ -125,6 +131,7 @@ def _outcome(job: PreparedJob, report: ReportProgress) -> JobOutcome:
             output_path=job.output_path,
             model=job.model,
             device=job.device,
+            load_upscaler=lambda: models.upscaler(job.model, job.device),
             report=lambda done, total: report(job.id, done, total),
             cancel=job.cancel,
         )
