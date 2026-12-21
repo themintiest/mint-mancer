@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Protocol
 
 from mintmancer_engine.architectures import DeviceFacts, Model
-from mintmancer_engine.pipeline import prepare
+from mintmancer_engine.image_upscaling import prepare
 
 
 class TaskRun(Protocol):

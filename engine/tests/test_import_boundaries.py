@@ -19,16 +19,18 @@ FAKES_MAY_IMPORT = {"architectures"}
 
 # Each Engine module (a top-level subpackage or module of mintmancer_engine) and the
 # Engine modules it may import. Imports point downward only:
-#   rpc -> jobs -> pipeline -> architectures, with imaging, devices and packages beside them.
+#   rpc -> jobs -> image_upscaling -> architectures, with imaging, devices and packages
+#   beside them.
 # packages reads Package manifests and imports no other Engine module and no Runtime.
 # logs (the log file and stderr capture) is used only by the entry point.
-# pipeline and architectures belong to the Image Upscaling Task.
+# image_upscaling belongs to the Image Upscaling Task; architectures is shared by every
+# upscaling Task.
 # A module missing from this map fails the check: add it here and to
 # .claude/rules/architecture.md in the same change.
 ALLOWED_IMPORTS: dict[str, set[str]] = {
     "rpc": {"jobs"},
-    "jobs": {"pipeline", "architectures", "imaging", "devices", "packages"},
-    "pipeline": {"architectures", "imaging"},
+    "jobs": {"image_upscaling", "architectures", "imaging", "devices", "packages"},
+    "image_upscaling": {"architectures", "imaging"},
     "architectures": {"devices"},
     "imaging": set(),
     "devices": set(),
@@ -48,8 +50,20 @@ RUNTIME_MODULES = {"torch", "torchvision", "onnxruntime", "ncnn", "spandrel"}
 # Package entry points may import any Engine module.
 ENTRY_POINTS = {"__init__", "__main__"}
 
-# Generic words that say nothing about what a file holds: none may be a word of a file name.
-BANNED_NAME_WORDS = {"util", "utils", "helper", "helpers", "common", "misc", "manager"}
+# Generic words that say nothing about what a file or folder holds: none may be a word of
+# a file name or of any folder on its path.
+BANNED_NAME_WORDS = {
+    "util",
+    "utils",
+    "helper",
+    "helpers",
+    "common",
+    "misc",
+    "manager",
+    "core",
+    "feature",
+    "features",
+}
 
 
 def imported_modules(path: Path) -> list[str]:
@@ -208,9 +222,19 @@ def test_the_fake_upscaler_uses_only_architectures():
     )
 
 
-def banned_file_names(paths: list[Path]) -> list[str]:
-    """The files whose names contain a generic word, such as `utils.py` or `job_manager.py`."""
-    return [str(path) for path in paths if BANNED_NAME_WORDS & set(path.stem.lower().split("_"))]
+def has_generic_word(name: str) -> bool:
+    return bool(BANNED_NAME_WORDS & set(name.lower().split("_")))
+
+
+def banned_names(paths: list[Path], root: Path) -> list[str]:
+    """The files under `root` whose name, or a folder on whose path below `root`, contains
+    a generic word, such as `utils.py`, `job_manager.py` or `core/jobs.py`."""
+    banned = []
+    for path in paths:
+        relative = path.relative_to(root)
+        if any(has_generic_word(name) for name in (*relative.parent.parts, path.stem)):
+            banned.append(str(relative))
+    return banned
 
 
 def definitions_in_init(path: Path) -> list[str]:
@@ -227,9 +251,11 @@ def python_files(root: Path) -> list[Path]:
     return [path for path in sorted(root.rglob("*.py")) if "__pycache__" not in path.parts]
 
 
-def test_no_file_has_a_generic_name():
-    violations = banned_file_names(python_files(SOURCE) + python_files(TESTS))
-    assert not violations, "Name files for what they contain:\n" + "\n".join(violations)
+def test_no_file_or_folder_has_a_generic_name():
+    violations = banned_names(python_files(SOURCE), SOURCE) + banned_names(
+        python_files(TESTS), TESTS
+    )
+    assert not violations, "Name files and folders for what they contain:\n" + "\n".join(violations)
 
 
 def test_init_files_define_no_functions_or_classes():
@@ -243,9 +269,39 @@ def test_init_files_define_no_functions_or_classes():
 
 
 def test_the_name_check_fails_generic_names():
-    planted = [Path(name) for name in ("utils.py", "job_helpers.py", "Manager.py", "common.py")]
-    fine = [Path(name) for name in ("image_files.py", "__init__.py", "tiled.py", "commonwealth.py")]
-    assert banned_file_names(planted + fine) == [str(path) for path in planted]
+    root = Path("src")
+    planted = [
+        root / name
+        for name in (
+            "utils.py",
+            "job_helpers.py",
+            "Manager.py",
+            "common.py",
+            "core.py",
+            "feature_flags.py",
+        )
+    ]
+    fine = [
+        root / name
+        for name in ("image_files.py", "__init__.py", "tiled.py", "commonwealth.py", "scores.py")
+    ]
+    assert banned_names(planted + fine, root) == [str(path.relative_to(root)) for path in planted]
+
+
+def test_the_name_check_fails_generic_folder_names():
+    root = Path("src")
+    planted = [
+        root / "core" / "jobs.py",
+        root / "features" / "image" / "__init__.py",
+        root / "jobs" / "upscale_helpers" / "tiles.py",
+    ]
+    fine = [root / "image_upscaling" / "image_upscaling_job.py", root / "scores" / "jobs.py"]
+    assert banned_names(planted + fine, root) == [str(path.relative_to(root)) for path in planted]
+
+
+def test_the_name_check_looks_only_below_its_root():
+    root = Path("core") / "src"
+    assert banned_names([root / "jobs" / "tiles.py"], root) == []
 
 
 def test_the_init_check_fails_a_definition(tmp_path: Path):

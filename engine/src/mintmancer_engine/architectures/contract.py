@@ -26,7 +26,7 @@ class Model:
 
     It comes from the Model's Model package, which can give the Model weights for several
     Runtimes; `weights` are the files of `runtime` only, for example one `.pth` for PyTorch,
-    or a `.param` and a `.bin` for ncnn. The pipeline checks every one of them against its
+    or a `.param` and a `.bin` for ncnn. The Model cache checks every one of them against its
     checksum before an implementation loads them, so an implementation doesn't check them
     again.
     """
