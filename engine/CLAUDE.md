@@ -59,7 +59,7 @@ The Engine has no development mode: discovery, Runtime checks and the registry w
 
 ## Layout
 
-Code lives in `src/mintmancer_engine/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. Use absolute imports (`from mintmancer_engine.pipeline import ...`); the import-boundary test rejects relative ones. Code goes in files named for what they contain, and each `__init__.py` only lists the module's public names; see `.claude/rules/code-organization.md`.
+Code lives in `src/mintmancer_engine/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. Use absolute imports (`from mintmancer_engine.image_upscaling import ...`); the import-boundary test rejects relative ones. Code goes in files named for what they contain, and each `__init__.py` only lists the module's public names; see `.claude/rules/code-organization.md`.
 
 ## Conventions
 
@@ -74,7 +74,7 @@ Code lives in `src/mintmancer_engine/<module>/`, with modules and import directi
 ## Tests
 
 - Black-box tests through the process and stdio. See `.claude/rules/testing.md`.
-- `tests/test_import_boundaries.py` enforces the layering, where `torch` may be imported, that no Runtime is imported at the top level, what tests may import, generic file names, and that no `__init__.py` defines a function or class. Update its map when adding a module.
+- `tests/test_import_boundaries.py` enforces the layering, where `torch` may be imported, that no Runtime is imported at the top level, what tests may import, generic file and folder names, and that no `__init__.py` defines a function or class. Update its map when adding a module.
 - Tests install Packages into a temporary packages folder with `tests/package_folders.py`, which checks each manifest against `protocol/package.schema.json`.
 - `uv run pytest` runs the real `RealESRGAN_x4plus` on ncnn on the CPU, against a reference output from PyTorch (`tests/references/`), when the ncnn Runtime package and the ncnn weights are built (see above); it skips without them, except in CI, which builds them and sets `MINTMANCER_REQUIRE_DEV_PACKAGES` so that a missing one fails.
 - `uv run pytest -m gpu` runs the real `RealESRGAN_x4plus` and `4xNomos8k_span_otf_medium` Models on the GPU and CPU Devices: on PyTorch, and Real-ESRGAN on ncnn with Vulkan against PyTorch on CUDA. It measures SPAN's memory use per pixel, and Real-ESRGAN's on ncnn on Vulkan and on the CPU (the Engine process's peak commit charge), against their bytes per pixel in the registry, checks that the figures the Engine logs for those Jobs are within 10% of what the tests measure, and checks that the Engine exits cleanly after using Vulkan. It needs PyTorch and the development Packages (see above); its tests skip without them. On Windows the NVIDIA driver lets a process spill past the GPU's memory into system memory instead of failing, so the out-of-memory test caps PyTorch's share with `PYTORCH_CUDA_ALLOC_CONF=per_process_memory_fraction:…`.

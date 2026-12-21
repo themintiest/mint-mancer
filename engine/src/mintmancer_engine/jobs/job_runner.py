@@ -11,10 +11,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from mintmancer_engine.architectures import OutOfMemory
+from mintmancer_engine.image_upscaling import Cancelled, WeightsMismatch
 from mintmancer_engine.imaging import UnreadableImage
 from mintmancer_engine.jobs.availability import Availability
 from mintmancer_engine.jobs.job_request import ModelUnavailable, PreparedJob, prepare_job
-from mintmancer_engine.pipeline import Cancelled, WeightsMismatch
 
 logger = logging.getLogger(__name__)
 

@@ -1,7 +1,8 @@
 """Architectures: the upscaling contract, its implementations and their registry.
 
-This module belongs to the Image Upscaling Task. The Job layer (`jobs`, `pipeline`) uses
-only the contract and the registry; it never learns whether or how an implementation tiles.
+This module is shared by every upscaling Task. The Job layer (`jobs`, `image_upscaling`)
+uses only the contract and the registry; it never learns whether or how an implementation
+tiles.
 """
 
 from mintmancer_engine.architectures.contract import (

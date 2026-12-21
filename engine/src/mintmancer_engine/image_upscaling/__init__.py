@@ -1,6 +1,6 @@
-"""The pipeline of the Image Upscaling Task: one Job, from input file to output file."""
+"""The Image Upscaling Task: one Job, from input file to output file."""
 
-from mintmancer_engine.pipeline.image_upscaling_job import (
+from mintmancer_engine.image_upscaling.image_upscaling_job import (
     OUTPUT_FORMATS,
     PREVIEW_MAX_SIDE,
     Cancelled,
@@ -11,7 +11,7 @@ from mintmancer_engine.pipeline.image_upscaling_job import (
     prepare,
     preview_path_for,
 )
-from mintmancer_engine.pipeline.model_cache import WeightsMismatch
+from mintmancer_engine.image_upscaling.model_cache import WeightsMismatch
 
 __all__ = [
     "OUTPUT_FORMATS",

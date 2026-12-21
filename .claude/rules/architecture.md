@@ -29,9 +29,9 @@ Imports point downward only. Each side has a static check that reads the source 
 | Module | May import |
 |---|---|
 | `rpc` (stdio framing, dispatch, schema validation) | `jobs` |
-| `jobs` (`job.run` / `job.cancel`, the Task mapping, which Runtimes and Models are usable, mapping errors to protocol codes) | `pipeline`, `architectures`, `imaging`, `devices`, `packages` |
-| `pipeline` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation, and the Model cache, which checks a Model's weights checksum before loading it) | `architectures`, `imaging` |
-| `architectures` (the upscaling contract, the `tiled()` adapter, which logs each image's tiling and peak memory, the registry, every implementation, and one usability check per Runtime) | `devices` |
+| `jobs` (`job.run` / `job.cancel`, the Task mapping, which Runtimes and Models are usable, mapping errors to protocol codes) | `image_upscaling`, `architectures`, `imaging`, `devices`, `packages` |
+| `image_upscaling` (one Image Upscaling Job: read, upscale through `ImageUpscaler`, resample to the Target scale, write; owns progress and cancellation, and the Model cache, which checks a Model's weights checksum before loading it) | `architectures`, `imaging` |
+| `architectures` (shared by every upscaling Task: the upscaling contracts, their adapters, such as `tiled()`, which logs each image's tiling and peak memory, the registry, every implementation, and the Runtime checks, one usability check per Runtime) | `devices` |
 | `imaging` (reading, writing and resampling images, EXIF, ICC, alpha) | nothing |
 | `devices` (Device detection: hardware facts with no Runtime's requirements in them, the Vulkan probe, the Engine's own Vulkan instance, free-memory snapshots, readings of the memory the Engine itself uses: its commit charge and its `heapUsage` of a GPU) | nothing |
 | `packages` (finding installed Packages under `--packages-dir` and reading their manifests, read-only; which `--import-path` folders belong to sound Runtime packages) | nothing |
@@ -43,12 +43,12 @@ Imports point downward only. Each side has a static check that reads the source 
 - No module imports a Runtime (`torch`, `onnxruntime`, `ncnn`, …) at the top level, only inside a function: the Engine starts and runs with no Runtime installed. `test_import_boundaries.py` enforces it.
 - A Package carries files (Model weights, a Runtime's installed Python files or executables) and a manifest, never MintMancer code. Every implementation ships in the Engine; installing a Package makes an existing registry entry usable.
 - A Runtime is available only when it works (for PyTorch: `torch` imports), never because a Package or a flag says so. A Model is usable only when its Model package is sound, its Runtime is available and the registry has its (Architecture, Runtime) entry. A broken Package is reported in `engine.hello`, never a crash.
-- An implementation of the upscaling contract, `ImageUpscaler`, provides `load(model, device)` and `upscale(image, ctx)`. A tile-based one provides only `load(model, device)` and `upscale_tile(tile)` and is registered wrapped in `tiled()`, which owns tiling, overlap, the tile size and the out-of-memory back-off. The registry maps (Architecture, Runtime) to an implementation. `jobs` and `pipeline` use only `ImageUpscaler` and the registry: they never refer to tiles or to a specific implementation, and the Device reaches implementations as plain data.
+- An implementation of the upscaling contract, `ImageUpscaler`, provides `load(model, device)` and `upscale(image, ctx)`. A tile-based one provides only `load(model, device)` and `upscale_tile(tile)` and is registered wrapped in `tiled()`, which owns tiling, overlap, the tile size and the out-of-memory back-off. The registry maps (Architecture, Runtime) to an implementation. `jobs` and `image_upscaling` use only `ImageUpscaler` and the registry: they never refer to tiles or to a specific implementation, and the Device reaches implementations as plain data.
 
 ### Tasks
 
 - Every `job.run` names its Task. `jobs` picks the code for a Job from one plain mapping of Task id to implementation; it does not branch on the Task elsewhere.
-- Adding a Task means a new entry in that mapping, plus new sibling modules in the map above when the Task needs them. `pipeline` and `architectures` belong to the Image Upscaling Task; another Task gets its own modules instead of a branch inside them.
+- Adding a Task means a new entry in that mapping, plus new sibling modules in the map above when the Task needs them. `image_upscaling` belongs to the Image Upscaling Task, and `architectures` is shared by the upscaling Tasks; another Task gets its own modules instead of a branch inside them.
 - The Engine knows nothing about Workspaces. It deals in Tasks and their Media types only.
 
 **App** (`app/test/import_boundaries_test.dart`), modules are folders under `lib/src/`:

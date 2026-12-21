@@ -1,4 +1,4 @@
-"""The pipeline of the Image Upscaling Task: one Job, from input file to output file.
+"""The Image Upscaling Task: one Job, from input file to output file.
 
 It reads the image, runs it through the Model's ImageUpscaler, resamples from the Native
 scale to the Target scale and writes the output and its Preview. It provides the Job's
@@ -22,6 +22,7 @@ from mintmancer_engine.architectures import (
     ImageUpscaler,
     Model,
 )
+from mintmancer_engine.image_upscaling.model_cache import ModelCache
 from mintmancer_engine.imaging import (
     ImageFormat,
     Pixels,
@@ -30,7 +31,6 @@ from mintmancer_engine.imaging import (
     write_image,
     write_preview,
 )
-from mintmancer_engine.pipeline.model_cache import ModelCache
 
 logger = logging.getLogger(__name__)
 
