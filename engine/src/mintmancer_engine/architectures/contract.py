@@ -1,4 +1,4 @@
-"""The upscaling contract: how the Image Upscaling Task runs a Model, whatever its Runtime."""
+"""The upscaling contract: how an upscaling Task runs a Model, whatever its Runtime."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
