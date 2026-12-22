@@ -233,7 +233,7 @@ def test_fp16_matches_fp32(
     ("model", "capability", "registered_kib"),
     [
         pytest.param(REAL_ESRGAN, "7.0", 8, id="realesrgan-fp16"),
-        pytest.param(REAL_ESRGAN, OLD_GPU, 24, id="realesrgan-fp32"),
+        pytest.param(REAL_ESRGAN, OLD_GPU, 26, id="realesrgan-fp32"),
         pytest.param(SPAN, "7.0", 2.25, id="span-fp16"),
         pytest.param(SPAN, OLD_GPU, 4.25, id="span-fp32"),
     ],

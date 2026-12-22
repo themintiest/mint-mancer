@@ -20,9 +20,9 @@ from mintmancer_engine.architectures.torch_networks import (
 )
 
 # Device memory per input pixel of a tile, for RealESRGAN_x4plus. On CUDA, counting what
-# PyTorch's allocator reserves, a tile peaks at 7.3 KiB per pixel in FP16 and 22.9 KiB in FP32.
+# PyTorch's allocator reserves, a tile peaks at 7.3 KiB per pixel in FP16 and 24.0 KiB in FP32.
 # Rounded up, so that the first tile fits.
-BYTES_PER_PIXEL = TorchBytesPerPixel(gpu_fp16=8 * 1024, gpu_fp32=24 * 1024, cpu=18 * 1024)
+BYTES_PER_PIXEL = TorchBytesPerPixel(gpu_fp16=8 * 1024, gpu_fp32=26 * 1024, cpu=18 * 1024)
 
 # Native scale -> how much RRDBNet shrinks its input with pixel-unshuffle before its x4
 # trunk. The input's sides must be multiples of it.
