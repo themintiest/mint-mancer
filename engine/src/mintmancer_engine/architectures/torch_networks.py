@@ -82,7 +82,11 @@ class TorchNetwork:
         self._fp16 = on_gpu and has_fast_fp16(device.id)
         self._bytes_per_pixel = bytes_per_pixel
         net = net.eval().requires_grad_(False)
+        # The network's own weights, kept in RAM for the move to FP32: FP16 rounds them, and
+        # can't hold the largest and smallest.
+        self._fp32_weights: list[Any] = []
         if self._fp16:
+            self._fp32_weights = [tensor.data for tensor in _tensors(net)]
             net = net.half().to(memory_format=torch.channels_last)
         try:
             self._net = net.to(self._device)
@@ -130,13 +134,18 @@ class TorchNetwork:
         return np.ascontiguousarray(result, dtype=np.float32)
 
     def _move_to_fp32(self) -> None:
-        """Move the whole network to FP32, or, when that runs out of memory, nothing of it:
-        `Module.float()` would leave it half converted, and unusable for every later tile."""
-        tensors = [*self._net.parameters(), *self._net.buffers()]
-        converted = [tensor.float() for tensor in tensors]
-        for tensor, fp32 in zip(tensors, converted, strict=True):
+        """Move the whole network to FP32, or, when that runs out of memory, nothing of it: half
+        moved, it would be unusable for every later tile."""
+        weights = [tensor.to(self._device) for tensor in self._fp32_weights]
+        for tensor, fp32 in zip(_tensors(self._net), weights, strict=True):
             tensor.data = fp32
+        self._fp32_weights = []
         self._fp16 = False
+
+
+def _tensors(net: Any) -> list[Any]:  # noqa: ANN401  # a torch.nn.Module
+    """Every tensor of `net`: its weights and its buffers, in a fixed order."""
+    return [*net.parameters(), *net.buffers()]
 
 
 def cuda_device(device_id: str) -> Any:  # noqa: ANN401  # a torch.device

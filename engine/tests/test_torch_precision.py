@@ -42,6 +42,8 @@ OVERFLOWS_FP16 = {
     "conv_up2": 1e-3,
     "conv_last": 30,
 }
+# The same, with weights that are past it themselves.
+WEIGHTS_OVERFLOW_FP16 = {"conv_first": 4e6, "conv_up1": 1e-3, "conv_up2": 1e-3, "conv_last": 30}
 TILE_SIZE = re.compile(r"Tiled: tile size (\d+) px")
 FELL_BACK = "running it again in FP32"
 # FP16 against FP32 measured at least 57.9 dB on four photos.
@@ -122,10 +124,20 @@ def test_pytorch_goes_before_ncnn_only_on_a_gpu_with_fast_fp16(
     assert f" on {gpu}, Runtime {runtime}\n" in engine.log()
 
 
+@pytest.mark.parametrize(
+    "scales",
+    [
+        pytest.param(OVERFLOWS_FP16, id="values"),
+        pytest.param(WEIGHTS_OVERFLOW_FP16, id="weights"),
+    ],
+)
 def test_a_tile_that_overflows_fp16_is_run_again_in_fp32(
-    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+    start_engine_with_fake: StartEngine,
+    packages_dir: Path,
+    tmp_path: Path,
+    scales: dict[str, float],
 ):
-    install_tiny(packages_dir, **OVERFLOWS_FP16)
+    install_tiny(packages_dir, **scales)
     engine = start_engine_with_fake(packages=packages_dir)
     gpu = nvidia_gpu(engine)
     write_sample(tmp_path / "input.png", 64, 48)

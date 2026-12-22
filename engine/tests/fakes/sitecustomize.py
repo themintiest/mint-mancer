@@ -50,7 +50,7 @@ Two more settings are about the real Runtimes, `torch` and `ncnn`:
 - MINTMANCER_FAKE_CUDA_CAPABILITY: the real PyTorch reports this compute capability, such as
   `6.1`, for every GPU, and code for it in its build.
 - MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT: the real PyTorch runs out of GPU memory, once, when it
-  converts this many of a network's FP16 weights to FP32.
+  moves this many of a network's FP32 weights to the GPU.
 
 Every child process that the Engine's process starts is logged just before it starts, by the
 logger `fake`.
@@ -243,19 +243,19 @@ def _report_cuda_capability(major: int, minor: int) -> None:
 def _run_out_of_memory_at_weight(number: int) -> None:
     import torch
 
-    real = torch.Tensor.float
+    real = torch.Tensor.to
     seen = 0
 
-    def to_float(self, *args, **kwargs):
+    def to(self, *args, **kwargs):
         nonlocal seen
         # A weight of a convolution, not an image.
-        if self.dtype == torch.float16 and self.dim() == 4 and max(self.shape[2:]) <= 3:
+        if self.dtype == torch.float32 and self.dim() == 4 and max(self.shape[2:]) <= 3:
             seen += 1
             if seen == number:
                 raise torch.cuda.OutOfMemoryError("the fake ran out of GPU memory")
         return real(self, *args, **kwargs)
 
-    torch.Tensor.float = to_float
+    torch.Tensor.to = to
 
 
 if "MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT" in os.environ:
