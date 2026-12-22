@@ -1,7 +1,7 @@
 """The `tiled()` adapter: an ImageUpscaler built from an implementation that upscales tiles.
 
-The adapter owns everything about tiles: splitting the image, the overlap that hides
-seams, the initial tile size, and halving the tile size when the Device runs out of
+The adapter owns everything about tiles: splitting the image, the overlap and the blending
+that hide seams, the initial tile size, and halving the tile size when the Device runs out of
 memory. Progress is counted in input pixels, and cancellation is checked before each tile.
 It logs one line for each image it finishes: its tile sizes, its tiles, and the memory its
 largest tile took (see `peak_memory`).
@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
+from numpy.typing import NDArray
 
 from mintmancer_engine.architectures.contract import (
     Context,
@@ -29,9 +30,15 @@ from mintmancer_engine.architectures.peak_memory import PeakMemory
 
 logger = logging.getLogger(__name__)
 
-# Pixels of context added on each side of a tile and cropped off after upscaling, so that
-# the Model sees past every tile edge and the joins don't show.
-OVERLAP = 10
+# Input pixels of context added on each side of a tile, so that the Model sees past every
+# tile edge.
+OVERLAP = 32
+# How far past its own edges a tile is blended into its neighbours, in input pixels: across
+# a join, one tile fades out and the next fades in over twice this. The rest of the overlap
+# is cropped off after upscaling, since a tile's outermost pixels are the least accurate. A
+# Model can depend on pixels farther away than OVERLAP, so two tiles still differ a little
+# where they meet, and blending keeps that from showing as a line.
+BLEND = 16
 # Tile sides, in input pixels.
 MIN_TILE = 32
 MAX_TILE = 1024
@@ -148,7 +155,8 @@ class _Tiled:
     def upscale(self, image: Image, ctx: Context) -> Image:
         height, width, channels = image.shape
         scale = self._scale
-        output = np.empty((height * scale, width * scale, channels), dtype=np.float32)
+        # Zeros, because the tiles are added up where they are blended.
+        output = np.zeros((height * scale, width * scale, channels), dtype=np.float32)
         # Sized for each Job's own snapshot of free memory: what other programs use can
         # change between the Jobs of one loaded Model.
         tile = initial_tile_size(ctx.device, self._bytes_per_pixel)
@@ -212,10 +220,68 @@ class _Tiled:
         expected = ((py1 - py0) * scale, (px1 - px0) * scale, image.shape[2])
         if result.shape != expected:
             raise ValueError(f"upscale_tile returned shape {result.shape}, expected {expected}")
-        output[region.y0 * scale : region.y1 * scale, region.x0 * scale : region.x1 * scale] = (
-            result[
-                (region.y0 - py0) * scale : (region.y1 - py0) * scale,
-                (region.x0 - px0) * scale : (region.x1 - px0) * scale,
-            ]
-        )
+        _blend_in(result, output, region, (px0, py0), scale)
         return px1 - px0, py1 - py0
+
+
+def _blend_in(
+    result: Image, output: Image, region: _Region, origin: tuple[int, int], scale: int
+) -> None:
+    """Add `region`'s share of the output, from its upscaled tile `result`, whose top-left
+    corner is at the input pixel `origin` (x, y).
+
+    A tile's weight is the product of its weights along x and y. Only the strips along the
+    region's edges are weighted, so blending needs no array of the tile's or image's size.
+    """
+    height, width = output.shape[0] // scale, output.shape[1] // scale
+    rows, y_core = _weights(region.y0, region.y1, height, scale)
+    columns, x_core = _weights(region.x0, region.x1, width, scale)
+    first_row, first_column = _blended_start(region.y0) * scale, _blended_start(region.x0) * scale
+    top, left = first_row - origin[1] * scale, first_column - origin[0] * scale
+    result = result[top : top + len(rows), left : left + len(columns)]
+    output = output[first_row : first_row + len(rows), first_column : first_column + len(columns)]
+
+    everywhere = slice(0, len(columns))
+    for y, x in (
+        (slice(0, y_core.start), everywhere),
+        (slice(y_core.stop, len(rows)), everywhere),
+        (y_core, slice(0, x_core.start)),
+        (y_core, slice(x_core.stop, len(columns))),
+    ):
+        output[y, x] += result[y, x] * (rows[y, None] * columns[None, x])[:, :, None]
+    # No other tile reaches the core.
+    output[y_core, x_core] = result[y_core, x_core]
+
+
+def _blended_start(start: int) -> int:
+    """The first input pixel that a region starting at `start` contributes to."""
+    return max(start - BLEND, 0)
+
+
+def _weights(start: int, stop: int, size: int, scale: int) -> tuple[Image, slice]:
+    """The weights, along one axis of an image of `size` input pixels, of a region from
+    `start` to `stop`: one for each output pixel it contributes to, and the slice of them,
+    maybe empty, that no other region contributes to.
+
+    The weights rise from 0 to 1 across the region's start and fall back across its stop. As
+    they depend only on where those edges are, one region's fall and the next one's rise add
+    up to 1, and so do the products along x and y of every region that reaches a pixel,
+    where four tiles meet, where tiles of different sizes meet, and where a tile is narrower
+    than the blend.
+    """
+    first, last = _blended_start(start), min(stop + BLEND, size)
+    positions = (np.arange(first * scale, last * scale) + 0.5) / scale
+    weights = np.ones(len(positions), dtype=np.float32)
+    core_start, core_stop = 0, len(weights)
+    if start > 0:
+        weights = _rise(positions, start)
+        core_start = min((start + BLEND - first) * scale, len(weights))
+    if stop < size:
+        weights = weights - _rise(positions, stop)
+        core_stop = max((stop - BLEND - first) * scale, core_start)
+    return weights, slice(core_start, core_stop)
+
+
+def _rise(positions: NDArray[np.float64], edge: int) -> Image:
+    """0 up to BLEND before `edge`, 1 from BLEND after it, and linear between."""
+    return np.clip((positions - (edge - BLEND)) / (2 * BLEND), 0, 1).astype(np.float32)

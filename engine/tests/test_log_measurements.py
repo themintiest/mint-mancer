@@ -97,17 +97,17 @@ def test_a_job_of_several_tiles_on_the_cpu_logs_its_tiling_and_peak_commit(
 
     assert_valid(response, "JobRunResponse")
     [line] = tiling_lines(engine.log())
-    # 4 x 4 tiles of 256 px; one inside the image has 10 px of context on each side.
+    # 4 x 4 tiles of 256 px; one inside the image has 32 px of context on each side.
     assert (line["tile"], line["final"], line["count"]) == ("256", "256", "16")
-    assert (line["width"], line["height"]) == ("276", "276")
+    assert (line["width"], line["height"]) == ("320", "320")
     memory = re.fullmatch(
         r"peak commit (?P<mib>\d+\.\d) MiB; (?P<kib>\d+\.\d) KiB per pixel", line["memory"]
     )
     assert memory, line["memory"]
-    # The largest tile's own output, 552 x 552 x 3 float32, is committed during the image;
+    # The largest tile's own output, 640 x 640 x 3 float32, is committed during the image;
     # the image's output was before the first tile, so it isn't counted.
-    assert 552 * 552 * 3 * 4 / 2**20 <= float(memory["mib"]) < 2000 * 2000 * 3 * 4 / 2**20
-    assert float(memory["kib"]) == pytest.approx(float(memory["mib"]) * 1024 / (276 * 276), abs=0.1)
+    assert 640 * 640 * 3 * 4 / 2**20 <= float(memory["mib"]) < 2000 * 2000 * 3 * 4 / 2**20
+    assert float(memory["kib"]) == pytest.approx(float(memory["mib"]) * 1024 / (320 * 320), abs=0.1)
 
 
 def test_a_smaller_job_that_doesnt_raise_the_peak_commit_says_so_without_a_figure(
@@ -136,9 +136,9 @@ def test_a_job_after_out_of_memory_logs_the_final_tile_size(
 
     assert_valid(response, "JobRunResponse")
     [line] = tiling_lines(engine.log())
-    # The first 256 px tile, 266 px with its context, runs out; 128 px tiles fit.
+    # The first 256 px tile, 288 px with its context, runs out; 128 px tiles fit.
     assert (line["tile"], line["final"], line["count"]) == ("256", "128", "9")
-    assert (line["width"], line["height"]) == ("148", "148")
+    assert (line["width"], line["height"]) == ("192", "192")
 
 
 def test_gpu_memory_without_a_heap_usage_reading_is_logged_as_unavailable(

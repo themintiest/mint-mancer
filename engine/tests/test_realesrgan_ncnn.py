@@ -34,12 +34,12 @@ DEV_PACKAGE = "realesrgan-x4plus"
 REGISTERED_GPU_BYTES_PER_PIXEL = 44 * 1024
 # The Engine's figure for RealESRGAN_x4plus on ncnn on the CPU.
 REGISTERED_CPU_BYTES_PER_PIXEL = 52 * 1024
-TILE_OVERLAP = 10
+TILE_OVERLAP = 32
 REFERENCES = Path(__file__).resolve().parent / "references"
 MICROSOFT_VC_REDIST = (
     Path(__file__).resolve().parents[2] / "app" / "assets" / "licenses" / "Microsoft-VC-Redist.txt"
 )
-# PyTorch's output on the CPU for the CPU tests' inputs: see references/README.md.
+# PyTorch's output, as one tile, for the CPU tests' inputs: see references/README.md.
 ONE_TILE_REFERENCE = REFERENCES / "realesrgan_x4plus_200x40.png"
 SEVERAL_TILES_REFERENCE = REFERENCES / "realesrgan_x4plus_600x40.png"
 # How closely ncnn's 8-bit output matches PyTorch's in FP32. On the CPU, ncnn is FP32 too:
@@ -47,18 +47,10 @@ SEVERAL_TILES_REFERENCE = REFERENCES / "realesrgan_x4plus_600x40.png"
 # on one 300 px tile of the sample, largest difference 12.
 CPU_MIN_PSNR = 50.0
 VULKAN_MIN_PSNR = 45.0
-# The tile size the several-tile reference was cut into. The CPU's tiles follow the free
-# RAM, so another machine cuts elsewhere (CI's runner: 241 px), and tiles cut at different
-# places differ next to their seams by up to 55 levels. The comparison leaves out the
-# output within SEAM_BAND input pixels of either tiling's seams; seams themselves are
-# measured on their own.
-REFERENCE_TILE = 256
-SEAM_BAND = 16
-# At least this share of the output's width is compared.
-MIN_KEPT_WIDTH = 0.5
 # Beyond the average: at most this share of output values differ by more than SMALL, and
-# none by more than LARGE, so that a fault in one place, such as a misplaced tile, can't
-# hide in the PSNR.
+# none by more than LARGE, so that a fault in one place, such as a misplaced tile or a
+# visible seam, can't hide in the PSNR. Tiles cut at different places differ next to their
+# seams: over tile sizes from 150 to 256 px, the CPU's output is at most 13 levels off.
 SMALL, LARGE = 8, 32
 MAX_SHARE_ABOVE_SMALL = 0.001
 # How closely the KiB per pixel that `tiled()` logs for an image matches what the memory
@@ -82,18 +74,14 @@ def psnr(a: np.ndarray, b: np.ndarray) -> float:
     return float("inf") if mse == 0 else 10 * np.log10(255**2 / mse)
 
 
-def assert_matches(
-    output: np.ndarray, expected: np.ndarray, min_psnr: float, *, same_tiles: bool = True
-) -> None:
+def assert_matches(output: np.ndarray, expected: np.ndarray, min_psnr: float) -> None:
     """`output` matches `expected` to within `min_psnr`, with few values off by more than
-    SMALL. When both were cut into the same tiles, none is off by more than LARGE; tiles cut
-    at different places differ more next to their seams."""
+    SMALL and none by more than LARGE."""
     assert output.shape == expected.shape
     difference = np.abs(output.astype(int) - expected.astype(int))
     assert psnr(output, expected) >= min_psnr
     assert (difference > SMALL).mean() <= MAX_SHARE_ABOVE_SMALL
-    if same_tiles:
-        assert difference.max() <= LARGE
+    assert difference.max() <= LARGE
 
 
 def run(engine: EngineProcess, tmp_path: Path, request_id: int, device: str, **kw: Any) -> Any:
@@ -167,28 +155,16 @@ def test_the_model_on_the_cpu_matches_pytorch_on_one_tile(
 def test_the_model_on_the_cpu_runs_an_image_of_several_tiles(
     start_engine: StartEngine, packages_dir: Path, tmp_path: Path
 ):
-    """The real Model on the CPU over an image of several tiles, against PyTorch's output on
-    the CPU, away from both tilings' seams."""
+    """The real Model on the CPU over an image of several tiles, against PyTorch's output as
+    one tile, seams included: wherever this machine's free RAM puts them, they don't show."""
     engine = start_engine(packages_dir, import_paths=install_ncnn(packages_dir))
-    width, height, scale = 600, 40, 4
-    write_sample(tmp_path / "input.png", width, height)
+    write_sample(tmp_path / "input.png", 600, 40)
 
     progress = run(engine, tmp_path, 1, "cpu")
 
     assert len(progress) > 1, "The Job ran as one tile, so this no longer tests several"
-    # One row of tiles: each progress report ends a tile's columns.
-    seams = [p["params"]["done"] // height for p in progress[:-1]]
-    seams += list(range(REFERENCE_TILE, width, REFERENCE_TILE))
-    kept = np.ones(width * scale, dtype=bool)
-    for seam in seams:
-        kept[max(seam - SEAM_BAND, 0) * scale : (seam + SEAM_BAND) * scale] = False
-    assert kept.mean() >= MIN_KEPT_WIDTH, (
-        f"Only {kept.mean():.0%} of the output is away from the seams {sorted(seams)}"
-    )
     reference = np.asarray(Image.open(SEVERAL_TILES_REFERENCE).convert("RGB"))
-    output = read_image(tmp_path / "output.png")
-    assert output.shape == reference.shape
-    assert_matches(output[:, kept], reference[:, kept], CPU_MIN_PSNR)
+    assert_matches(read_image(tmp_path / "output.png"), reference, CPU_MIN_PSNR)
 
 
 def test_the_engine_keeps_running_when_it_lets_go_of_a_model_on_ncnn(
@@ -343,7 +319,7 @@ def test_ncnn_on_vulkan_matches_pytorch_on_cuda(
         pytest.skip(f"Too little free GPU memory for one tile of {width} px")
     if tiles == "several":
         assert len(torch_progress) > 1 and len(ncnn_progress) > 1
-    assert_matches(from_ncnn, from_torch, VULKAN_MIN_PSNR, same_tiles=tiles == "one")
+    assert_matches(from_ncnn, from_torch, VULKAN_MIN_PSNR)
 
 
 def largest_tile_pixels(image_side: int, side: int) -> int:

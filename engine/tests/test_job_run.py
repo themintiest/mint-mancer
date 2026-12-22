@@ -122,8 +122,8 @@ def test_tiles_shrink_after_out_of_memory_until_the_job_succeeds(
 ):
     pixels = write_image(tmp_path / "input.png", 300, 280)
 
-    # Only tiles of at most 60 px fit, far below the initial CPU tile size.
-    notifications, response = run_job(start_engine_with_fake(oom_above=60), job_run(tmp_path))
+    # Only tiles of at most 100 px, with their context, fit, far below the initial CPU tile size.
+    notifications, response = run_job(start_engine_with_fake(oom_above=100), job_run(tmp_path))
 
     assert_valid(response, "JobRunResponse")
     assert np.array_equal(read_image(tmp_path / "output.png"), nearest(pixels, 2))
