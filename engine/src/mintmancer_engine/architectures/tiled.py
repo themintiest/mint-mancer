@@ -45,9 +45,14 @@ MAX_TILE = 1024
 # The largest tile on the CPU, where a tile takes seconds: a moderate size keeps progress
 # moving and cancellation prompt. Smaller when the free memory needs it.
 CPU_TILE = 256
-# Share of a Device's free memory a tile may plan to use. The rest absorbs the estimate's
-# error and whatever else is using the Device.
+# Share of a Device's free memory a tile may plan to use, without its context. The rest
+# absorbs the context, the estimate's error and whatever else is using the Device.
 MEMORY_SHARE = 0.5
+# The most of it that a tile may take with OVERLAP pixels of context on every side. This
+# limit is the lower one only for small tiles, whose context is large next to them.
+# Running out of memory can't be left to the back-off alone: not every Runtime and driver
+# reports it.
+MEMORY_SHARE_WITH_CONTEXT = 0.75
 # A generic estimate of Device memory used per input pixel of a tile. An implementation
 # that knows better passes its own to tiled().
 DEFAULT_BYTES_PER_PIXEL = 16 * 1024
@@ -91,15 +96,20 @@ def tiled(
 
 def initial_tile_size(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> int:
     largest = CPU_TILE if device.kind == "cpu" else MAX_TILE
-    if device.free_memory_bytes is None:
+    free = device.free_memory_bytes
+    if free is None:
         return min(largest, CPU_TILE)
     per_pixel = (
         bytes_per_pixel
         if isinstance(bytes_per_pixel, int)
         else bytes_per_pixel.get(device.kind, DEFAULT_BYTES_PER_PIXEL)
     )
-    side = math.isqrt(int(device.free_memory_bytes * MEMORY_SHARE) // per_pixel)
-    return max(MIN_TILE, min(largest, side))
+
+    def side(share: float) -> int:
+        return math.isqrt(int(free * share) // per_pixel)
+
+    with_context = side(MEMORY_SHARE_WITH_CONTEXT) - 2 * OVERLAP
+    return max(MIN_TILE, min(largest, side(MEMORY_SHARE), with_context))
 
 
 @dataclass

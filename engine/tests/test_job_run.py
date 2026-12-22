@@ -4,6 +4,8 @@ The fake is a nearest-neighbour upscaler at its Model's Native scale (`fake_x2` 
 `fake_x4`), so the expected output of a Job is known exactly.
 """
 
+import ctypes
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -115,6 +117,38 @@ def test_cpu_tiles_are_sized_from_the_free_memory(
     assert np.array_equal(read_image(tmp_path / "output.png"), nearest(pixels, 2))
     assert len(notifications) == 10 * 9
     assert "Out of memory" not in engine.log()
+
+
+def test_a_tile_with_its_context_leaves_a_quarter_of_a_small_free_memory(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """A tile's context counts for more the smaller the tile is: with little free memory, it
+    alone could take what a tile's plan leaves free."""
+    write_image(tmp_path / "input.png", 400, 400)
+    free = available_ram()
+    # As if the free RAM were 1 GiB for a Model that needs 44 KiB per pixel: enough for
+    # tiles of a little over 100 px, if their context took nothing.
+    bytes_per_pixel = free // (2**30 // (44 * 1024))
+    engine = start_engine_with_fake(cpu_bytes_per_pixel=bytes_per_pixel)
+
+    _, response = run_job(engine, job_run(tmp_path))
+
+    assert_valid(response, "JobRunResponse")
+    largest = re.search(r"largest tile (\d+)x(\d+) px", engine.log())
+    assert largest, "The log has no tiling line"
+    share = int(largest[1]) * int(largest[2]) * bytes_per_pixel / free
+    # The Engine takes its own reading of the free RAM, which moves a little.
+    assert 0.6 < share < 0.85
+
+
+def available_ram() -> int:
+    """The physical memory Windows reports as available, in bytes."""
+    # MEMORYSTATUSEX: two 32-bit fields, then seven 64-bit ones, the second of them
+    # ullAvailPhys.
+    status = (ctypes.c_uint64 * 8)()
+    ctypes.cast(status, ctypes.POINTER(ctypes.c_uint32))[0] = ctypes.sizeof(status)
+    assert ctypes.windll.kernel32.GlobalMemoryStatusEx(status)
+    return status[2]
 
 
 def test_tiles_shrink_after_out_of_memory_until_the_job_succeeds(
