@@ -103,22 +103,40 @@ class TorchNetwork:
         """The network's output for `tile`, clipped to 0 to 1. Raises OutOfMemory when it
         doesn't fit, MemoryPerPixelRaised when it isn't finite in FP16, with the network now
         in FP32, and NonFiniteOutput when it isn't finite in FP32."""
+        with running_tile(self._device):
+            # In a call of its own, so that the tile's tensors are gone when its memory is
+            # given back, and before the network moves to FP32.
+            result = self._run(tile)
+            if result is None and self._fp16:
+                logger.warning("A tile's output isn't finite in FP16; running it again in FP32")
+                self._move_to_fp32()
+                raise MemoryPerPixelRaised
+        if result is None:
+            raise NonFiniteOutput("PyTorch's output holds NaN or infinity in FP32")
+        return result
+
+    def _run(self, tile: Image) -> Image | None:
+        """The network's output for `tile`, clipped to 0 to 1, or None when it isn't finite."""
         import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
 
-        with running_tile(self._device), torch.inference_mode():
+        with torch.inference_mode():
             x = torch.from_numpy(tile).permute(2, 0, 1).unsqueeze(0).to(self._device)
             if self._fp16:
                 x = x.half().contiguous(memory_format=torch.channels_last)
             y = self._net(x).float()
             if not torch.isfinite(y).all():
-                if not self._fp16:
-                    raise NonFiniteOutput("PyTorch's output holds NaN or infinity in FP32")
-                logger.warning("A tile's output isn't finite in FP16; running it again in FP32")
-                self._net.float()
-                self._fp16 = False
-                raise MemoryPerPixelRaised
+                return None
             result = y.clamp_(0, 1).squeeze(0).permute(1, 2, 0).cpu().numpy()
         return np.ascontiguousarray(result, dtype=np.float32)
+
+    def _move_to_fp32(self) -> None:
+        """Move the whole network to FP32, or, when that runs out of memory, nothing of it:
+        `Module.float()` would leave it half converted, and unusable for every later tile."""
+        tensors = [*self._net.parameters(), *self._net.buffers()]
+        converted = [tensor.float() for tensor in tensors]
+        for tensor, fp32 in zip(tensors, converted, strict=True):
+            tensor.data = fp32
+        self._fp16 = False
 
 
 def cuda_device(device_id: str) -> Any:  # noqa: ANN401  # a torch.device

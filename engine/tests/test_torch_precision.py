@@ -166,6 +166,23 @@ def test_a_tile_planned_for_fp16_that_wouldnt_fit_in_fp32_is_split(
     assert len(progress) > 1
 
 
+def test_running_out_of_memory_while_moving_to_fp32_leaves_the_network_usable(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    install_tiny(packages_dir, **OVERFLOWS_FP16)
+    engine = start_engine_with_fake(packages=packages_dir, cuda_oom_at_weight=5)
+    gpu = nvidia_gpu(engine)
+    write_sample(tmp_path / "input.png", 96, 64)
+
+    # The first Job backs off to smaller tiles and moves to FP32 again.
+    for request_id in (1, 2):
+        _, response = run_job(engine, job_run(tmp_path, request_id, model=MODEL, device=gpu))
+        assert_valid(response, "JobRunResponse")
+
+    assert engine.log().count("Out of memory at tile size") == 1
+    assert engine.log().count(FELL_BACK) == 2
+
+
 @pytest.mark.parametrize("device_kind", ["gpu", "cpu"])
 def test_a_tile_that_isnt_finite_in_fp32_either_fails_the_job(
     start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path, device_kind: str

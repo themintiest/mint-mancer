@@ -111,15 +111,22 @@ def test_the_engine_gives_back_the_gpu_memory_its_tiles_used(
 ):
     engine = start_engine(realesrgan_packages)
     cuda = cuda_device(engine)
-    # One tile of 800 px, whose working memory is several GB.
-    write_sample(tmp_path / "input.png", 800, 800)
-    before = memory_used(cuda)
-
+    write_sample(tmp_path / "input.png", 64, 64)
+    # The Engine now holds its Model and PyTorch's CUDA context, and nothing for its tiles.
     run(engine, tmp_path, 1, cuda)
+    before = memory_used(cuda)
+    # One tile of 700 px, whose working memory is several GB.
+    write_sample(tmp_path / "input.png", 700, 700)
 
-    # Once the Job is done the Engine holds its Model and PyTorch's CUDA context, and
-    # leaves the rest to other programs and the next Job's snapshot of free memory.
-    assert memory_used(cuda) - before < 1.5 * 2**30
+    run(engine, tmp_path, 2, cuda)
+
+    # The rest is left to other programs and the next Job's snapshot of free memory. The
+    # tile's output alone takes 90 MiB.
+    held = (memory_used(cuda) - before) / 2**20
+    print(f"MiB held after the Job: {held:.0f}")  # noqa: T201  # for the record, with `pytest -s`
+    if "largest tile 700x700 px" not in engine.log():
+        pytest.skip("Too little free GPU memory for one tile of 700 px")
+    assert held < 60
 
 
 def test_an_rrdbnet_model_of_another_shape_runs_with_the_same_implementation(
