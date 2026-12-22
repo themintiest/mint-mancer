@@ -282,6 +282,21 @@ def test_a_missing_input_is_unsupported(start_engine_with_fake: StartEngine, tmp
     assert_job_failed(response, "unsupported_input")
 
 
+@pytest.mark.parametrize("value", ["nan", "inf"])
+def test_a_tile_with_a_value_that_isnt_finite_fails_the_job_and_writes_no_image(
+    start_engine_with_fake: StartEngine, tmp_path: Path, value: str
+):
+    """Written as an image, such a tile would come out black or white in places."""
+    engine = start_engine_with_fake(not_finite=value)
+    write_image(tmp_path / "input.png", 8, 8)
+
+    _, response = run_job(engine, job_run(tmp_path))
+
+    assert_job_failed(response, "internal")
+    assert "NonFiniteOutput" in engine.log()
+    assert_no_output(tmp_path)
+
+
 def test_an_unexpected_failure_is_internal_and_the_engine_keeps_running(
     start_engine_with_fake: StartEngine, tmp_path: Path
 ):

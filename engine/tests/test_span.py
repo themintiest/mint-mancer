@@ -97,7 +97,7 @@ def memory_per_pixel(start: StartEngine, packages: Path, tmp_path: Path, cuda: s
     """
     total = memory_total(cuda)
     largest = {}
-    for allowance in (int(1.25 * 2**30), 3 * 2**30):
+    for allowance in (int(0.75 * 2**30), int(1.75 * 2**30)):
         engine = start(
             packages,
             {"PYTORCH_CUDA_ALLOC_CONF": f"per_process_memory_fraction:{allowance / total}"},

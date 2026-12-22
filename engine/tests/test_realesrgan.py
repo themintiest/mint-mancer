@@ -19,6 +19,7 @@ from job_requests import HELLO, job_run, read_image, run_job
 from package_folders import LICENSE_TEXT, model_manifest, write_package
 from PIL import Image
 from real_models import assert_upscaled, install_dev_package, write_sample
+from tiny_rrdbnet import tiny_rrdbnet_x2_weights
 
 pytestmark = pytest.mark.gpu
 
@@ -27,7 +28,7 @@ type StartEngine = Callable[..., EngineProcess]
 MODEL = "RealESRGAN_x4plus"
 # PyTorch's own setting: the share of the GPU's memory the Engine's PyTorch may allocate.
 # Above it PyTorch raises the same out-of-memory error as a full GPU.
-SMALL_MEMORY_SHARE = {"PYTORCH_CUDA_ALLOC_CONF": "per_process_memory_fraction:0.1"}
+SMALL_MEMORY_SHARE = {"PYTORCH_CUDA_ALLOC_CONF": "per_process_memory_fraction:0.05"}
 
 
 @pytest.fixture
@@ -110,8 +111,8 @@ def test_the_engine_gives_back_the_gpu_memory_its_tiles_used(
 ):
     engine = start_engine(realesrgan_packages)
     cuda = cuda_device(engine)
-    # One tile of about 520 px, whose working memory is several GB.
-    write_sample(tmp_path / "input.png", 520, 520)
+    # One tile of 800 px, whose working memory is several GB.
+    write_sample(tmp_path / "input.png", 800, 800)
     before = memory_used(cuda)
 
     run(engine, tmp_path, 1, cuda)
@@ -149,30 +150,3 @@ def test_an_rrdbnet_model_of_another_shape_runs_with_the_same_implementation(
 
     assert_valid(response, "JobRunResponse")
     assert read_image(tmp_path / "output.png").shape == (46, 74, 3)
-
-
-def tiny_rrdbnet_x2_weights() -> bytes:
-    """A BasicSR checkpoint, `{"params": ...}`, of an x2 RRDBNet with 2 blocks of 8
-    features growing by 4, with random weights."""
-    import io
-
-    import torch
-
-    feat, grow, in_ch = 8, 4, 3 * 4  # x2 unshuffles its 3 input channels into 12
-    shapes = {"conv_first": (feat, in_ch)}
-    for block in range(2):
-        for rdb in (1, 2, 3):
-            for conv in range(1, 6):
-                out = feat if conv == 5 else grow
-                shapes[f"body.{block}.rdb{rdb}.conv{conv}"] = (out, feat + (conv - 1) * grow)
-    for name in ("conv_body", "conv_up1", "conv_up2", "conv_hr"):
-        shapes[name] = (feat, feat)
-    shapes["conv_last"] = (3, feat)
-    generator = torch.Generator().manual_seed(0)
-    params = {}
-    for name, (out, inp) in shapes.items():
-        params[f"{name}.weight"] = torch.randn(out, inp, 3, 3, generator=generator) * 0.05
-        params[f"{name}.bias"] = torch.zeros(out)
-    buffer = io.BytesIO()
-    torch.save({"params": params}, buffer)
-    return buffer.getvalue()

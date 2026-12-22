@@ -7,14 +7,18 @@ import importlib.util
 import os
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 from conftest import EngineProcess
 from job_requests import HELLO
 
+# The context `tiled()` adds on each side of a tile, in input pixels.
+TILE_OVERLAP = 32
 NVIDIA_SMI = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe"
 
 # Holds argv[1] bytes of the GPU's memory, written to so that it is really in use, until its
@@ -106,3 +110,40 @@ def nvidia_smi_uuids() -> set[str]:
         check=True,
     )
     return {line.strip().removeprefix("GPU-") for line in result.stdout.splitlines() if line}
+
+
+def largest_tile_pixels(image_side: int, side: int) -> int:
+    """The input pixels of the largest tile when a square image is cut into tiles of `side`
+    px from its top-left corner, each with up to TILE_OVERLAP px of context on every side
+    that the image extends to. A corner tile has context on two sides only, and a tile
+    inside the image on all four."""
+    widths = [
+        min(x + side + TILE_OVERLAP, image_side) - max(x - TILE_OVERLAP, 0)
+        for x in range(0, image_side, side)
+    ]
+    return max(widths) ** 2
+
+
+@dataclass
+class Peak:
+    value: int = 0
+
+
+@contextmanager
+def peak_memory_used(gpu: str) -> Iterator[Peak]:
+    """The most GPU memory in use on `gpu`, by every process, read by nvidia-smi as often as
+    it answers, while the block runs."""
+    peak = Peak()
+    done = threading.Event()
+
+    def sample() -> None:
+        while not done.is_set():
+            peak.value = max(peak.value, memory_used(gpu))
+
+    sampler = threading.Thread(target=sample)
+    sampler.start()
+    try:
+        yield peak
+    finally:
+        done.set()
+        sampler.join()

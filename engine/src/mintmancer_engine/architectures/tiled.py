@@ -23,6 +23,7 @@ from mintmancer_engine.architectures.contract import (
     Image,
     ImageUpscaler,
     Model,
+    NonFiniteOutput,
     OutOfMemory,
     UpscalerFactory,
 )
@@ -59,8 +60,8 @@ MEMORY_SHARE_WITH_CONTEXT = 0.75
 DEFAULT_BYTES_PER_PIXEL = 16 * 1024
 
 # Device memory per input pixel of a tile: one figure for every Device, or one for each
-# Device kind (`gpu`, `cpu`).
-type BytesPerPixel = int | Mapping[str, int]
+# Device kind (`gpu`, `cpu`), or a function that gives it for a Device.
+type BytesPerPixel = int | Mapping[str, int] | Callable[[DeviceFacts], int]
 
 
 class TileUpscaler(Protocol):
@@ -69,7 +70,9 @@ class TileUpscaler(Protocol):
     def load(self, model: Model, device: DeviceFacts) -> None: ...
 
     def upscale_tile(self, tile: Image) -> Image:
-        """Return `tile` enlarged by the Native scale. Raise OutOfMemory when it doesn't fit."""
+        """Return `tile` enlarged by the Native scale. Raise OutOfMemory when it doesn't fit,
+        and NonFiniteOutput when the network's output holds NaN or infinity: clipping it
+        first would hide the infinity."""
         ...
 
     def end_image(self) -> None:
@@ -101,11 +104,12 @@ def initial_tiling(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> tuple
     free = device.free_memory_bytes
     if free is None:
         return min(largest, CPU_TILE), OVERLAP
-    per_pixel = (
-        bytes_per_pixel
-        if isinstance(bytes_per_pixel, int)
-        else bytes_per_pixel.get(device.kind, DEFAULT_BYTES_PER_PIXEL)
-    )
+    if isinstance(bytes_per_pixel, int):
+        per_pixel = bytes_per_pixel
+    elif isinstance(bytes_per_pixel, Mapping):
+        per_pixel = bytes_per_pixel.get(device.kind, DEFAULT_BYTES_PER_PIXEL)
+    else:
+        per_pixel = bytes_per_pixel(device)
 
     def side(share: float) -> int:
         return math.isqrt(int(free * share) // per_pixel)
@@ -248,6 +252,8 @@ class _Tiled:
         expected = ((py1 - py0) * scale, (px1 - px0) * scale, image.shape[2])
         if result.shape != expected:
             raise ValueError(f"upscale_tile returned shape {result.shape}, expected {expected}")
+        if not np.isfinite(result).all():
+            raise NonFiniteOutput("a tile's output holds NaN or infinity")
         _blend_in(result, output, region, (px0, py0), scale)
         return px1 - px0, py1 - py0
 

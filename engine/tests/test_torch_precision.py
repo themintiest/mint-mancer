@@ -1,0 +1,217 @@
+"""The precision PyTorch computes in: FP16 on a GPU that is fast at it, FP32 elsewhere, and FP32
+again for a tile that FP16 can't hold.
+
+Marked `gpu`: run with `uv run pytest -m gpu` on a machine with an NVIDIA GPU and PyTorch.
+The Models here are tiny RRDBNets made by the tests, except where the development Packages
+are named.
+"""
+
+import math
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+import pytest
+from conftest import EngineProcess, assert_valid
+from fake_hardware import NVIDIA, hello_devices
+from gpu_memory import largest_tile_pixels, memory_used, peak_memory_used, require_torch
+from job_requests import assert_job_failed, assert_no_output, job_run, read_image, run_job
+from output_comparison import assert_matches
+from package_folders import LICENSE_TEXT, model_manifest, write_package
+from real_models import copy_dev_package, install_dev_package, install_ncnn, write_sample
+from tiny_rrdbnet import tiny_rrdbnet_x2_weights
+
+pytestmark = pytest.mark.gpu
+
+type StartEngine = Callable[..., EngineProcess]
+
+MODEL = "tiny_rrdbnet_x2"
+FELL_BACK = "running it again in FP32"
+# FP16 against FP32 measured at least 57.9 dB on four photos.
+MIN_PSNR = 50.0
+OLD_GPU = "6.1"  # A compute capability from before fast FP16.
+
+
+def install_tiny(packages_dir: Path, **scales: float) -> None:
+    require_torch()
+    models = [
+        {
+            "id": MODEL,
+            "architecture": "realesrgan",
+            "native_scale": 2,
+            "content_type": "photo",
+            "license": {"id": "MIT", "files": ["LICENSE.txt"]},
+            "weights": {"torch": ["tiny_x2.pth"]},
+        }
+    ]
+    files = {"LICENSE.txt": LICENSE_TEXT, "tiny_x2.pth": tiny_rrdbnet_x2_weights(**scales)}
+    write_package(packages_dir, *model_manifest("tiny-rrdbnet", models=models, files=files))
+
+
+def nvidia_gpu(engine: EngineProcess) -> str:
+    for id, device in hello_devices(engine).items():
+        if device.get("vendor_id") == NVIDIA and device["status"] == "usable":
+            return id
+    pytest.skip("No usable NVIDIA GPU")
+
+
+@pytest.mark.parametrize(
+    ("capability", "precision"), [(None, "FP16"), ("7.0", "FP16"), (OLD_GPU, "FP32")]
+)
+def test_pytorch_computes_in_fp16_only_on_a_gpu_that_is_fast_at_it(
+    start_engine_with_fake: StartEngine,
+    packages_dir: Path,
+    tmp_path: Path,
+    capability: str | None,
+    precision: str,
+):
+    install_tiny(packages_dir)
+    settings = {} if capability is None else {"cuda_capability": capability}
+    engine = start_engine_with_fake(packages=packages_dir, **settings)
+    gpu = nvidia_gpu(engine)
+    write_sample(tmp_path / "input.png", 64, 48)
+
+    for request_id, device in enumerate((gpu, "cpu"), start=1):
+        _, response = run_job(engine, job_run(tmp_path, request_id, model=MODEL, device=device))
+        assert_valid(response, "JobRunResponse")
+
+    assert f"PyTorch network loaded on {gpu} in {precision}" in engine.log()
+    assert "PyTorch network loaded on cpu in FP32" in engine.log()
+    assert FELL_BACK not in engine.log()
+
+
+@pytest.mark.parametrize(("capability", "runtime"), [("7.0", "torch"), (OLD_GPU, "ncnn")])
+def test_pytorch_goes_before_ncnn_only_on_a_gpu_with_fast_fp16(
+    start_engine_with_fake: StartEngine,
+    packages_dir: Path,
+    tmp_path: Path,
+    capability: str,
+    runtime: str,
+):
+    """The real Runtimes, with a Model that has weights for both."""
+    require_torch()
+    import_paths = install_ncnn(packages_dir, model_package=None)
+    copy_dev_package(packages_dir, "realesrgan-x4plus")
+    engine = start_engine_with_fake(
+        packages=packages_dir, import_paths=import_paths, cuda_capability=capability
+    )
+    gpu = nvidia_gpu(engine)
+    write_sample(tmp_path / "input.png", 64, 48)
+
+    request = job_run(tmp_path, model="RealESRGAN_x4plus", target_scale=4, device=gpu)
+    _, response = run_job(engine, request)
+
+    assert_valid(response, "JobRunResponse")
+    assert f" on {gpu}, Runtime {runtime}\n" in engine.log()
+
+
+def test_a_tile_that_overflows_fp16_is_run_again_in_fp32(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    # Values past FP16's largest, 65504, inside the network only: FP32 holds them, and the
+    # output is an ordinary image.
+    install_tiny(
+        packages_dir, conv_first=2000, conv_body=2000, conv_up1=1e-3, conv_up2=1e-3, conv_last=30
+    )
+    engine = start_engine_with_fake(packages=packages_dir)
+    gpu = nvidia_gpu(engine)
+    write_sample(tmp_path / "input.png", 64, 48)
+    outputs = []
+
+    for request_id, device in enumerate(("cpu", gpu, gpu), start=1):
+        _, response = run_job(engine, job_run(tmp_path, request_id, model=MODEL, device=device))
+        assert_valid(response, "JobRunResponse")
+        outputs.append(read_image(tmp_path / "output.png").astype(int))
+
+    # Once a network has overflowed it stays in FP32, so the second Job doesn't fall back.
+    assert engine.log().count(FELL_BACK) == 1
+    assert outputs[0].std() > 5, "The expected output is flat, so it can't show a fault"
+    for output in outputs[1:]:
+        assert np.abs(output - outputs[0]).max() <= 2
+
+
+@pytest.mark.parametrize("device_kind", ["gpu", "cpu"])
+def test_a_tile_that_isnt_finite_in_fp32_either_fails_the_job(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path, device_kind: str
+):
+    install_tiny(packages_dir, conv_last=float("nan"))
+    engine = start_engine_with_fake(packages=packages_dir)
+    device = nvidia_gpu(engine) if device_kind == "gpu" else "cpu"
+    write_sample(tmp_path / "input.png", 64, 48)
+
+    _, response = run_job(engine, job_run(tmp_path, model=MODEL, device=device))
+
+    assert_job_failed(response, "internal")
+    assert "NonFiniteOutput" in engine.log()
+    assert_no_output(tmp_path)
+
+
+REAL_ESRGAN = ("RealESRGAN_x4plus", "realesrgan-x4plus")
+SPAN = ("4xNomos8k_span_otf_medium", "span-nomos8k-otf-medium")
+
+
+@pytest.mark.parametrize("model", [REAL_ESRGAN, SPAN], ids=lambda m: m[0])
+def test_fp16_matches_fp32(
+    start_engine_with_fake: StartEngine,
+    packages_dir: Path,
+    tmp_path: Path,
+    model: tuple[str, str],
+):
+    """The same image as one tile in each precision, on the same GPU."""
+    model_id, package = model
+    install_dev_package(packages_dir, package)
+    write_sample(tmp_path / "input.png", 400, 300)
+    outputs = []
+
+    for capability in (OLD_GPU, "7.0"):
+        engine = start_engine_with_fake(packages=packages_dir, cuda_capability=capability)
+        request = job_run(tmp_path, model=model_id, target_scale=4, device=nvidia_gpu(engine))
+        progress, response = run_job(engine, request)
+        assert_valid(response, "JobRunResponse")
+        if len(progress) > 1:
+            pytest.skip("Too little free GPU memory for one tile")
+        outputs.append(read_image(tmp_path / "output.png"))
+        engine.close()
+
+    assert_matches(outputs[1], outputs[0], MIN_PSNR)
+
+
+@pytest.mark.parametrize(
+    ("model", "capability", "registered_kib"),
+    [
+        pytest.param(REAL_ESRGAN, "7.0", 8, id="realesrgan-fp16"),
+        pytest.param(REAL_ESRGAN, OLD_GPU, 24, id="realesrgan-fp32"),
+        pytest.param(SPAN, "7.0", 2.25, id="span-fp16"),
+        pytest.param(SPAN, OLD_GPU, 4.25, id="span-fp32"),
+    ],
+)
+def test_a_job_uses_at_most_its_registered_gpu_memory_per_pixel(
+    start_engine_with_fake: StartEngine,
+    packages_dir: Path,
+    tmp_path: Path,
+    model: tuple[str, str],
+    capability: str,
+    registered_kib: float,
+):
+    """The GPU memory a Job takes over the Model's own, per input pixel of its largest tile."""
+    model_id, package = model
+    install_dev_package(packages_dir, package)
+    engine = start_engine_with_fake(packages=packages_dir, cuda_capability=capability)
+    gpu = nvidia_gpu(engine)
+    image_side = 1200
+    write_sample(tmp_path / "input.png", 64, 64)
+    run_job(engine, job_run(tmp_path, 1, model=model_id, target_scale=4, device=gpu))
+    write_sample(tmp_path / "input.png", image_side, image_side)
+
+    baseline = memory_used(gpu)
+    with peak_memory_used(gpu) as peak:
+        request = job_run(tmp_path, 2, model=model_id, target_scale=1, device=gpu)
+        progress, response = run_job(engine, request)
+
+    assert_valid(response, "JobRunResponse")
+    side = math.isqrt(progress[0]["params"]["done"])
+    assert side**2 == progress[0]["params"]["done"] and side < image_side
+    per_pixel = (peak.value - baseline) / largest_tile_pixels(image_side, side) / 1024
+    print(f"KiB per pixel: registered {registered_kib}, measured {per_pixel:.2f}")  # noqa: T201  # for the record, with `pytest -s`
+    # Close to it too, or the tiles would be needlessly small.
+    assert 0.75 * registered_kib <= per_pixel <= registered_kib, per_pixel

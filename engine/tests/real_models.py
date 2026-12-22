@@ -33,12 +33,13 @@ def install_dev_package(packages_dir: Path, package_id: str, runtime: str = "tor
     return packages_dir
 
 
-def install_ncnn(packages_dir: Path, model_package: str = "realesrgan-x4plus") -> list[Path]:
+def install_ncnn(packages_dir: Path, model_package: str | None = "realesrgan-x4plus") -> list[Path]:
     """Install the development ncnn Runtime package, and Model package `model_package` with
-    its ncnn weights only, into `packages_dir`. Returns the Runtime package's import-path
-    folders, as the App passes them."""
+    its ncnn weights only (None: no Model package), into `packages_dir`. Returns the
+    Runtime package's import-path folders, as the App passes them."""
     runtime = copy_dev_package(packages_dir, "ncnn")
-    install_dev_package(packages_dir, model_package, "ncnn")
+    if model_package is not None:
+        install_dev_package(packages_dir, model_package, "ncnn")
     manifest = json.loads((runtime / "package.json").read_text(encoding="utf-8"))
     return [runtime / folder for folder in manifest["runtime"]["import_paths"]]
 

@@ -1,5 +1,6 @@
 """PyTorch's Runtime check: it is available when `torch` imports, and it can use the CPU and
-the NVIDIA GPUs whose driver is recent enough for its CUDA build."""
+the NVIDIA GPUs whose driver is recent enough for its CUDA build. A GPU without fast FP16 is
+one it is slow on."""
 
 import importlib
 import logging
@@ -7,6 +8,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from mintmancer_engine.architectures.runtime_report import RuntimeReport
+from mintmancer_engine.architectures.torch_networks import has_fast_fp16
 from mintmancer_engine.devices import GPU, NVIDIA, Device, DeviceReason
 
 logger = logging.getLogger(__name__)
@@ -17,7 +19,7 @@ MIN_DRIVER_VERSION = "570.65"
 
 
 def torch_check(devices: Sequence[Device]) -> RuntimeReport:
-    """Whether PyTorch works, and the Devices it can't use."""
+    """Whether PyTorch works, the Devices it can't use, and the GPUs it is slow on."""
     try:
         torch = importlib.import_module("torch")
     except Exception:  # A broken install fails in many ways: ImportError, OSError for DLLs, ...
@@ -27,12 +29,16 @@ def torch_check(devices: Sequence[Device]) -> RuntimeReport:
     has_cuda = getattr(getattr(torch, "version", None), "cuda", None) is not None
     gpus = [device for device in devices if device.kind == GPU]
     refused = {gpu.id: reason for gpu in gpus if (reason := _driver_refusal(gpu, has_cuda))}
+    slow: frozenset[str] = frozenset()
     if any(gpu.id not in refused for gpu in gpus):
         runnable = _cuda_runnable_uuids(torch)
         for gpu in gpus:
             if gpu.id not in refused and gpu.id not in runnable:
                 refused[gpu.id] = DeviceReason("no_cuda")
-    return RuntimeReport(available=True, refused=refused)
+        slow = frozenset(
+            gpu.id for gpu in gpus if gpu.id not in refused and not has_fast_fp16(gpu.id)
+        )
+    return RuntimeReport(available=True, refused=refused, slow=slow)
 
 
 def _driver_refusal(gpu: Device, has_cuda: bool) -> DeviceReason | None:
