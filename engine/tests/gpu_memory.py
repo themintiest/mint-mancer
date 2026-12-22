@@ -17,13 +17,11 @@ from job_requests import HELLO
 
 NVIDIA_SMI = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "nvidia-smi.exe"
 
-# Holds all but argv[1] bytes of the GPU's free memory, written to so that it is really in
-# use, until its stdin closes.
+# Holds argv[1] bytes of the GPU's memory, written to so that it is really in use, until its
+# stdin closes.
 _HOLD_MEMORY = """
 import sys, torch
-leave = int(sys.argv[1])
-free, _ = torch.cuda.mem_get_info()
-held = torch.ones(max(free - leave, 0), dtype=torch.uint8, device="cuda")
+held = torch.ones(int(sys.argv[1]), dtype=torch.uint8, device="cuda")
 torch.cuda.synchronize()
 print("holding", flush=True)
 sys.stdin.read()
@@ -81,10 +79,13 @@ def _memory(device: str, reading: str) -> int:
 
 
 @contextmanager
-def memory_held_elsewhere(leave_free: int) -> Iterator[None]:
-    """Another process holds all of the GPU's free memory but `leave_free` bytes."""
+def memory_held_elsewhere(device: str, leave_free: int) -> Iterator[None]:
+    """Another process holds all of the free memory of `device` but `leave_free` bytes, and a
+    few hundred MiB less for its own CUDA context. Free as nvidia-smi counts it: CUDA's own
+    figure leaves out what other programs use."""
+    hold = max(memory_free(device) - leave_free, 0)
     holder = subprocess.Popen(
-        [sys.executable, "-c", _HOLD_MEMORY, str(leave_free)],
+        [sys.executable, "-c", _HOLD_MEMORY, str(hold)],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
     )

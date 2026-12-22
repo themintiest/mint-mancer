@@ -1,10 +1,10 @@
 """The `tiled()` adapter: an ImageUpscaler built from an implementation that upscales tiles.
 
-The adapter owns everything about tiles: splitting the image, the overlap that hides
-seams, the initial tile size, and halving the tile size when the Device runs out of
-memory. Progress is counted in input pixels, and cancellation is checked before each tile.
-It logs one line for each image it finishes: its tile sizes, its tiles, and the memory its
-largest tile took (see `peak_memory`).
+The adapter owns everything about tiles: splitting the image, the overlap and the blending
+that hide seams, the initial tile size, and backing off to smaller tiles, and last to less
+overlap, when the Device runs out of memory. Progress is counted in input pixels, and
+cancellation is checked before each tile. It logs one line for each image it finishes: its
+tile sizes, its tiles, and the memory its largest tile took (see `peak_memory`).
 """
 
 import logging
@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 import numpy as np
+from numpy.typing import NDArray
 
 from mintmancer_engine.architectures.contract import (
     Context,
@@ -29,18 +30,30 @@ from mintmancer_engine.architectures.peak_memory import PeakMemory
 
 logger = logging.getLogger(__name__)
 
-# Pixels of context added on each side of a tile and cropped off after upscaling, so that
-# the Model sees past every tile edge and the joins don't show.
-OVERLAP = 10
+# Input pixels of context added on each side of a tile, so that the Model sees past every
+# tile edge. Less, but never less than BLEND, where even the smallest tile doesn't fit with
+# it: seams that show a little are better than no image.
+OVERLAP = 32
+# How far past its own edges a tile is blended into its neighbours, in input pixels: across
+# a join, one tile fades out and the next fades in over twice this. The rest of the overlap
+# is cropped off after upscaling, since a tile's outermost pixels are the least accurate. A
+# Model can depend on pixels farther away than OVERLAP, so two tiles still differ a little
+# where they meet, and blending keeps that from showing as a line.
+BLEND = 16
 # Tile sides, in input pixels.
 MIN_TILE = 32
 MAX_TILE = 1024
 # The largest tile on the CPU, where a tile takes seconds: a moderate size keeps progress
 # moving and cancellation prompt. Smaller when the free memory needs it.
 CPU_TILE = 256
-# Share of a Device's free memory a tile may plan to use. The rest absorbs the estimate's
-# error and whatever else is using the Device.
+# Share of a Device's free memory a tile may plan to use, without its context. The rest
+# absorbs the context, the estimate's error and whatever else is using the Device.
 MEMORY_SHARE = 0.5
+# The most of it that a tile may take with its context on every side. This limit is the
+# lower one only for small tiles, whose context is large next to them, and it gives way only
+# to the smallest tile with the least context. Running out of memory can't be left to the
+# back-off alone: not every Runtime and driver reports it.
+MEMORY_SHARE_WITH_CONTEXT = 0.75
 # A generic estimate of Device memory used per input pixel of a tile. An implementation
 # that knows better passes its own to tiled().
 DEFAULT_BYTES_PER_PIXEL = 16 * 1024
@@ -82,25 +95,34 @@ def tiled(
     return make
 
 
-def initial_tile_size(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> int:
+def initial_tiling(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> tuple[int, int]:
+    """The tile size, and the context on each side of a tile, that an image starts with."""
     largest = CPU_TILE if device.kind == "cpu" else MAX_TILE
-    if device.free_memory_bytes is None:
-        return min(largest, CPU_TILE)
+    free = device.free_memory_bytes
+    if free is None:
+        return min(largest, CPU_TILE), OVERLAP
     per_pixel = (
         bytes_per_pixel
         if isinstance(bytes_per_pixel, int)
         else bytes_per_pixel.get(device.kind, DEFAULT_BYTES_PER_PIXEL)
     )
-    side = math.isqrt(int(device.free_memory_bytes * MEMORY_SHARE) // per_pixel)
-    return max(MIN_TILE, min(largest, side))
+
+    def side(share: float) -> int:
+        return math.isqrt(int(free * share) // per_pixel)
+
+    with_context = side(MEMORY_SHARE_WITH_CONTEXT)
+    tile = max(MIN_TILE, min(largest, side(MEMORY_SHARE), with_context - 2 * OVERLAP))
+    return tile, max(BLEND, min(OVERLAP, (with_context - tile) // 2))
 
 
 @dataclass
 class _Tiling:
-    """How an image was tiled: the tile size after any back-off, the tiles that were
-    upscaled, and the largest one's input size with its context, width x height."""
+    """How an image was tiled: the tile size and the context on each side after any back-off,
+    the tiles that were upscaled, and the largest one's input size with its context, width x
+    height."""
 
     final_tile: int
+    overlap: int
     count: int = 0
     largest: tuple[int, int] = (0, 0)
 
@@ -148,11 +170,12 @@ class _Tiled:
     def upscale(self, image: Image, ctx: Context) -> Image:
         height, width, channels = image.shape
         scale = self._scale
-        output = np.empty((height * scale, width * scale, channels), dtype=np.float32)
+        # Zeros, because the tiles are added up where they are blended.
+        output = np.zeros((height * scale, width * scale, channels), dtype=np.float32)
         # Sized for each Job's own snapshot of free memory: what other programs use can
         # change between the Jobs of one loaded Model.
-        tile = initial_tile_size(ctx.device, self._bytes_per_pixel)
-        tiling = _Tiling(final_tile=tile)
+        tile, overlap = initial_tiling(ctx.device, self._bytes_per_pixel)
+        tiling = _Tiling(final_tile=tile, overlap=overlap)
         memory = PeakMemory(ctx.device, vulkan=self._vulkan)
         try:
             self._upscale_regions(image, output, ctx, tiling, memory)
@@ -186,36 +209,107 @@ class _Tiled:
                 pending.extendleft(reversed(list(region.split(tile))))
                 continue
             try:
-                tiling.add(*self._upscale_region(image, output, region))
+                tiling.add(*self._upscale_region(image, output, region, tiling.overlap))
             except OutOfMemory:
-                smaller = min(tile, region.longest_side()) // 2
-                if smaller < MIN_TILE:
+                failed = min(tile, region.longest_side())
+                if failed > MIN_TILE:
+                    smaller = max(MIN_TILE, failed // 2)
+                    logger.info(
+                        "Out of memory at tile size %s px; retrying at %s px", tile, smaller
+                    )
+                    tiling.final_tile = smaller
+                elif tiling.overlap > BLEND:
+                    logger.info(
+                        "Out of memory at tile size %s px; retrying with %s px of context",
+                        tile,
+                        BLEND,
+                    )
+                    tiling.overlap = BLEND
+                else:
                     logger.warning("Out of memory at the smallest tile size, %s px", tile)
                     raise
-                logger.info("Out of memory at tile size %s px; retrying at %s px", tile, smaller)
-                tiling.final_tile = smaller
                 pending.appendleft(region)
                 continue
             memory.after_tile()
             done += region.area
             ctx.report(done, total)
 
-    def _upscale_region(self, image: Image, output: Image, region: _Region) -> tuple[int, int]:
+    def _upscale_region(
+        self, image: Image, output: Image, region: _Region, overlap: int
+    ) -> tuple[int, int]:
         """Upscale `region` into `output`; return its tile's input width and height."""
         height, width = image.shape[:2]
         scale = self._scale
-        # The tile is the region plus up to OVERLAP pixels of context on each side.
-        px0, py0 = max(region.x0 - OVERLAP, 0), max(region.y0 - OVERLAP, 0)
-        px1, py1 = min(region.x1 + OVERLAP, width), min(region.y1 + OVERLAP, height)
+        # The tile is the region plus up to `overlap` pixels of context on each side.
+        px0, py0 = max(region.x0 - overlap, 0), max(region.y0 - overlap, 0)
+        px1, py1 = min(region.x1 + overlap, width), min(region.y1 + overlap, height)
         tile = np.ascontiguousarray(image[py0:py1, px0:px1])
         result = self._tiles.upscale_tile(tile)
         expected = ((py1 - py0) * scale, (px1 - px0) * scale, image.shape[2])
         if result.shape != expected:
             raise ValueError(f"upscale_tile returned shape {result.shape}, expected {expected}")
-        output[region.y0 * scale : region.y1 * scale, region.x0 * scale : region.x1 * scale] = (
-            result[
-                (region.y0 - py0) * scale : (region.y1 - py0) * scale,
-                (region.x0 - px0) * scale : (region.x1 - px0) * scale,
-            ]
-        )
+        _blend_in(result, output, region, (px0, py0), scale)
         return px1 - px0, py1 - py0
+
+
+def _blend_in(
+    result: Image, output: Image, region: _Region, origin: tuple[int, int], scale: int
+) -> None:
+    """Add `region`'s share of the output, from its upscaled tile `result`, whose top-left
+    corner is at the input pixel `origin` (x, y).
+
+    A tile's weight is the product of its weights along x and y. Only the strips along the
+    region's edges are weighted, so blending needs no array of the tile's or image's size.
+    """
+    height, width = output.shape[0] // scale, output.shape[1] // scale
+    rows, y_core = _weights(region.y0, region.y1, height, scale)
+    columns, x_core = _weights(region.x0, region.x1, width, scale)
+    first_row, first_column = _blended_start(region.y0) * scale, _blended_start(region.x0) * scale
+    top, left = first_row - origin[1] * scale, first_column - origin[0] * scale
+    result = result[top : top + len(rows), left : left + len(columns)]
+    output = output[first_row : first_row + len(rows), first_column : first_column + len(columns)]
+
+    everywhere = slice(0, len(columns))
+    for y, x in (
+        (slice(0, y_core.start), everywhere),
+        (slice(y_core.stop, len(rows)), everywhere),
+        (y_core, slice(0, x_core.start)),
+        (y_core, slice(x_core.stop, len(columns))),
+    ):
+        output[y, x] += result[y, x] * (rows[y, None] * columns[None, x])[:, :, None]
+    # No other tile reaches the core.
+    output[y_core, x_core] = result[y_core, x_core]
+
+
+def _blended_start(start: int) -> int:
+    """The first input pixel that a region starting at `start` contributes to."""
+    return max(start - BLEND, 0)
+
+
+def _weights(start: int, stop: int, size: int, scale: int) -> tuple[Image, slice]:
+    """The weights, along one axis of an image of `size` input pixels, of a region from
+    `start` to `stop`: one for each output pixel it contributes to, and the slice of them,
+    maybe empty, that no other region contributes to.
+
+    The weights rise from 0 to 1 across the region's start and fall back across its stop. As
+    they depend only on where those edges are, one region's fall and the next one's rise add
+    up to 1, and so do the products along x and y of every region that reaches a pixel,
+    where four tiles meet, where tiles of different sizes meet, and where a tile is narrower
+    than the blend.
+    """
+    first, last = _blended_start(start), min(stop + BLEND, size)
+    positions = (np.arange(first * scale, last * scale) + 0.5) / scale
+    weights = np.ones(len(positions), dtype=np.float32)
+    core_start, core_stop = 0, len(weights)
+    if start > 0:
+        weights = _rise(positions, start)
+        core_start = min((start + BLEND - first) * scale, len(weights))
+    if stop < size:
+        weights = weights - _rise(positions, stop)
+        core_stop = max((stop - BLEND - first) * scale, core_start)
+    return weights, slice(core_start, core_stop)
+
+
+def _rise(positions: NDArray[np.float64], edge: int) -> Image:
+    """0 up to BLEND before `edge`, 1 from BLEND after it, and linear between."""
+    return np.clip((positions - (edge - BLEND)) / (2 * BLEND), 0, 1).astype(np.float32)

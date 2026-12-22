@@ -25,6 +25,8 @@ type StartEngine = Callable[..., EngineProcess]
 MODEL = "4xNomos8k_span_otf_medium"
 # tiled()'s share of a GPU's free memory that its first tile may plan to use.
 GPU_MEMORY_SHARE = 0.5
+# Below this side, a tile is sized by another limit instead, which counts its context.
+SMALLEST_SIDE_FROM_ITS_SHARE = 290
 # What the Engine logs when a tile runs out of memory and it backs off.
 RAN_OUT = "Out of memory at tile size"
 
@@ -136,8 +138,8 @@ def largest_side_in_one_tile(engine: EngineProcess, tmp_path: Path, cuda: str) -
 def registered_bytes_per_pixel(engine: EngineProcess, tmp_path: Path, cuda: str) -> float:
     """The bytes per pixel the Engine sizes its first tile with, read back from that tile.
 
-    With 1 GiB of the GPU free, the first tile is smaller than the image, and its side is
-    the square root of the free memory's planned share over the bytes per pixel. A Job's
+    With under 2 GiB of the GPU free, the first tile is smaller than the image, and its side
+    is the square root of the free memory's planned share over the bytes per pixel. A Job's
     first progress report counts the input pixels of its first tile.
     """
     write_sample(tmp_path / "input.png", 64, 64)
@@ -145,11 +147,11 @@ def registered_bytes_per_pixel(engine: EngineProcess, tmp_path: Path, cuda: str)
     run(engine, tmp_path, 1, cuda, target_scale=1)
     write_sample(tmp_path / "input.png", 800, 800)
 
-    with memory_held_elsewhere(leave_free=2**30):
+    with memory_held_elsewhere(cuda, leave_free=2 * 2**30):
         free = memory_free(cuda)
         progress = run(engine, tmp_path, 2, cuda, target_scale=1)
 
     side = math.isqrt(progress[0]["params"]["done"])
     assert side**2 == progress[0]["params"]["done"]
-    assert side < 800
+    assert SMALLEST_SIDE_FROM_ITS_SHARE <= side < 800, (side, free)
     return free * GPU_MEMORY_SHARE / side**2

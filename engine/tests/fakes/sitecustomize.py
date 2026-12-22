@@ -13,6 +13,9 @@ install, as every Model does. Environment variables configure it:
 - MINTMANCER_FAKE_OOM_ABOVE: raise OutOfMemory for tiles whose longer side exceeds this.
 - MINTMANCER_FAKE_CPU_BYTES_PER_PIXEL: the CPU memory the fake's tiles are said to need
   per input pixel, so that tiled() sizes CPU tiles from it and the free memory.
+- MINTMANCER_FAKE_BLUR: blur each tile with a box of this radius, in input pixels, before
+  enlarging it, so that each output pixel depends on input pixels up to that far away, as a
+  real Model's does. Past the tile's edges it repeats the edge pixels.
 - MINTMANCER_FAKE_TILE_DELAY: seconds to sleep per tile, to give cancellation time.
 - MINTMANCER_FAKE_FAIL: when set, every tile raises an unexpected error, whose message
   is the variable's value.
@@ -80,6 +83,7 @@ class FakeNearestTiles:
     def __init__(self) -> None:
         self.scale = 0
         self.oom_above = int(os.environ.get("MINTMANCER_FAKE_OOM_ABOVE", "0")) or None
+        self.blur = int(os.environ.get("MINTMANCER_FAKE_BLUR", "0"))
         self.delay = float(os.environ.get("MINTMANCER_FAKE_TILE_DELAY", "0"))
         self.fail = os.environ.get("MINTMANCER_FAKE_FAIL")
         self.stderr = os.environ.get("MINTMANCER_FAKE_STDERR")
@@ -101,7 +105,22 @@ class FakeNearestTiles:
             raise OutOfMemory
         if self.delay:
             time.sleep(self.delay)
+        if self.blur:
+            tile = box_blur(tile, self.blur)
         return tile.repeat(self.scale, axis=0).repeat(self.scale, axis=1)
+
+
+def box_blur(image: np.ndarray, radius: int) -> np.ndarray:
+    """The mean of the pixels up to `radius` away on each axis, repeating the edge pixels."""
+    size = 2 * radius + 1
+    for axis in (0, 1):
+        around = [(0, 0)] * image.ndim
+        around[axis] = (radius + 1, radius)
+        total = np.pad(image.astype(np.float64), around, mode="edge").cumsum(axis=axis)
+        ends = np.take(total, range(size, total.shape[axis]), axis=axis)
+        starts = np.take(total, range(total.shape[axis] - size), axis=axis)
+        image = (ends - starts) / size
+    return image.astype(np.float32)
 
 
 def fake_runtime_works(devices) -> RuntimeReport:

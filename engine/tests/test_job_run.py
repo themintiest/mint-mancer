@@ -4,6 +4,8 @@ The fake is a nearest-neighbour upscaler at its Model's Native scale (`fake_x2` 
 `fake_x4`), so the expected output of a Job is known exactly.
 """
 
+import ctypes
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -117,13 +119,82 @@ def test_cpu_tiles_are_sized_from_the_free_memory(
     assert "Out of memory" not in engine.log()
 
 
+@pytest.mark.parametrize(
+    "free_mib",
+    [
+        pytest.param(1024, id="smaller-tiles"),
+        # Too little for the smallest tile with all of its context.
+        pytest.param(300, id="less-context"),
+    ],
+)
+def test_a_tile_with_its_context_leaves_a_quarter_of_a_small_free_memory(
+    start_engine_with_fake: StartEngine, tmp_path: Path, free_mib: int
+):
+    """A tile's context counts for more the smaller the tile is: with little free memory, it
+    alone could take what a tile's plan leaves free."""
+    write_image(tmp_path / "input.png", 400, 400)
+    free = available_ram()
+    bytes_per_pixel = bytes_per_pixel_as_if_free(free, free_mib)
+    engine = start_engine_with_fake(cpu_bytes_per_pixel=bytes_per_pixel)
+
+    _, response = run_job(engine, job_run(tmp_path))
+
+    assert_valid(response, "JobRunResponse")
+    largest = re.search(r"largest tile (\d+)x(\d+) px", engine.log())
+    assert largest, "The log has no tiling line"
+    share = int(largest[1]) * int(largest[2]) * bytes_per_pixel / free
+    # The Engine takes its own reading of the free RAM, which moves a little.
+    assert 0.6 < share < 0.85
+
+
+@pytest.mark.parametrize(
+    "largest_that_fits",
+    [
+        pytest.param(100, id="the-smallest-tile"),
+        # The smallest tile, 32 px, fits only with less than its 32 px of context.
+        pytest.param(70, id="the-smallest-tile-with-less-context"),
+    ],
+)
+def test_small_tiles_shrink_as_far_as_they_can_after_out_of_memory(
+    start_engine_with_fake: StartEngine, tmp_path: Path, largest_that_fits: int
+):
+    pixels = write_image(tmp_path / "input.png", 300, 280)
+    # Tiles start at about 60 px, less than twice the smallest.
+    engine = start_engine_with_fake(
+        cpu_bytes_per_pixel=bytes_per_pixel_as_if_free(available_ram(), 900),
+        oom_above=largest_that_fits,
+    )
+
+    _, response = run_job(engine, job_run(tmp_path))
+
+    assert_valid(response, "JobRunResponse")
+    assert "Out of memory at tile size" in engine.log()
+    assert np.array_equal(read_image(tmp_path / "output.png"), nearest(pixels, 2))
+
+
+def bytes_per_pixel_as_if_free(free: int, mib: int) -> int:
+    """The bytes per pixel that size tiles from `free` bytes as a Model that needs 44 KiB per
+    pixel would size them from `mib` MiB."""
+    return free // (mib * 1024 // 44)
+
+
+def available_ram() -> int:
+    """The physical memory Windows reports as available, in bytes."""
+    # MEMORYSTATUSEX: two 32-bit fields, then seven 64-bit ones, the second of them
+    # ullAvailPhys.
+    status = (ctypes.c_uint64 * 8)()
+    ctypes.cast(status, ctypes.POINTER(ctypes.c_uint32))[0] = ctypes.sizeof(status)
+    assert ctypes.windll.kernel32.GlobalMemoryStatusEx(status)
+    return status[2]
+
+
 def test_tiles_shrink_after_out_of_memory_until_the_job_succeeds(
     start_engine_with_fake: StartEngine, tmp_path: Path
 ):
     pixels = write_image(tmp_path / "input.png", 300, 280)
 
-    # Only tiles of at most 60 px fit, far below the initial CPU tile size.
-    notifications, response = run_job(start_engine_with_fake(oom_above=60), job_run(tmp_path))
+    # Only tiles of at most 100 px, with their context, fit, far below the initial CPU tile size.
+    notifications, response = run_job(start_engine_with_fake(oom_above=100), job_run(tmp_path))
 
     assert_valid(response, "JobRunResponse")
     assert np.array_equal(read_image(tmp_path / "output.png"), nearest(pixels, 2))
