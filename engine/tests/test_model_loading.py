@@ -242,7 +242,7 @@ def test_a_model_kept_loaded_sizes_its_tiles_for_the_memory_free_when_each_job_s
     first, response = run_job(engine, job_run(tmp_path, 1, device=cuda))
     assert_valid(response, "JobRunResponse")
 
-    with memory_held_elsewhere(leave_free=1 << 30):
+    with memory_held_elsewhere(cuda, leave_free=1 << 30):
         second, response = run_job(engine, job_run(tmp_path, 2, device=cuda))
 
     assert_valid(response, "JobRunResponse")
