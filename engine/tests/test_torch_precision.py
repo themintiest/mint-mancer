@@ -7,6 +7,7 @@ are named.
 """
 
 import math
+import re
 from collections.abc import Callable
 from pathlib import Path
 
@@ -14,7 +15,13 @@ import numpy as np
 import pytest
 from conftest import EngineProcess, assert_valid
 from fake_hardware import NVIDIA, hello_devices
-from gpu_memory import largest_tile_pixels, memory_used, peak_memory_used, require_torch
+from gpu_memory import (
+    largest_tile_pixels,
+    memory_held_elsewhere,
+    memory_used,
+    peak_memory_used,
+    require_torch,
+)
 from job_requests import assert_job_failed, assert_no_output, job_run, read_image, run_job
 from output_comparison import assert_matches
 from package_folders import LICENSE_TEXT, model_manifest, write_package
@@ -26,6 +33,16 @@ pytestmark = pytest.mark.gpu
 type StartEngine = Callable[..., EngineProcess]
 
 MODEL = "tiny_rrdbnet_x2"
+# Scales of tiny_rrdbnet_x2's weights that give values past FP16's largest, 65504, inside the
+# network only: FP32 holds them, and the output is an ordinary image.
+OVERFLOWS_FP16 = {
+    "conv_first": 2000,
+    "conv_body": 2000,
+    "conv_up1": 1e-3,
+    "conv_up2": 1e-3,
+    "conv_last": 30,
+}
+TILE_SIZE = re.compile(r"Tiled: tile size (\d+) px")
 FELL_BACK = "running it again in FP32"
 # FP16 against FP32 measured at least 57.9 dB on four photos.
 MIN_PSNR = 50.0
@@ -108,11 +125,7 @@ def test_pytorch_goes_before_ncnn_only_on_a_gpu_with_fast_fp16(
 def test_a_tile_that_overflows_fp16_is_run_again_in_fp32(
     start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
 ):
-    # Values past FP16's largest, 65504, inside the network only: FP32 holds them, and the
-    # output is an ordinary image.
-    install_tiny(
-        packages_dir, conv_first=2000, conv_body=2000, conv_up1=1e-3, conv_up2=1e-3, conv_last=30
-    )
+    install_tiny(packages_dir, **OVERFLOWS_FP16)
     engine = start_engine_with_fake(packages=packages_dir)
     gpu = nvidia_gpu(engine)
     write_sample(tmp_path / "input.png", 64, 48)
@@ -128,6 +141,29 @@ def test_a_tile_that_overflows_fp16_is_run_again_in_fp32(
     assert outputs[0].std() > 5, "The expected output is flat, so it can't show a fault"
     for output in outputs[1:]:
         assert np.abs(output - outputs[0]).max() <= 2
+    # The second Job's tiles are sized for FP32, which takes three times the memory.
+    _, in_fp16, in_fp32 = (int(size) for size in TILE_SIZE.findall(engine.log()))
+    assert in_fp32 < 0.7 * in_fp16
+
+
+def test_a_tile_planned_for_fp16_that_wouldnt_fit_in_fp32_is_split(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    """Windows would let PyTorch spill into system memory, which is very slow, instead of
+    failing, so the tile must be sized again before it runs in FP32."""
+    install_tiny(packages_dir, **OVERFLOWS_FP16)
+    engine = start_engine_with_fake(packages=packages_dir)
+    gpu = nvidia_gpu(engine)
+    write_sample(tmp_path / "input.png", 290, 290)
+
+    # PyTorch's CUDA context takes some of this. One tile of the image needs 0.6 GiB in FP16,
+    # and about all that is left in FP32.
+    with memory_held_elsewhere(gpu, leave_free=int(2.3 * 2**30)):
+        progress, response = run_job(engine, job_run(tmp_path, model=MODEL, device=gpu))
+
+    assert_valid(response, "JobRunResponse")
+    assert engine.log().count(FELL_BACK) == 1
+    assert len(progress) > 1
 
 
 @pytest.mark.parametrize("device_kind", ["gpu", "cpu"])

@@ -45,6 +45,12 @@ class RealEsrganTorch:
         self._network = TorchNetwork(net, device, BYTES_PER_PIXEL)
         self._scale = model.native_scale
 
+    def bytes_per_pixel(self) -> int:
+        """What a tile takes per input pixel, in the precision the network runs in now."""
+        if self._network is None:
+            raise RuntimeError("bytes_per_pixel before load")
+        return self._network.bytes_per_pixel
+
     def end_image(self) -> None:
         """PyTorch gives back each tile's memory after the tile."""
 

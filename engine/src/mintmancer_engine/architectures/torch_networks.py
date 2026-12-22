@@ -15,6 +15,7 @@ import numpy as np
 from mintmancer_engine.architectures.contract import (
     DeviceFacts,
     Image,
+    MemoryPerPixelRaised,
     Model,
     NonFiniteOutput,
     OutOfMemory,
@@ -55,17 +56,11 @@ def has_fast_fp16(device_id: str) -> bool:
 @dataclass(frozen=True)
 class TorchBytesPerPixel:
     """A Model's Device memory per input pixel of a tile on PyTorch: on a GPU in FP16, on a GPU
-    in FP32, and on the CPU. Called with a Device, it gives the figure for the precision that
-    TorchNetwork uses there."""
+    in FP32, and on the CPU."""
 
     gpu_fp16: int
     gpu_fp32: int
     cpu: int
-
-    def __call__(self, device: DeviceFacts) -> int:
-        if device.kind != GPU:
-            return self.cpu
-        return self.gpu_fp16 if has_fast_fp16(device.id) else self.gpu_fp32
 
 
 class TorchNetwork:
@@ -85,8 +80,7 @@ class TorchNetwork:
         on_gpu = device.kind == GPU
         self._device = cuda_device(device.id) if on_gpu else torch.device("cpu")
         self._fp16 = on_gpu and has_fast_fp16(device.id)
-        self._fell_back = False
-        self._fp32_bytes_per_pixel = bytes_per_pixel.gpu_fp32
+        self._bytes_per_pixel = bytes_per_pixel
         net = net.eval().requires_grad_(False)
         if self._fp16:
             net = net.half().to(memory_format=torch.channels_last)
@@ -98,47 +92,33 @@ class TorchNetwork:
             "PyTorch network loaded on %s in %s", device.id, "FP16" if self._fp16 else "FP32"
         )
 
+    @property
+    def bytes_per_pixel(self) -> int:
+        """What a tile takes per input pixel in the precision the network is in now."""
+        if self._device.type == "cpu":
+            return self._bytes_per_pixel.cpu
+        return self._bytes_per_pixel.gpu_fp16 if self._fp16 else self._bytes_per_pixel.gpu_fp32
+
     def run(self, tile: Image) -> Image:
         """The network's output for `tile`, clipped to 0 to 1. Raises OutOfMemory when it
-        doesn't fit, and NonFiniteOutput when it isn't finite in FP32 either."""
+        doesn't fit, MemoryPerPixelRaised when it isn't finite in FP16, with the network now
+        in FP32, and NonFiniteOutput when it isn't finite in FP32."""
         import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
 
         with running_tile(self._device), torch.inference_mode():
             x = torch.from_numpy(tile).permute(2, 0, 1).unsqueeze(0).to(self._device)
-            y = self._run_fp16(x) if self._fp16 else None
-            if y is None:
-                if self._fell_back:
-                    self._require_fp32_memory(tile.shape[0] * tile.shape[1])
-                y = self._net(x)
-                if not torch.isfinite(y).all():
+            if self._fp16:
+                x = x.half().contiguous(memory_format=torch.channels_last)
+            y = self._net(x).float()
+            if not torch.isfinite(y).all():
+                if not self._fp16:
                     raise NonFiniteOutput("PyTorch's output holds NaN or infinity in FP32")
+                logger.warning("A tile's output isn't finite in FP16; running it again in FP32")
+                self._net.float()
+                self._fp16 = False
+                raise MemoryPerPixelRaised
             result = y.clamp_(0, 1).squeeze(0).permute(1, 2, 0).cpu().numpy()
         return np.ascontiguousarray(result, dtype=np.float32)
-
-    def _run_fp16(self, x: Any) -> Any:  # noqa: ANN401  # torch.Tensor
-        """The output in FP32 of a run in FP16, or None, with the network now in FP32, when
-        that isn't finite."""
-        import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
-
-        y = self._net(x.half().contiguous(memory_format=torch.channels_last)).float()
-        if torch.isfinite(y).all():
-            return y
-        logger.warning("A tile's output isn't finite in FP16; running it again in FP32")
-        self._net.float()
-        self._fp16 = False
-        self._fell_back = True
-        return None
-
-    def _require_fp32_memory(self, pixels: int) -> None:
-        """Raise OutOfMemory unless a tile of `pixels` fits in the free memory in FP32. Tiles
-        sized for FP16 may not, and Windows lets PyTorch spill into system memory, which is
-        very slow, instead of failing."""
-        import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
-
-        torch.cuda.empty_cache()
-        free, _ = torch.cuda.mem_get_info(self._device)
-        if pixels * self._fp32_bytes_per_pixel > free:
-            raise OutOfMemory
 
 
 def cuda_device(device_id: str) -> Any:  # noqa: ANN401  # a torch.device
