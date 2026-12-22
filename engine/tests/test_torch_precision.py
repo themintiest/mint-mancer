@@ -33,6 +33,8 @@ pytestmark = pytest.mark.gpu
 type StartEngine = Callable[..., EngineProcess]
 
 MODEL = "tiny_rrdbnet_x2"
+# Its compute capability says that it has fast FP16, but PyTorch gets NaN from it.
+GTX_16 = {"cuda_capability": "7.5", "cuda_name": "NVIDIA GeForce GTX 1660 Ti"}
 # Scales of tiny_rrdbnet_x2's weights that give values past FP16's largest, 65504, inside the
 # network only: FP32 holds them, and the output is an ordinary image.
 OVERFLOWS_FP16 = {
@@ -51,11 +53,11 @@ MIN_PSNR = 50.0
 OLD_GPU = "6.1"  # A compute capability from before fast FP16.
 
 
-def install_tiny(packages_dir: Path, **scales: float) -> None:
+def install_tiny(packages_dir: Path, model_id: str = MODEL, **scales: float) -> None:
     require_torch()
     models = [
         {
-            "id": MODEL,
+            "id": model_id,
             "architecture": "realesrgan",
             "native_scale": 2,
             "content_type": "photo",
@@ -64,7 +66,9 @@ def install_tiny(packages_dir: Path, **scales: float) -> None:
         }
     ]
     files = {"LICENSE.txt": LICENSE_TEXT, "tiny_x2.pth": tiny_rrdbnet_x2_weights(**scales)}
-    write_package(packages_dir, *model_manifest("tiny-rrdbnet", models=models, files=files))
+    write_package(
+        packages_dir, *model_manifest(model_id.replace("_", "-"), models=models, files=files)
+    )
 
 
 def nvidia_gpu(engine: EngineProcess) -> str:
@@ -75,18 +79,24 @@ def nvidia_gpu(engine: EngineProcess) -> str:
 
 
 @pytest.mark.parametrize(
-    ("capability", "precision"), [(None, "FP16"), ("7.0", "FP16"), (OLD_GPU, "FP32")]
+    ("gpu_reported", "precision"),
+    [
+        ({}, "FP16"),
+        ({"cuda_capability": "7.0"}, "FP16"),
+        ({"cuda_capability": OLD_GPU}, "FP32"),
+        (GTX_16, "FP32"),
+        ({**GTX_16, "cuda_name": "nvidia geforce gtx 1650 with max-q design"}, "FP32"),
+    ],
 )
 def test_pytorch_computes_in_fp16_only_on_a_gpu_that_is_fast_at_it(
     start_engine_with_fake: StartEngine,
     packages_dir: Path,
     tmp_path: Path,
-    capability: str | None,
+    gpu_reported: dict[str, str],
     precision: str,
 ):
     install_tiny(packages_dir)
-    settings = {} if capability is None else {"cuda_capability": capability}
-    engine = start_engine_with_fake(packages=packages_dir, **settings)
+    engine = start_engine_with_fake(packages=packages_dir, **gpu_reported)
     gpu = nvidia_gpu(engine)
     write_sample(tmp_path / "input.png", 64, 48)
 
@@ -99,12 +109,19 @@ def test_pytorch_computes_in_fp16_only_on_a_gpu_that_is_fast_at_it(
     assert FELL_BACK not in engine.log()
 
 
-@pytest.mark.parametrize(("capability", "runtime"), [("7.0", "torch"), (OLD_GPU, "ncnn")])
+@pytest.mark.parametrize(
+    ("gpu_reported", "runtime"),
+    [
+        ({"cuda_capability": "7.0"}, "torch"),
+        ({"cuda_capability": OLD_GPU}, "ncnn"),
+        (GTX_16, "ncnn"),
+    ],
+)
 def test_pytorch_goes_before_ncnn_only_on_a_gpu_with_fast_fp16(
     start_engine_with_fake: StartEngine,
     packages_dir: Path,
     tmp_path: Path,
-    capability: str,
+    gpu_reported: dict[str, str],
     runtime: str,
 ):
     """The real Runtimes, with a Model that has weights for both."""
@@ -112,7 +129,7 @@ def test_pytorch_goes_before_ncnn_only_on_a_gpu_with_fast_fp16(
     import_paths = install_ncnn(packages_dir, model_package=None)
     copy_dev_package(packages_dir, "realesrgan-x4plus")
     engine = start_engine_with_fake(
-        packages=packages_dir, import_paths=import_paths, cuda_capability=capability
+        packages=packages_dir, import_paths=import_paths, **gpu_reported
     )
     gpu = nvidia_gpu(engine)
     write_sample(tmp_path / "input.png", 64, 48)
@@ -176,6 +193,26 @@ def test_a_tile_planned_for_fp16_that_wouldnt_fit_in_fp32_is_split(
     assert_valid(response, "JobRunResponse")
     assert engine.log().count(FELL_BACK) == 1
     assert len(progress) > 1
+
+
+def test_after_a_fallback_every_model_loaded_on_that_gpu_starts_in_fp32(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    """A GPU whose FP16 is faulty fails on every Model, so the Engine doesn't try again until
+    it restarts."""
+    install_tiny(packages_dir, **OVERFLOWS_FP16)
+    install_tiny(packages_dir, "tiny_other")
+    engine = start_engine_with_fake(packages=packages_dir)
+    gpu = nvidia_gpu(engine)
+    write_sample(tmp_path / "input.png", 64, 48)
+
+    for request_id, model in enumerate(("tiny_other", MODEL, "tiny_other", MODEL), start=1):
+        _, response = run_job(engine, job_run(tmp_path, request_id, model=model, device=gpu))
+        assert_valid(response, "JobRunResponse")
+
+    loaded = re.findall(rf"PyTorch network loaded on {gpu} in (FP\d+)", engine.log())
+    assert loaded == ["FP16", "FP16", "FP32", "FP32"]
+    assert engine.log().count(FELL_BACK) == 1
 
 
 def test_running_out_of_memory_while_moving_to_fp32_leaves_the_network_usable(

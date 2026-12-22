@@ -49,6 +49,7 @@ Two more settings are about the real Runtimes, `torch` and `ncnn`:
   is fast on every GPU; `torch_slow`: it is slow on every GPU; `no_torch`: it is unavailable.
 - MINTMANCER_FAKE_CUDA_CAPABILITY: the real PyTorch reports this compute capability, such as
   `6.1`, for every GPU, and code for it in its build.
+- MINTMANCER_FAKE_CUDA_NAME: the real PyTorch reports this name for every GPU.
 - MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT: the real PyTorch runs out of GPU memory, once, when it
   moves this many of a network's FP32 weights to the GPU.
 
@@ -227,17 +228,21 @@ def _stand_in_for_the_real_runtimes(torch: str) -> None:
         )
 
 
-def _report_cuda_capability(major: int, minor: int) -> None:
+def _report_cuda_gpus_as(capability: str | None, name: str | None) -> None:
     import torch
 
     real = torch.cuda.get_device_properties
 
     def properties(device=None):
         found = real(device)
-        return SimpleNamespace(uuid=found.uuid, name=found.name, major=major, minor=minor)
+        major, minor = (
+            (found.major, found.minor) if capability is None else map(int, capability.split("."))
+        )
+        return SimpleNamespace(uuid=found.uuid, name=name or found.name, major=major, minor=minor)
 
     torch.cuda.get_device_properties = properties
-    torch.cuda.get_arch_list = lambda: [f"sm_{major}{minor}"]
+    if capability is not None:
+        torch.cuda.get_arch_list = lambda: [f"sm_{capability.replace('.', '')}"]
 
 
 def _run_out_of_memory_at_weight(number: int) -> None:
@@ -262,5 +267,8 @@ if "MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT" in os.environ:
     _run_out_of_memory_at_weight(int(os.environ["MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT"]))
 if "MINTMANCER_FAKE_REAL_RUNTIMES" in os.environ:
     _stand_in_for_the_real_runtimes(os.environ["MINTMANCER_FAKE_REAL_RUNTIMES"])
-if "MINTMANCER_FAKE_CUDA_CAPABILITY" in os.environ:
-    _report_cuda_capability(*map(int, os.environ["MINTMANCER_FAKE_CUDA_CAPABILITY"].split(".")))
+if {"MINTMANCER_FAKE_CUDA_CAPABILITY", "MINTMANCER_FAKE_CUDA_NAME"} & os.environ.keys():
+    _report_cuda_gpus_as(
+        os.environ.get("MINTMANCER_FAKE_CUDA_CAPABILITY"),
+        os.environ.get("MINTMANCER_FAKE_CUDA_NAME"),
+    )

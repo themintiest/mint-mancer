@@ -26,6 +26,14 @@ logger = logging.getLogger(__name__)
 
 # The lowest CUDA compute capability (major, minor) whose GPUs are fast in FP16: Volta's.
 FAST_FP16_CAPABILITY = (7, 0)
+# In the names, in lower case, of GPUs above it that give NaN in FP16 on PyTorch: the GeForce
+# GTX 16 series, laptop models included. Workstation cards with the same chips, such as the
+# T600, are found out by their first tile (`_faulty_fp16`).
+_FAULTY_FP16_NAME = "gtx 16"
+
+# The GPUs on which a tile wasn't finite in FP16 since the Engine started. Every network
+# loaded there later starts in FP32.
+_faulty_fp16: set[str] = set()
 
 
 def read_network_weights(model: Model) -> Mapping[str, Any]:
@@ -45,12 +53,17 @@ def read_network_weights(model: Model) -> Mapping[str, Any]:
 
 
 def has_fast_fp16(device_id: str) -> bool:
-    """Whether the GPU `device_id` computes faster in FP16 than in FP32: NVIDIA's GPUs do from
-    compute capability FAST_FP16_CAPABILITY on. Older ones have FP16 that gains nothing."""
+    """Whether the GPU `device_id` computes faster in FP16 than in FP32, and correctly: NVIDIA's
+    GPUs do from compute capability FAST_FP16_CAPABILITY on, except those known, or found
+    since the Engine started, to be faulty. Older ones have FP16 that gains nothing."""
     import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
 
     properties = torch.cuda.get_device_properties(cuda_device(device_id))
-    return (properties.major, properties.minor) >= FAST_FP16_CAPABILITY
+    return (
+        (properties.major, properties.minor) >= FAST_FP16_CAPABILITY
+        and _FAULTY_FP16_NAME not in properties.name.lower()
+        and device_id not in _faulty_fp16
+    )
 
 
 @dataclass(frozen=True)
@@ -68,9 +81,10 @@ class TorchNetwork:
     fastest measured, on a GPU with fast FP16, and in FP32 on any other GPU and on the CPU.
 
     FP16 holds values up to 65504 only, and some GPUs' drivers compute it wrongly. A tile
-    whose output isn't finite in FP16 is run again in FP32, and the network stays in FP32
-    from then on. `torch.backends.cudnn.benchmark` stays off: its choices are kept per thread
-    and tile shape, and both change from Job to Job.
+    whose output isn't finite in FP16 is run again in FP32, and the network, and every one
+    loaded on that GPU until the Engine restarts, stays in FP32 from then on.
+    `torch.backends.cudnn.benchmark` stays off: its choices are kept per thread and tile
+    shape, and both change from Job to Job.
     """
 
     def __init__(self, net: Any, device: DeviceFacts, bytes_per_pixel: TorchBytesPerPixel) -> None:  # noqa: ANN401  # a torch.nn.Module
@@ -78,6 +92,7 @@ class TorchNetwork:
         import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
 
         on_gpu = device.kind == GPU
+        self._device_id = device.id
         self._device = cuda_device(device.id) if on_gpu else torch.device("cpu")
         self._fp16 = on_gpu and has_fast_fp16(device.id)
         self._bytes_per_pixel = bytes_per_pixel
@@ -113,6 +128,7 @@ class TorchNetwork:
             result = self._run(tile)
             if result is None and self._fp16:
                 logger.warning("A tile's output isn't finite in FP16; running it again in FP32")
+                _faulty_fp16.add(self._device_id)
                 self._move_to_fp32()
                 raise MemoryPerPixelRaised
         if result is None:
