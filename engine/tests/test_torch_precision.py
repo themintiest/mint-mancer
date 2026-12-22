@@ -215,6 +215,24 @@ def test_after_a_fallback_every_model_loaded_on_that_gpu_starts_in_fp32(
     assert engine.log().count(FELL_BACK) == 1
 
 
+def test_a_model_that_fails_in_fp32_too_doesnt_keep_others_out_of_fp16(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    """Its weights are at fault, not the GPU's FP16."""
+    install_tiny(packages_dir, conv_last=float("nan"))
+    install_tiny(packages_dir, "tiny_other")
+    engine = start_engine_with_fake(packages=packages_dir)
+    gpu = nvidia_gpu(engine)
+    write_sample(tmp_path / "input.png", 64, 48)
+
+    _, failed = run_job(engine, job_run(tmp_path, 1, model=MODEL, device=gpu))
+    _, response = run_job(engine, job_run(tmp_path, 2, model="tiny_other", device=gpu))
+
+    assert_job_failed(failed, "internal")
+    assert_valid(response, "JobRunResponse")
+    assert engine.log().count(f"PyTorch network loaded on {gpu} in FP16") == 2
+
+
 def test_running_out_of_memory_while_moving_to_fp32_leaves_the_network_usable(
     start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
 ):

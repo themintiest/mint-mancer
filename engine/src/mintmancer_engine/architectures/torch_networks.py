@@ -31,8 +31,8 @@ FAST_FP16_CAPABILITY = (7, 0)
 # T600, are found out by their first tile (`_faulty_fp16`).
 _FAULTY_FP16_NAME = "gtx 16"
 
-# The GPUs on which a tile wasn't finite in FP16 since the Engine started. Every network
-# loaded there later starts in FP32.
+# The GPUs on which, since the Engine started, a tile was finite in FP32 but not in FP16.
+# Every network loaded there later starts in FP32.
 _faulty_fp16: set[str] = set()
 
 
@@ -81,8 +81,9 @@ class TorchNetwork:
     fastest measured, on a GPU with fast FP16, and in FP32 on any other GPU and on the CPU.
 
     FP16 holds values up to 65504 only, and some GPUs' drivers compute it wrongly. A tile
-    whose output isn't finite in FP16 is run again in FP32, and the network, and every one
-    loaded on that GPU until the Engine restarts, stays in FP32 from then on.
+    whose output isn't finite in FP16 is run again in FP32, where the network stays. If it is
+    finite there, FP16 was at fault, and every network loaded on that GPU until the Engine
+    restarts starts in FP32.
     `torch.backends.cudnn.benchmark` stays off: its choices are kept per thread and tile
     shape, and both change from Job to Job.
     """
@@ -95,6 +96,7 @@ class TorchNetwork:
         self._device_id = device.id
         self._device = cuda_device(device.id) if on_gpu else torch.device("cpu")
         self._fp16 = on_gpu and has_fast_fp16(device.id)
+        self._left_fp16 = False
         self._bytes_per_pixel = bytes_per_pixel
         net = net.eval().requires_grad_(False)
         # The network's own weights, kept in RAM for the move to FP32: FP16 rounds them, and
@@ -128,11 +130,13 @@ class TorchNetwork:
             result = self._run(tile)
             if result is None and self._fp16:
                 logger.warning("A tile's output isn't finite in FP16; running it again in FP32")
-                _faulty_fp16.add(self._device_id)
                 self._move_to_fp32()
                 raise MemoryPerPixelRaised
         if result is None:
             raise NonFiniteOutput("PyTorch's output holds NaN or infinity in FP32")
+        if self._left_fp16:
+            # Finite in FP32, so FP16 was at fault, and not the network's weights.
+            _faulty_fp16.add(self._device_id)
         return result
 
     def _run(self, tile: Image) -> Image | None:
@@ -157,6 +161,7 @@ class TorchNetwork:
             tensor.data = fp32
         self._fp32_weights = []
         self._fp16 = False
+        self._left_fp16 = True
 
 
 def _tensors(net: Any) -> list[Any]:  # noqa: ANN401  # a torch.nn.Module
