@@ -1,10 +1,10 @@
 """The `tiled()` adapter: an ImageUpscaler built from an implementation that upscales tiles.
 
 The adapter owns everything about tiles: splitting the image, the overlap and the blending
-that hide seams, the initial tile size, and halving the tile size when the Device runs out of
-memory. Progress is counted in input pixels, and cancellation is checked before each tile.
-It logs one line for each image it finishes: its tile sizes, its tiles, and the memory its
-largest tile took (see `peak_memory`).
+that hide seams, the initial tile size, and backing off to smaller tiles, and last to less
+overlap, when the Device runs out of memory. Progress is counted in input pixels, and
+cancellation is checked before each tile. It logs one line for each image it finishes: its
+tile sizes, its tiles, and the memory its largest tile took (see `peak_memory`).
 """
 
 import logging
@@ -31,7 +31,8 @@ from mintmancer_engine.architectures.peak_memory import PeakMemory
 logger = logging.getLogger(__name__)
 
 # Input pixels of context added on each side of a tile, so that the Model sees past every
-# tile edge.
+# tile edge. Less, but never less than BLEND, where even the smallest tile doesn't fit with
+# it: seams that show a little are better than no image.
 OVERLAP = 32
 # How far past its own edges a tile is blended into its neighbours, in input pixels: across
 # a join, one tile fades out and the next fades in over twice this. The rest of the overlap
@@ -48,10 +49,10 @@ CPU_TILE = 256
 # Share of a Device's free memory a tile may plan to use, without its context. The rest
 # absorbs the context, the estimate's error and whatever else is using the Device.
 MEMORY_SHARE = 0.5
-# The most of it that a tile may take with OVERLAP pixels of context on every side. This
-# limit is the lower one only for small tiles, whose context is large next to them.
-# Running out of memory can't be left to the back-off alone: not every Runtime and driver
-# reports it.
+# The most of it that a tile may take with its context on every side. This limit is the
+# lower one only for small tiles, whose context is large next to them, and it gives way only
+# to the smallest tile with the least context. Running out of memory can't be left to the
+# back-off alone: not every Runtime and driver reports it.
 MEMORY_SHARE_WITH_CONTEXT = 0.75
 # A generic estimate of Device memory used per input pixel of a tile. An implementation
 # that knows better passes its own to tiled().
@@ -94,11 +95,12 @@ def tiled(
     return make
 
 
-def initial_tile_size(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> int:
+def initial_tiling(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> tuple[int, int]:
+    """The tile size, and the context on each side of a tile, that an image starts with."""
     largest = CPU_TILE if device.kind == "cpu" else MAX_TILE
     free = device.free_memory_bytes
     if free is None:
-        return min(largest, CPU_TILE)
+        return min(largest, CPU_TILE), OVERLAP
     per_pixel = (
         bytes_per_pixel
         if isinstance(bytes_per_pixel, int)
@@ -108,16 +110,19 @@ def initial_tile_size(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> in
     def side(share: float) -> int:
         return math.isqrt(int(free * share) // per_pixel)
 
-    with_context = side(MEMORY_SHARE_WITH_CONTEXT) - 2 * OVERLAP
-    return max(MIN_TILE, min(largest, side(MEMORY_SHARE), with_context))
+    with_context = side(MEMORY_SHARE_WITH_CONTEXT)
+    tile = max(MIN_TILE, min(largest, side(MEMORY_SHARE), with_context - 2 * OVERLAP))
+    return tile, max(BLEND, min(OVERLAP, (with_context - tile) // 2))
 
 
 @dataclass
 class _Tiling:
-    """How an image was tiled: the tile size after any back-off, the tiles that were
-    upscaled, and the largest one's input size with its context, width x height."""
+    """How an image was tiled: the tile size and the context on each side after any back-off,
+    the tiles that were upscaled, and the largest one's input size with its context, width x
+    height."""
 
     final_tile: int
+    overlap: int
     count: int = 0
     largest: tuple[int, int] = (0, 0)
 
@@ -169,8 +174,8 @@ class _Tiled:
         output = np.zeros((height * scale, width * scale, channels), dtype=np.float32)
         # Sized for each Job's own snapshot of free memory: what other programs use can
         # change between the Jobs of one loaded Model.
-        tile = initial_tile_size(ctx.device, self._bytes_per_pixel)
-        tiling = _Tiling(final_tile=tile)
+        tile, overlap = initial_tiling(ctx.device, self._bytes_per_pixel)
+        tiling = _Tiling(final_tile=tile, overlap=overlap)
         memory = PeakMemory(ctx.device, vulkan=self._vulkan)
         try:
             self._upscale_regions(image, output, ctx, tiling, memory)
@@ -204,27 +209,40 @@ class _Tiled:
                 pending.extendleft(reversed(list(region.split(tile))))
                 continue
             try:
-                tiling.add(*self._upscale_region(image, output, region))
+                tiling.add(*self._upscale_region(image, output, region, tiling.overlap))
             except OutOfMemory:
-                smaller = min(tile, region.longest_side()) // 2
-                if smaller < MIN_TILE:
+                failed = min(tile, region.longest_side())
+                if failed > MIN_TILE:
+                    smaller = max(MIN_TILE, failed // 2)
+                    logger.info(
+                        "Out of memory at tile size %s px; retrying at %s px", tile, smaller
+                    )
+                    tiling.final_tile = smaller
+                elif tiling.overlap > BLEND:
+                    logger.info(
+                        "Out of memory at tile size %s px; retrying with %s px of context",
+                        tile,
+                        BLEND,
+                    )
+                    tiling.overlap = BLEND
+                else:
                     logger.warning("Out of memory at the smallest tile size, %s px", tile)
                     raise
-                logger.info("Out of memory at tile size %s px; retrying at %s px", tile, smaller)
-                tiling.final_tile = smaller
                 pending.appendleft(region)
                 continue
             memory.after_tile()
             done += region.area
             ctx.report(done, total)
 
-    def _upscale_region(self, image: Image, output: Image, region: _Region) -> tuple[int, int]:
+    def _upscale_region(
+        self, image: Image, output: Image, region: _Region, overlap: int
+    ) -> tuple[int, int]:
         """Upscale `region` into `output`; return its tile's input width and height."""
         height, width = image.shape[:2]
         scale = self._scale
-        # The tile is the region plus up to OVERLAP pixels of context on each side.
-        px0, py0 = max(region.x0 - OVERLAP, 0), max(region.y0 - OVERLAP, 0)
-        px1, py1 = min(region.x1 + OVERLAP, width), min(region.y1 + OVERLAP, height)
+        # The tile is the region plus up to `overlap` pixels of context on each side.
+        px0, py0 = max(region.x0 - overlap, 0), max(region.y0 - overlap, 0)
+        px1, py1 = min(region.x1 + overlap, width), min(region.y1 + overlap, height)
         tile = np.ascontiguousarray(image[py0:py1, px0:px1])
         result = self._tiles.upscale_tile(tile)
         expected = ((py1 - py0) * scale, (px1 - px0) * scale, image.shape[2])
