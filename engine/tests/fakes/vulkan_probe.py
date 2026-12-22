@@ -4,13 +4,15 @@ set (see sitecustomize.py). Its argument says what it does:
 - `crash`: dies with an access violation, as a graphics driver can inside vkCreateInstance.
 - `crash-garbled`: writes bytes that are no text in any code page to stdout and stderr,
   as a crashing driver's diagnostics can be, then crashes.
-- `hang`: never finishes.
+- `hang`: never finishes, in user mode: a process stuck inside a driver call may end only when
+  the call returns, which no test simulates. It runs `endless_process.py`, which names its
+  process in the file MINTMANCER_FAKE_CHILD_PID_FILE names, when that is set.
 - anything else: the path of a file whose bytes it writes to stdout, as the probe's output.
 """
 
 import ctypes
+import runpy
 import sys
-import time
 from pathlib import Path
 
 what = sys.argv[1]
@@ -22,6 +24,6 @@ elif what == "crash-garbled":
         stream.flush()
     ctypes.string_at(0)
 elif what == "hang":
-    time.sleep(3600)
+    runpy.run_path(str(Path(__file__).with_name("endless_process.py")))
 else:
     sys.stdout.buffer.write(Path(what).read_bytes())

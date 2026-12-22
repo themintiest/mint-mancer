@@ -16,6 +16,8 @@ install, as every Model does. Environment variables configure it:
 - MINTMANCER_FAKE_TILE_DELAY: seconds to sleep per tile, to give cancellation time.
 - MINTMANCER_FAKE_FAIL: when set, every tile raises an unexpected error, whose message
   is the variable's value.
+- MINTMANCER_FAKE_CRASH: when set, every tile aborts the Engine's process, as native code
+  that crashes does: nothing is cleaned up or logged.
 - MINTMANCER_FAKE_STDERR: text that every tile writes straight to file descriptor 2,
   as a native library would.
 - MINTMANCER_FAKE_RUNTIME_BROKEN: when set, the `fake` Runtime is unavailable, as a
@@ -30,6 +32,13 @@ install, as every Model does. Environment variables configure it:
   name does. The check logs whether it loaded.
 - MINTMANCER_FAKE_RUNTIME_STDOUT: text that the `fake` Runtime's check prints, and writes
   straight to file descriptor 1, as a library might when it is imported.
+- MINTMANCER_FAKE_RUNTIME_STARTS_CHILD: when set, the `fake` Runtime's check starts a child
+  process that never finishes by itself, `endless_process.py`, and leaves it running.
+- MINTMANCER_FAKE_CHILD_PID_FILE: the file in which `endless_process.py`, started by the
+  check above or as the Vulkan probe that hangs, writes its process id.
+
+Every child process that the Engine's process starts is logged just before it starts, by the
+logger `fake`.
 
 Two of the fixed tools the Engine starts can be replaced too, so that tests can give it
 hardware this machine doesn't have. The Engine's command line for them is rewritten to
@@ -84,6 +93,8 @@ class FakeNearestTiles:
     def upscale_tile(self, tile: np.ndarray) -> np.ndarray:
         if self.stderr:
             os.write(2, self.stderr.encode("utf-8") + b"\n")
+        if "MINTMANCER_FAKE_CRASH" in os.environ:
+            os.abort()
         if self.fail:
             raise RuntimeError(f"the fake upscaler was told to fail: {self.fail}")
         if self.oom_above is not None and max(tile.shape[:2]) > self.oom_above:
@@ -100,6 +111,13 @@ def fake_runtime_works(devices) -> RuntimeReport:
         os.write(1, f"fd 1: {banner}\n".encode())
     if "MINTMANCER_FAKE_RUNTIME_RAISES" in os.environ:
         raise RuntimeError("the fake Runtime's check was told to raise")
+    if "MINTMANCER_FAKE_RUNTIME_STARTS_CHILD" in os.environ:
+        subprocess.Popen(
+            [sys.executable, "-I", str(_FAKES / "endless_process.py")],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
     dll = os.environ.get("MINTMANCER_FAKE_RUNTIME_LOADS_DLL")
     if dll:
         try:
@@ -122,6 +140,14 @@ def fake_spare_runtime_works(devices) -> RuntimeReport:
 _FAKES = Path(__file__).resolve().parent
 _PROBE_MODULE = "mintmancer_engine.devices.vulkan_probe"
 _run = subprocess.run
+
+
+def _log_child_processes(event, args):
+    if event == "subprocess.Popen":
+        logging.getLogger("fake").info("Child process: %s", args[1])
+
+
+sys.addaudithook(_log_child_processes)
 
 
 def _run_fake_tools(args, *more, **options):

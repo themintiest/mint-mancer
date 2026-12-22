@@ -1,6 +1,8 @@
 """Device detection, with no Runtime installed: hardware facts, free-memory snapshots, and
-readings of the memory the Engine itself uses."""
+readings of the memory the Engine itself uses. Also what the Engine sets up in Windows for its
+own process at startup: its DLL search, and its child processes ending with it."""
 
+from mintmancer_engine.devices.child_processes import end_child_processes_with_engine
 from mintmancer_engine.devices.detection import (
     CPU,
     GPU,
@@ -25,6 +27,7 @@ __all__ = [
     "PhysicalDevice",
     "VulkanUnavailable",
     "detect_devices",
+    "end_child_processes_with_engine",
     "free_memory_bytes",
     "gpu_memory_used_bytes",
     "limit_dll_search",

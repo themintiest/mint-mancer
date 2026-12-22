@@ -45,9 +45,14 @@ class Commit:
 
 def engine_commit(engine: EngineProcess) -> Commit:
     """The commit charge of the Engine process that `engine`'s log names."""
+    return _commit(engine_pid(engine))
+
+
+def engine_pid(engine: EngineProcess) -> int:
+    """The id of the Engine process that `engine`'s log names."""
     pids = _STARTED.findall(engine.log())
     assert pids, "The Engine's log doesn't name its process"
-    return _commit(int(pids[-1]))
+    return int(pids[-1])
 
 
 def _commit(pid: int) -> Commit:
