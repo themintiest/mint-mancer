@@ -79,6 +79,16 @@ class OutOfMemory(Exception):
     """The Device ran out of memory, after any back-off the implementation does itself."""
 
 
+class MemoryPerPixelRaised(Exception):
+    """A TileUpscaler gave up on a tile because it needs more memory per pixel from now on, so
+    its tiles must be sized again. The tile wasn't upscaled."""
+
+
+class NonFiniteOutput(Exception):
+    """A network's output holds NaN or infinity, which would be written as black or white: its
+    arithmetic overflowed, or its weights are faulty."""
+
+
 class ImageUpscaler(Protocol):
     """One Model on one Device, upscaling whole images at the Model's Native scale."""
 

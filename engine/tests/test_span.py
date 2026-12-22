@@ -82,8 +82,11 @@ def test_its_bytes_per_pixel_are_its_measured_memory_use_per_pixel(
 
     registered = registered_bytes_per_pixel(start_engine(span_packages), tmp_path, cuda)
 
-    # The estimate is the measurement rounded up: never less, so the first tile fits.
-    assert measured <= registered < 1.15 * measured, (measured, registered)
+    # Never less than the measurement, so that the first tile fits, and not much more. The
+    # measurement leaves out what doesn't grow with the tile, so a tile's peak, which
+    # test_torch_precision.py measures, is higher.
+    print(f"KiB per pixel: registered {registered / 1024:.2f}, measured {measured / 1024:.2f}")  # noqa: T201  # for the record, with `pytest -s`
+    assert measured <= registered < 1.2 * measured, (measured, registered)
 
 
 def memory_per_pixel(start: StartEngine, packages: Path, tmp_path: Path, cuda: str) -> float:
@@ -97,7 +100,7 @@ def memory_per_pixel(start: StartEngine, packages: Path, tmp_path: Path, cuda: s
     """
     total = memory_total(cuda)
     largest = {}
-    for allowance in (int(1.25 * 2**30), 3 * 2**30):
+    for allowance in (int(0.75 * 2**30), int(1.75 * 2**30)):
         engine = start(
             packages,
             {"PYTORCH_CUDA_ALLOC_CONF": f"per_process_memory_fraction:{allowance / total}"},

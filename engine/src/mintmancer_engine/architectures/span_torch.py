@@ -9,28 +9,27 @@ channels, and feature width) runs without code of its own.
 from collections.abc import Mapping
 from typing import Any
 
-import numpy as np
-
 from mintmancer_engine.architectures.contract import DeviceFacts, Image, Model
 from mintmancer_engine.architectures.span import build_span
 from mintmancer_engine.architectures.torch_networks import (
-    place_network,
+    TorchBytesPerPixel,
+    TorchNetwork,
     read_network_weights,
-    running_tile,
 )
 
-# Device memory per input pixel of a tile. Measured for 4xNomos8k_span_otf_medium in float32
-# on CUDA by tests/test_span.py: about 4.05 KiB per pixel, whatever the tile size, counting
-# what PyTorch's allocator reserves. Rounded up, so that the first tile fits.
-BYTES_PER_PIXEL = int(4.25 * 1024)
+# Device memory per input pixel of a tile, for 4xNomos8k_span_otf_medium. On CUDA, counting
+# what PyTorch's allocator reserves, a tile peaks at 2.1 KiB per pixel in FP16 and 4.1 KiB in
+# FP32. Rounded up, so that the first tile fits.
+BYTES_PER_PIXEL = TorchBytesPerPixel(
+    gpu_fp16=int(2.25 * 1024), gpu_fp32=int(4.25 * 1024), cpu=int(4.25 * 1024)
+)
 
 
 class SpanTorch:
     """A TileUpscaler for SPAN Models on PyTorch, on a CUDA GPU or the CPU."""
 
     def __init__(self) -> None:
-        self._net: Any = None  # torch.nn.Module
-        self._device: Any = None  # torch.device
+        self._network: TorchNetwork | None = None
 
     def load(self, model: Model, device: DeviceFacts) -> None:
         weights = read_network_weights(model)
@@ -38,19 +37,21 @@ class SpanTorch:
         net = build_span(num_in_ch, num_out_ch, feature_channels, upscale=model.native_scale)
         net.load_state_dict(weights, strict=True)
         net.fuse()
-        self._net, self._device = place_network(net, device.id)
+        self._network = TorchNetwork(net, device, BYTES_PER_PIXEL)
+
+    def bytes_per_pixel(self) -> int:
+        """What a tile takes per input pixel, in the precision the network runs in now."""
+        if self._network is None:
+            raise RuntimeError("bytes_per_pixel before load")
+        return self._network.bytes_per_pixel
 
     def end_image(self) -> None:
         """PyTorch gives back each tile's memory after the tile."""
 
     def upscale_tile(self, tile: Image) -> Image:
-        import torch  # pyright: ignore[reportMissingImports]  # PyTorch is optional; CI has none
-
-        with running_tile(self._device), torch.inference_mode():
-            x = torch.from_numpy(tile).permute(2, 0, 1).unsqueeze(0).to(self._device)
-            y = self._net(x).clamp_(0, 1)
-            result = y.squeeze(0).permute(1, 2, 0).cpu().numpy()
-        return np.ascontiguousarray(result, dtype=np.float32)
+        if self._network is None:
+            raise RuntimeError("upscale_tile before load")
+        return self._network.run(tile)
 
 
 def _network_sizes(weights: Mapping[str, Any], scale: int) -> tuple[int, int, int]:

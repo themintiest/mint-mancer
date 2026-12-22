@@ -7,10 +7,7 @@ run ncnn with Vulkan, and compare it with PyTorch on CUDA.
 
 import math
 import re
-import threading
-from collections.abc import Callable, Iterator
-from contextlib import contextmanager
-from dataclasses import dataclass
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -18,8 +15,9 @@ import numpy as np
 import pytest
 from conftest import EngineProcess, assert_valid
 from fake_hardware import NVIDIA, hello_devices, physical_device, probe_output
-from gpu_memory import memory_used
+from gpu_memory import largest_tile_pixels, memory_used, peak_memory_used
 from job_requests import HELLO, job_run, read_image, run_job
+from output_comparison import assert_matches
 from package_folders import FAKE_MODEL_PACKAGE, model_manifest, write_package
 from PIL import Image
 from process_memory import engine_commit
@@ -34,7 +32,6 @@ DEV_PACKAGE = "realesrgan-x4plus"
 REGISTERED_GPU_BYTES_PER_PIXEL = 44 * 1024
 # The Engine's figure for RealESRGAN_x4plus on ncnn on the CPU.
 REGISTERED_CPU_BYTES_PER_PIXEL = 52 * 1024
-TILE_OVERLAP = 32
 REFERENCES = Path(__file__).resolve().parent / "references"
 MICROSOFT_VC_REDIST = (
     Path(__file__).resolve().parents[2] / "app" / "assets" / "licenses" / "Microsoft-VC-Redist.txt"
@@ -42,17 +39,11 @@ MICROSOFT_VC_REDIST = (
 # PyTorch's output, as one tile, for the CPU tests' inputs: see references/README.md.
 ONE_TILE_REFERENCE = REFERENCES / "realesrgan_x4plus_200x40.png"
 SEVERAL_TILES_REFERENCE = REFERENCES / "realesrgan_x4plus_600x40.png"
-# How closely ncnn's 8-bit output matches PyTorch's in FP32. On the CPU, ncnn is FP32 too:
+# How closely ncnn's 8-bit output matches PyTorch's. On the CPU both compute in FP32:
 # 55.2 dB on the reference, largest difference 2. On Vulkan it computes in FP16: 47.9 dB
 # on one 300 px tile of the sample, largest difference 12.
 CPU_MIN_PSNR = 50.0
 VULKAN_MIN_PSNR = 45.0
-# Beyond the average: at most this share of output values differ by more than SMALL, and
-# none by more than LARGE, so that a fault in one place, such as a misplaced tile or a
-# visible seam, can't hide in the PSNR. Tiles cut at different places differ next to their
-# seams: over tile sizes from 150 to 256 px, the CPU's output is at most 13 levels off.
-SMALL, LARGE = 8, 32
-MAX_SHARE_ABOVE_SMALL = 0.001
 # How closely the KiB per pixel that `tiled()` logs for an image matches what the memory
 # tests measure from outside the Engine for the same Job.
 LOGGED_MEMORY_TOLERANCE = 0.10
@@ -66,22 +57,6 @@ TILING = re.compile(
     r"largest tile (?P<width>\d+)x(?P<height>\d+) px; "
     r"peak (?:commit|GPU memory) [\d.]+ MiB; (?P<kib>[\d.]+) KiB per pixel"
 )
-
-
-def psnr(a: np.ndarray, b: np.ndarray) -> float:
-    """The peak signal-to-noise ratio of two 8-bit images, in dB."""
-    mse = np.mean((a.astype(np.float64) - b.astype(np.float64)) ** 2)
-    return float("inf") if mse == 0 else 10 * np.log10(255**2 / mse)
-
-
-def assert_matches(output: np.ndarray, expected: np.ndarray, min_psnr: float) -> None:
-    """`output` matches `expected` to within `min_psnr`, with few values off by more than
-    SMALL and none by more than LARGE."""
-    assert output.shape == expected.shape
-    difference = np.abs(output.astype(int) - expected.astype(int))
-    assert psnr(output, expected) >= min_psnr
-    assert (difference > SMALL).mean() <= MAX_SHARE_ABOVE_SMALL
-    assert difference.max() <= LARGE
 
 
 def run(engine: EngineProcess, tmp_path: Path, request_id: int, device: str, **kw: Any) -> Any:
@@ -301,7 +276,7 @@ def test_ncnn_on_vulkan_matches_pytorch_on_cuda(
     height: int,
     tiles: str,
 ):
-    """ncnn in FP16 on Vulkan against PyTorch in FP32 on CUDA."""
+    """ncnn on Vulkan against PyTorch on CUDA, both in FP16."""
     ncnn_packages = tmp_path_factory.mktemp("ncnn-packages")
     torch_packages = install_dev_package(tmp_path_factory.mktemp("torch-packages"), DEV_PACKAGE)
     ncnn = start_engine(ncnn_packages, import_paths=install_ncnn(ncnn_packages))
@@ -320,18 +295,6 @@ def test_ncnn_on_vulkan_matches_pytorch_on_cuda(
     if tiles == "several":
         assert len(torch_progress) > 1 and len(ncnn_progress) > 1
     assert_matches(from_ncnn, from_torch, VULKAN_MIN_PSNR)
-
-
-def largest_tile_pixels(image_side: int, side: int) -> int:
-    """The input pixels of the largest tile when a square image is cut into tiles of `side`
-    px from its top-left corner, each with up to TILE_OVERLAP px of context on every side
-    that the image extends to. A corner tile has context on two sides only, and a tile
-    inside the image on all four."""
-    widths = [
-        min(x + side + TILE_OVERLAP, image_side) - max(x - TILE_OVERLAP, 0)
-        for x in range(0, image_side, side)
-    ]
-    return max(widths) ** 2
 
 
 @pytest.mark.gpu
@@ -445,28 +408,3 @@ def test_the_engine_exits_cleanly_after_using_vulkan(
 
     assert exit_code == 0
     assert "ncnn's GPU instance destroyed" in engine.log()
-
-
-@dataclass
-class Peak:
-    value: int = 0
-
-
-@contextmanager
-def peak_memory_used(gpu: str) -> Iterator[Peak]:
-    """The most GPU memory in use on `gpu`, by every process, read by nvidia-smi as often as
-    it answers, while the block runs."""
-    peak = Peak()
-    done = threading.Event()
-
-    def sample() -> None:
-        while not done.is_set():
-            peak.value = max(peak.value, memory_used(gpu))
-
-    sampler = threading.Thread(target=sample)
-    sampler.start()
-    try:
-        yield peak
-    finally:
-        done.set()
-        sampler.join()

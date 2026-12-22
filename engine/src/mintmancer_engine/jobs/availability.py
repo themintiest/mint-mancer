@@ -4,8 +4,8 @@ Checked once, when the Engine starts; the App restarts the Engine after any Pack
 A Device is usable when an available Runtime can use it. A Model is usable only when its
 Model package is sound and one of the Runtimes it has weights for is available and has an
 implementation in the registry for its Architecture. Each Job then runs on the most
-preferred of those Runtimes that can use the Job's Device (`RUNTIME_PREFERENCE`). Reasons
-are protocol codes.
+preferred of those Runtimes that can use the Job's Device (`RUNTIME_PREFERENCE`), and on one
+that is slow there only when there is no other. Reasons are protocol codes.
 """
 
 import logging
@@ -41,8 +41,11 @@ PACKAGE_PROBLEM_CODES: dict[PackageProblem, str] = {
 
 
 # Device kind -> the Runtimes a Job on such a Device prefers, most preferred first: PyTorch on
-# a CUDA GPU before ncnn on Vulkan; on the CPU ncnn, which is faster there, before PyTorch.
-# Runtimes not named come after these, in the order of the Model's Model package.
+# a CUDA GPU before ncnn on Vulkan, as it is faster in FP16; on the CPU ncnn, which is faster
+# there, before PyTorch. Runtimes not named come after these, in the order of the Model's
+# Model package. A Runtime whose check reports the Device as slow for it, as PyTorch's does a
+# GPU without fast FP16, comes after every other. PyTorch is an optional Package: without it,
+# ncnn is the only Runtime for a GPU.
 RUNTIME_PREFERENCE: dict[str, tuple[str, ...]] = {
     "gpu": ("torch", "ncnn"),
     "cpu": ("ncnn", "torch"),
@@ -87,6 +90,8 @@ class DeviceStatus:
     # The available Runtimes that can use it, in RUNTIME_CHECKS' order.
     runtimes: tuple[str, ...]
     reason: Reason | None
+    # Those of `runtimes` that aren't fast on it.
+    slow_runtimes: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -128,7 +133,12 @@ class Availability:
             return None
         preferred = RUNTIME_PREFERENCE.get(device.device.kind, ())
         candidates = [r for r in status.runnable if r in device.runtimes]
-        candidates.sort(key=lambda r: preferred.index(r) if r in preferred else len(preferred))
+        candidates.sort(
+            key=lambda r: (
+                r in device.slow_runtimes,
+                preferred.index(r) if r in preferred else len(preferred),
+            )
+        )
         return status.runnable[candidates[0]] if candidates else None
 
 
@@ -189,7 +199,8 @@ def _device_status(device: Device, reports: Mapping[str, RuntimeReport]) -> Devi
     available = {r: report for r, report in reports.items() if report.available}
     runtimes = tuple(r for r, report in available.items() if device.id not in report.refused)
     if runtimes:
-        return DeviceStatus(device, runtimes, None)
+        slow = frozenset(r for r in runtimes if device.id in available[r].slow)
+        return DeviceStatus(device, runtimes, None, slow)
     refusal = next((report.refused[device.id] for report in available.values()), None)
     reason = (
         Reason("runtime_unavailable")

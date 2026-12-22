@@ -22,7 +22,9 @@ from mintmancer_engine.architectures.contract import (
     DeviceFacts,
     Image,
     ImageUpscaler,
+    MemoryPerPixelRaised,
     Model,
+    NonFiniteOutput,
     OutOfMemory,
     UpscalerFactory,
 )
@@ -69,7 +71,10 @@ class TileUpscaler(Protocol):
     def load(self, model: Model, device: DeviceFacts) -> None: ...
 
     def upscale_tile(self, tile: Image) -> Image:
-        """Return `tile` enlarged by the Native scale. Raise OutOfMemory when it doesn't fit."""
+        """Return `tile` enlarged by the Native scale. Raise OutOfMemory when it doesn't fit,
+        MemoryPerPixelRaised when it must be sized again with a higher figure per pixel, and
+        NonFiniteOutput when the network's output holds NaN or infinity: clipping it
+        first would hide the infinity."""
         ...
 
     def end_image(self) -> None:
@@ -78,19 +83,25 @@ class TileUpscaler(Protocol):
         ...
 
 
-def tiled(
-    factory: Callable[[], TileUpscaler],
+def tiled[T: TileUpscaler](
+    factory: Callable[[], T],
     *,
-    bytes_per_pixel: BytesPerPixel = DEFAULT_BYTES_PER_PIXEL,
+    bytes_per_pixel: BytesPerPixel | Callable[[T], int] = DEFAULT_BYTES_PER_PIXEL,
     vulkan: bool = False,
 ) -> UpscalerFactory:
     """Register a TileUpscaler as an ImageUpscaler. Its tiles are sized from the Job's
-    snapshot of the Device's free memory and `bytes_per_pixel`. `vulkan` says that it
+    snapshot of the Device's free memory and `bytes_per_pixel`, which can be a function of
+    the loaded TileUpscaler when the figure depends on how it runs. `vulkan` says that it
     reaches a GPU through Vulkan, so that Vulkan's reading of the GPU's memory counts what
     its tiles use."""
 
     def make() -> ImageUpscaler:
-        return _Tiled(factory(), bytes_per_pixel, vulkan=vulkan)
+        tiles = factory()
+
+        def current() -> BytesPerPixel:
+            return bytes_per_pixel(tiles) if callable(bytes_per_pixel) else bytes_per_pixel
+
+        return _Tiled(tiles, current, vulkan=vulkan)
 
     return make
 
@@ -101,11 +112,10 @@ def initial_tiling(device: DeviceFacts, bytes_per_pixel: BytesPerPixel) -> tuple
     free = device.free_memory_bytes
     if free is None:
         return min(largest, CPU_TILE), OVERLAP
-    per_pixel = (
-        bytes_per_pixel
-        if isinstance(bytes_per_pixel, int)
-        else bytes_per_pixel.get(device.kind, DEFAULT_BYTES_PER_PIXEL)
-    )
+    if isinstance(bytes_per_pixel, int):
+        per_pixel = bytes_per_pixel
+    else:
+        per_pixel = bytes_per_pixel.get(device.kind, DEFAULT_BYTES_PER_PIXEL)
 
     def side(share: float) -> int:
         return math.isqrt(int(free * share) // per_pixel)
@@ -156,7 +166,7 @@ class _Region:
 
 class _Tiled:
     def __init__(
-        self, tiles: TileUpscaler, bytes_per_pixel: BytesPerPixel, *, vulkan: bool
+        self, tiles: TileUpscaler, bytes_per_pixel: Callable[[], BytesPerPixel], *, vulkan: bool
     ) -> None:
         self._tiles = tiles
         self._bytes_per_pixel = bytes_per_pixel
@@ -174,7 +184,7 @@ class _Tiled:
         output = np.zeros((height * scale, width * scale, channels), dtype=np.float32)
         # Sized for each Job's own snapshot of free memory: what other programs use can
         # change between the Jobs of one loaded Model.
-        tile, overlap = initial_tiling(ctx.device, self._bytes_per_pixel)
+        tile, overlap = initial_tiling(ctx.device, self._bytes_per_pixel())
         tiling = _Tiling(final_tile=tile, overlap=overlap)
         memory = PeakMemory(ctx.device, vulkan=self._vulkan)
         try:
@@ -210,6 +220,13 @@ class _Tiled:
                 continue
             try:
                 tiling.add(*self._upscale_region(image, output, region, tiling.overlap))
+            except MemoryPerPixelRaised:
+                tile, overlap = initial_tiling(ctx.device, self._bytes_per_pixel())
+                tiling.final_tile = min(tiling.final_tile, tile)
+                tiling.overlap = min(tiling.overlap, overlap)
+                logger.info("More memory per pixel: tile size now %s px", tiling.final_tile)
+                pending.appendleft(region)
+                continue
             except OutOfMemory:
                 failed = min(tile, region.longest_side())
                 if failed > MIN_TILE:
@@ -248,6 +265,8 @@ class _Tiled:
         expected = ((py1 - py0) * scale, (px1 - px0) * scale, image.shape[2])
         if result.shape != expected:
             raise ValueError(f"upscale_tile returned shape {result.shape}, expected {expected}")
+        if not np.isfinite(result).all():
+            raise NonFiniteOutput("a tile's output holds NaN or infinity")
         _blend_in(result, output, region, (px0, py0), scale)
         return px1 - px0, py1 - py0
 

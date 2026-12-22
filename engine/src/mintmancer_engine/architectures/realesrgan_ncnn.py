@@ -8,7 +8,7 @@ Model's ncnn weights are Real-ESRGAN's own conversion: input blob `data` and out
 
 import numpy as np
 
-from mintmancer_engine.architectures.contract import DeviceFacts, Image, Model
+from mintmancer_engine.architectures.contract import DeviceFacts, Image, Model, NonFiniteOutput
 from mintmancer_engine.architectures.ncnn_networks import NcnnNetwork
 
 # Memory per input pixel of a tile, for RealESRGAN_x4plus. On Vulkan in FP16, a tile peaks
@@ -40,6 +40,8 @@ class RealEsrganNcnn:
         expected = (3, height * self._scale, width * self._scale)
         if result.shape != expected:
             raise ValueError(f"the network returned shape {result.shape}, expected {expected}")
+        if not np.isfinite(result).all():
+            raise NonFiniteOutput("ncnn's output holds NaN or infinity")
         return np.ascontiguousarray(np.clip(result, 0, 1).transpose(1, 2, 0), dtype=np.float32)
 
     def end_image(self) -> None:

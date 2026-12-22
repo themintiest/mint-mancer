@@ -19,6 +19,8 @@ install, as every Model does. Environment variables configure it:
 - MINTMANCER_FAKE_TILE_DELAY: seconds to sleep per tile, to give cancellation time.
 - MINTMANCER_FAKE_FAIL: when set, every tile raises an unexpected error, whose message
   is the variable's value.
+- MINTMANCER_FAKE_NOT_FINITE: `nan` or `inf`: every tile comes out with one such value, as a
+  network whose arithmetic overflowed does.
 - MINTMANCER_FAKE_CRASH: when set, every tile aborts the Engine's process, as native code
   that crashes does: nothing is cleaned up or logged.
 - MINTMANCER_FAKE_STDERR: text that every tile writes straight to file descriptor 2,
@@ -40,6 +42,17 @@ install, as every Model does. Environment variables configure it:
 - MINTMANCER_FAKE_CHILD_PID_FILE: the file in which `endless_process.py`, started by the
   check above or as the Vulkan probe that hangs, writes its process id.
 
+Two more settings are about the real Runtimes, `torch` and `ncnn`:
+
+- MINTMANCER_FAKE_REAL_RUNTIMES: the fake upscaler stands in for both, with checks that find
+  every Device usable, so that a test can see which one a Job runs on. `torch_fast`: PyTorch
+  is fast on every GPU; `torch_slow`: it is slow on every GPU; `no_torch`: it is unavailable.
+- MINTMANCER_FAKE_CUDA_CAPABILITY: the real PyTorch reports this compute capability, such as
+  `6.1`, for every GPU, and code for it in its build.
+- MINTMANCER_FAKE_CUDA_NAME: the real PyTorch reports this name for every GPU.
+- MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT: the real PyTorch runs out of GPU memory, once, when it
+  moves this many of a network's FP32 weights to the GPU.
+
 Every child process that the Engine's process starts is logged just before it starts, by the
 logger `fake`.
 
@@ -60,6 +73,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 
@@ -87,6 +101,7 @@ class FakeNearestTiles:
         self.delay = float(os.environ.get("MINTMANCER_FAKE_TILE_DELAY", "0"))
         self.fail = os.environ.get("MINTMANCER_FAKE_FAIL")
         self.stderr = os.environ.get("MINTMANCER_FAKE_STDERR")
+        self.not_finite = os.environ.get("MINTMANCER_FAKE_NOT_FINITE")
 
     def load(self, model: Model, device: DeviceFacts) -> None:
         self.scale = model.native_scale
@@ -107,7 +122,10 @@ class FakeNearestTiles:
             time.sleep(self.delay)
         if self.blur:
             tile = box_blur(tile, self.blur)
-        return tile.repeat(self.scale, axis=0).repeat(self.scale, axis=1)
+        result = tile.repeat(self.scale, axis=0).repeat(self.scale, axis=1)
+        if self.not_finite:
+            result[0, 0, 0] = float(self.not_finite)
+        return result
 
 
 def box_blur(image: np.ndarray, radius: int) -> np.ndarray:
@@ -193,3 +211,64 @@ REGISTRY[(ARCHITECTURE, RUNTIME)] = tiled(
 REGISTRY[(ARCHITECTURE, SPARE_RUNTIME)] = tiled(FakeNearestTiles, bytes_per_pixel=_BYTES_PER_PIXEL)
 RUNTIME_CHECKS[RUNTIME] = fake_runtime_works
 RUNTIME_CHECKS[SPARE_RUNTIME] = fake_spare_runtime_works
+
+
+def _stand_in_for_the_real_runtimes(torch: str) -> None:
+    def torch_check(devices) -> RuntimeReport:
+        gpus = frozenset(d.id for d in devices if d.kind != "cpu")
+        return RuntimeReport(
+            available=torch != "no_torch", slow=gpus if torch == "torch_slow" else frozenset()
+        )
+
+    RUNTIME_CHECKS["torch"] = torch_check
+    RUNTIME_CHECKS["ncnn"] = lambda devices: RuntimeReport(available=True)
+    for runtime in ("torch", "ncnn"):
+        REGISTRY[(ARCHITECTURE, runtime)] = tiled(
+            FakeNearestTiles, bytes_per_pixel=_BYTES_PER_PIXEL
+        )
+
+
+def _report_cuda_gpus_as(capability: str | None, name: str | None) -> None:
+    import torch
+
+    real = torch.cuda.get_device_properties
+
+    def properties(device=None):
+        found = real(device)
+        major, minor = (
+            (found.major, found.minor) if capability is None else map(int, capability.split("."))
+        )
+        return SimpleNamespace(uuid=found.uuid, name=name or found.name, major=major, minor=minor)
+
+    torch.cuda.get_device_properties = properties
+    if capability is not None:
+        torch.cuda.get_arch_list = lambda: [f"sm_{capability.replace('.', '')}"]
+
+
+def _run_out_of_memory_at_weight(number: int) -> None:
+    import torch
+
+    real = torch.Tensor.to
+    seen = 0
+
+    def to(self, *args, **kwargs):
+        nonlocal seen
+        # A weight of a convolution, not an image.
+        if self.dtype == torch.float32 and self.dim() == 4 and max(self.shape[2:]) <= 3:
+            seen += 1
+            if seen == number:
+                raise torch.cuda.OutOfMemoryError("the fake ran out of GPU memory")
+        return real(self, *args, **kwargs)
+
+    torch.Tensor.to = to
+
+
+if "MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT" in os.environ:
+    _run_out_of_memory_at_weight(int(os.environ["MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT"]))
+if "MINTMANCER_FAKE_REAL_RUNTIMES" in os.environ:
+    _stand_in_for_the_real_runtimes(os.environ["MINTMANCER_FAKE_REAL_RUNTIMES"])
+if {"MINTMANCER_FAKE_CUDA_CAPABILITY", "MINTMANCER_FAKE_CUDA_NAME"} & os.environ.keys():
+    _report_cuda_gpus_as(
+        os.environ.get("MINTMANCER_FAKE_CUDA_CAPABILITY"),
+        os.environ.get("MINTMANCER_FAKE_CUDA_NAME"),
+    )
