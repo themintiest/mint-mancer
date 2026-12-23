@@ -35,9 +35,28 @@ iscc installer/MintMancer.iss
 
 The installer is written to `dist/MintMancer-Setup.exe`, unsigned. CI builds it the same way in the `installer` job and uploads it, with its SHA-256 checksum in `MintMancer-Setup.exe.sha256`, as the `MintMancer-Setup` artifact, and fails when it is larger than the size budget set there (100,000,000 bytes; the first build was 68,327,901). The budget is raised only by a decision.
 
+## Releasing
+
+Pushing a version tag, `v` and the App's version, runs `.github/workflows/release.yml`. It checks that the tag matches `app/pubspec.yaml`, runs all of CI on the tagged commit, the installer's build and its size budget included, and then creates a **draft** GitHub release with that build's `MintMancer-Setup.exe` and `MintMancer-Setup.exe.sha256`. `draft_release.py` does the tag check and the draft, and fills the version and the installer's SHA-256 into `release-notes.md`, the template of the release notes. Nothing is public until a maintainer publishes the draft.
+
+1. Set the version in a pull request, and merge it: `version` in `app/pubspec.yaml` (three numbers, and a build number after `+`, which the tag leaves out), `appVersion` in `app/lib/src/services/diagnostics_service.dart`, and the version that `app/test/about_page_test.dart` expects on the About page. Update `release-notes.md` there too, if what it says has changed.
+2. When CI has passed on `main`, tag that commit and push the tag:
+
+   ```sh
+   git switch main
+   git pull
+   git tag v1.2.3
+   git push origin v1.2.3
+   ```
+
+3. When the Release workflow has finished, open the draft on the repository's Releases page. Download its installer, check it as the notes describe, and test it. Resolve every **TODO** in the notes: the screenshot of the SmartScreen window (drag the image into the editor) and "Tested on".
+4. Publish the draft as the latest release, not as a pre-release: the Download link in the root `README.md`, the only place it is defined, leads to the latest release.
+
+The workflow never touches a release that exists. If the tag already has a draft, delete the draft and run the failed job again; the notes you edited are deleted with it. If the workflow fails on something the code must fix, delete the draft if there is one, delete the tag (`git push --delete origin v1.2.3` and `git tag -d v1.2.3`), and tag the fixed commit. Once a release is published, never move or reuse its tag: release a new version.
+
 ## Checks
 
-The payload script is checked with the Engine's `ruff` settings, from `engine/`:
+The installer's scripts are checked with the Engine's `ruff` settings, from `engine/`:
 
 ```sh
 uv run ruff format --check --config pyproject.toml ../installer

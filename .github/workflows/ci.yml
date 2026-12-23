@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+  # release.yml runs all of this on a version tag.
+  workflow_call:
 
 permissions:
   contents: read
@@ -45,7 +47,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run pyright
-      # The installer's payload script, with the Engine's ruff settings.
+      # The installer's scripts, with the Engine's ruff settings.
       - run: uv run ruff format --check --config pyproject.toml ../installer
       - run: uv run ruff check --config pyproject.toml ../installer
       # The real RealESRGAN_x4plus on ncnn, on the CPU: the ncnn Runtime package and the

@@ -1,0 +1,53 @@
+name: Release
+
+# Pushing a version tag builds the installer and drafts its GitHub release; a maintainer
+# publishes the draft. See "Releasing" in installer/README.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Tag matches the App's version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 installer/draft_release.py check-tag "$GITHUB_REF_NAME"
+
+  # Every check, the installer's build and its size budget, exactly as on a pull request.
+  ci:
+    name: CI
+    needs: version
+    uses: ./.github/workflows/ci.yml
+
+  draft:
+    name: Draft release
+    needs: [version, ci]
+    # Spelled out because CI skips a job outside pull requests (the DCO check), and a
+    # skipped job can make the jobs that depend on it skip too.
+    if: ${{ !cancelled() && needs.version.result == 'success' && needs.ci.result == 'success' }}
+    runs-on: ubuntu-latest
+    # The only job that can write to the repository. It runs no third-party action.
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: MintMancer-Setup
+          path: ${{ runner.temp }}/installer
+      - run: python3 installer/draft_release.py draft "$GITHUB_REF_NAME" "$RUNNER_TEMP/installer"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
