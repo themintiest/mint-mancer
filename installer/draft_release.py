@@ -95,7 +95,9 @@ def run_gh(*arguments: str) -> str:
 
 def check_commit(tag: str, commit: str) -> None:
     """The tag may have been moved while CI built the installer."""
-    tagged = run_gh("api", f"repos/{{owner}}/{{repo}}/commits/tags/{tag}", "--jq", ".sha").strip()
+    tagged = run_gh(
+        "api", f"repos/{{owner}}/{{repo}}/commits/refs/tags/{tag}", "--jq", ".sha"
+    ).strip()
     if tagged != commit:
         raise fail(f"{tag} now points to {tagged}, but the installer was built from {commit}")
 
