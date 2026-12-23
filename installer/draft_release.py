@@ -2,13 +2,14 @@
 runners, whose Python has the standard library only:
 
     python3 installer/draft_release.py check-tag <tag>
-    python3 installer/draft_release.py draft <tag> <folder>
+    python3 installer/draft_release.py draft <tag> <commit> <folder>
 
 `check-tag` fails unless the tag is `v` and the App's version in app/pubspec.yaml, without
 its build number. `draft` checks that too, then checks the installer in the folder against
 the `.sha256` file next to it, fills in release-notes.md and creates a draft release with
-both files. It fails when the tag already has a release, published or draft, and changes
-nothing in it. It calls the `gh` command, which reads GH_TOKEN and GH_REPO.
+both files. It fails when the tag no longer points to the commit the installer was built
+from, or already has a release, published or draft, and changes nothing in it. It calls
+the `gh` command, which reads GH_TOKEN and GH_REPO.
 """
 
 import argparse
@@ -92,6 +93,13 @@ def run_gh(*arguments: str) -> str:
     return done.stdout
 
 
+def check_commit(tag: str, commit: str) -> None:
+    """The tag may have been moved while CI built the installer."""
+    tagged = run_gh("api", f"repos/{{owner}}/{{repo}}/commits/tags/{tag}", "--jq", ".sha").strip()
+    if tagged != commit:
+        raise fail(f"{tag} now points to {tagged}, but the installer was built from {commit}")
+
+
 def check_no_release(tag: str) -> None:
     """GitHub allows a second draft for a tag that has a release, so this looks first. A
     draft may hold a maintainer's edits, so it isn't replaced either."""
@@ -110,9 +118,10 @@ def check_no_release(tag: str) -> None:
         raise fail(f"{tag} is already published, and its files are never replaced")
 
 
-def draft(tag: str, folder: Path) -> None:
+def draft(tag: str, commit: str, folder: Path) -> None:
     version = check_tag(tag)
     notes = release_notes(version, check_files(folder))
+    check_commit(tag, commit)
     check_no_release(tag)
     with tempfile.TemporaryDirectory() as temporary:
         notes_file = Path(temporary) / "notes.md"
@@ -146,12 +155,13 @@ def main() -> None:
     commands.add_parser("check-tag").add_argument("tag")
     draft_command = commands.add_parser("draft")
     draft_command.add_argument("tag")
+    draft_command.add_argument("commit")
     draft_command.add_argument("folder", type=Path)
     arguments = parser.parse_args()
     if arguments.command == "check-tag":
         check_tag(arguments.tag)
     else:
-        draft(arguments.tag, arguments.folder)
+        draft(arguments.tag, arguments.commit, arguments.folder)
 
 
 if __name__ == "__main__":

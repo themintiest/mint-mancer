@@ -26,13 +26,13 @@ The SHA-256 of `MintMancer-Setup.exe` {{version}} is:
 {{sha256}}
 ```
 
-To compare it with the file you downloaded, open PowerShell from the Start menu and run this. If you saved the file somewhere other than Downloads, change the path.
+To compare it with the file you downloaded, open PowerShell from the Start menu and run this. If the file you just downloaded is in another folder or has another name, change the path: a browser that finds an older `MintMancer-Setup.exe` in Downloads saves the new one as, for example, `MintMancer-Setup (1).exe`.
 
 ```powershell
 (Get-FileHash "$HOME\Downloads\MintMancer-Setup.exe").Hash -eq "{{sha256}}"
 ```
 
-`True` means your file is the one published here. If you see `False`, don't run the file: delete it and download it again.
+`True` means your file is the one published here. If PowerShell says it can't find the path, correct the path and run the command again. If you see `False` for the right file, don't run it: delete it and download it again.
 
 ## The Windows warning
 

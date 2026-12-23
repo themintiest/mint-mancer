@@ -47,7 +47,9 @@ jobs:
         with:
           name: MintMancer-Setup
           path: ${{ runner.temp }}/installer
-      - run: python3 installer/draft_release.py draft "$GITHUB_REF_NAME" "$RUNNER_TEMP/installer"
+      - run: >-
+          python3 installer/draft_release.py draft
+          "$GITHUB_REF_NAME" "$GITHUB_SHA" "$RUNNER_TEMP/installer"
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
