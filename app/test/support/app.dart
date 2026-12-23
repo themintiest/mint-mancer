@@ -232,8 +232,37 @@ List<MethodCall> answerFileDialogs(
   return calls;
 }
 
-/// Lets file work the App does outside the test's fake clock, such as
-/// copying a file, finish, and the App catch up with it.
+/// Pumps until [done], then lets the App settle. Between pumps, work the App
+/// does outside the test's fake clock, such as copying a file, goes on in real
+/// time, however long it takes. Fails with [reason] if [done] never comes.
+Future<void> pumpUntil(
+  WidgetTester tester,
+  bool Function() done, {
+  required String reason,
+}) async {
+  for (var i = 0; i < 1000 && !done(); i++) {
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 10)),
+    );
+    await tester.pump();
+  }
+  expect(done(), isTrue, reason: reason);
+  await tester.pumpAndSettle();
+}
+
+/// Pumps until [finder] finds something: what the App shows once work outside
+/// the test's fake clock is done. See [pumpUntil].
+Future<void> pumpUntilFound(WidgetTester tester, Finder finder) => pumpUntil(
+  tester,
+  () => finder.evaluate().isNotEmpty,
+  reason: 'never found: $finder',
+);
+
+/// Gives file work the App shouldn't be doing a moment to show, before a test
+/// checks that nothing changed.
+///
+/// The work may take longer than this. To wait for work the App does do, use
+/// [pumpUntilFound] or [pumpUntil].
 Future<void> settleFiles(WidgetTester tester) async {
   for (var i = 0; i < 5; i++) {
     await tester.runAsync(

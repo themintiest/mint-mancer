@@ -40,6 +40,22 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Waits until the canvas has read the original and the Preview copy, which
+  /// it keeps open until then. Each shows an image without pixels while it is
+  /// read, then its pixels, or no image when it can't be decoded.
+  Future<void> pumpUntilPreviewRead(WidgetTester tester) => pumpUntil(
+    tester,
+    () => tester
+        .widgetList<RawImage>(
+          find.descendant(
+            of: find.byKey(const ValueKey('preview')),
+            matching: find.byType(RawImage),
+          ),
+        )
+        .every((image) => image.image != null),
+    reason: 'the canvas never read the images',
+  );
+
   /// Upscales [path] (by default a 1200 × 800 PNG, `beach.png`) and lets the
   /// Engine finish, writing [output] and [preview].
   Future<void> finishJob(
@@ -53,8 +69,7 @@ void main() {
     await tester.pumpAndSettle();
     engine.succeed(output: output, preview: preview);
     await tester.pumpAndSettle();
-    // The canvas reads the images, keeping them open until it is done.
-    await settleFiles(tester);
+    await pumpUntilPreviewRead(tester);
   }
 
   String outputPath() => engine.jobRuns.last['output_path']! as String;
@@ -453,7 +468,7 @@ void main() {
       // parts: only the real output may be called full resolution.
       engine.succeed(preview: ImageFiles.encodePng(400, 300, (_, _) => red));
       await tester.pumpAndSettle();
-      await settleFiles(tester);
+      await pumpUntilPreviewRead(tester);
 
       await tapText(tester, '1:1');
       await settleFiles(tester);
@@ -494,7 +509,7 @@ void main() {
       await finishJob(tester, output: [1, 2, 3, 4]);
 
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
+      await pumpUntilFound(tester, find.text('Exported'));
 
       final call = calls.single;
       expect(call.method, 'getSavePath');
@@ -540,7 +555,7 @@ void main() {
       await finishJob(tester);
 
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
+      await pumpUntilFound(tester, find.text('Exported'));
 
       expect(File('$destination.png').existsSync(), isTrue);
     });
@@ -560,7 +575,7 @@ void main() {
         await finishJob(tester);
 
         await tapText(tester, 'Export…');
-        await settleFiles(tester);
+        await pumpUntilFound(tester, find.text('Exported'));
 
         expect(
           [
@@ -615,7 +630,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Close MintMancer?'), findsNothing);
 
-      await settleFiles(tester);
+      await pumpUntilFound(tester, find.text('Exported'));
       expect(await exit, ui.AppExitResponse.exit);
       expect(File(destination).lengthSync(), 1 << 20);
     });
@@ -632,7 +647,6 @@ void main() {
       final before = original.readAsBytesSync();
 
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
       expect(find.text('Replace beach.png?'), findsOneWidget);
 
       await tapText(tester, 'Cancel');
@@ -641,9 +655,8 @@ void main() {
       expect(find.text('Exported'), findsNothing);
 
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
       await tester.tap(find.widgetWithText(FilledButton, 'Replace'));
-      await settleFiles(tester);
+      await pumpUntilFound(tester, find.text('Exported'));
       expect(original.readAsBytesSync(), [9, 9]);
       expect(find.text('Exported'), findsOneWidget);
     });
@@ -709,7 +722,7 @@ void main() {
           matching: find.text('Export…'),
         ),
       );
-      await settleFiles(tester);
+      await pumpUntilFound(tester, failed);
       expect(failed, findsOneWidget);
       expect(tester.takeException(), isNull);
 
@@ -728,7 +741,13 @@ void main() {
       await finishJob(tester);
 
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
+      await pumpUntilFound(
+        tester,
+        find.text(
+          'MintMancer couldn’t Export to that location. Choose another '
+          'folder and try again.',
+        ),
+      );
 
       expect(
         find.text(
@@ -793,7 +812,7 @@ void main() {
           matching: find.text('Export…'),
         ),
       );
-      await settleFiles(tester);
+      await pumpUntilFound(tester, find.byKey(const ValueKey('chosen-image')));
 
       expect(File(destination).readAsBytesSync(), [7, 7]);
       expect(find.byKey(const ValueKey('chosen-image')), findsOneWidget);
@@ -827,7 +846,7 @@ void main() {
       answerFileDialogs(tester, save: destination);
       await finishJob(tester);
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
+      await pumpUntilFound(tester, find.text('Exported'));
 
       await tapText(tester, 'Change settings');
 
@@ -862,7 +881,7 @@ void main() {
       );
       await finishJob(tester);
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
+      await pumpUntilFound(tester, find.text('Exported'));
 
       await dropFiles(tester, [images.png('cat.png', 100, 100)]);
       expect(find.text(title), findsNothing);
@@ -963,7 +982,13 @@ void main() {
       final exit = tester.binding.handleRequestAppExit();
       await tester.pumpAndSettle();
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
+      await pumpUntilFound(
+        tester,
+        find.text(
+          'MintMancer couldn’t Export to that location. Choose another '
+          'folder and try again.',
+        ),
+      );
 
       expect(await exit, ui.AppExitResponse.cancel);
       expect(
@@ -1018,7 +1043,7 @@ void main() {
       );
       await finishJob(tester);
       await tapText(tester, 'Export…');
-      await settleFiles(tester);
+      await pumpUntilFound(tester, find.text('Exported'));
 
       final exit = tester.binding.handleRequestAppExit();
       await tester.pumpAndSettle();
