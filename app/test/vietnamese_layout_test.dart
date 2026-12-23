@@ -85,7 +85,7 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
     engine.succeed();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Xuất ảnh…'));
-    await settleFiles(tester);
+    await pumpUntilFound(tester, find.text('Đã xuất'));
     expect(find.text('Đã xuất'), findsOneWidget);
   },
   'Discard the result?': (tester, engine) async {
@@ -117,7 +117,10 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
     engine.succeed();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Xuất ảnh…'));
-    await settleFiles(tester);
+    await pumpUntilFound(
+      tester,
+      find.textContaining('không thể xuất ảnh vào vị trí đó'),
+    );
   },
   'Job cancelled': (tester, engine) async {
     await startJob(tester);

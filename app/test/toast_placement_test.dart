@@ -43,9 +43,8 @@ void main() {
     await tester.pumpAndSettle();
     engine.succeed();
     await tester.pumpAndSettle();
-    await settleFiles(tester);
     await tester.tap(find.text('Export…'));
-    await settleFiles(tester);
+    await pumpUntilFound(tester, find.textContaining('Exported to'));
     expect(find.textContaining('Exported to'), findsOneWidget);
   }
 
@@ -278,7 +277,18 @@ void main() {
         await finishAndExport(tester);
 
         await tester.tap(find.text('Export…'));
-        await settleFiles(tester);
+        await tester.pump();
+        // The first Export's toast still shows, so the second one's end is
+        // told by its button, which is off while the copy runs.
+        await pumpUntil(
+          tester,
+          () => tester
+              .widget<FilledButton>(
+                find.widgetWithText(FilledButton, 'Export…'),
+              )
+              .enabled,
+          reason: 'the second Export never finished',
+        );
 
         expect(find.textContaining('Exported to'), findsOneWidget);
         expect(tester.takeException(), isNull);

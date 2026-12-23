@@ -148,6 +148,9 @@ void main() {
   Future<void> pumpAboutWithPython(WidgetTester tester, String python) async {
     tester.platformDispatcher.localesTestValue = [const Locale('en', 'US')];
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
+    final engine = FakeEngine(
+      hello: helloResult(packages: const [], models: const []),
+    );
     await pumpApp(
       tester,
       engineProcessStarter(
@@ -158,19 +161,11 @@ void main() {
         },
         release: false,
         readRuntimePackages: readRuntimePackages,
-        spawn: FakeEngine(
-          hello: helloResult(packages: const [], models: const []),
-        ).spawn,
+        spawn: engine.spawn,
       ),
       settle: false,
     );
-    // Reading the packages folder is real I/O, outside the test's fake clock.
-    for (var i = 0; i < 20; i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 10)),
-      );
-      await tester.pump();
-    }
+    await pumpUntilSpawned(tester, engine);
     await tester.tap(
       find.descendant(
         of: find.byKey(const ValueKey('navigation-rail')),
