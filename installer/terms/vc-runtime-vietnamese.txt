@@ -1,0 +1,32 @@
+﻿Điều khoản cho các tệp Visual C++ runtime của Microsoft
+
+MintMancer cần một số phần của Microsoft Visual C++ runtime, nên trình cài đặt này có kèm các tệp sau:
+
+    msvcp140.dll
+    vcruntime140.dll
+    vcruntime140_1.dll
+    vcomp140.dll
+
+Một số bản sao có thêm chữ và số trong tên tệp. Các điều khoản này chỉ áp dụng cho những tệp nói trên. Các tệp này thuộc sở hữu của Microsoft Corporation và được cấp phép cho bạn sử dụng, không phải bán cho bạn.
+
+Khi chấp nhận, bạn đồng ý rằng, đối với các tệp này:
+
+1. Bạn chỉ được dùng chúng như một phần của MintMancer. Bạn chỉ được chuyển chúng cho người khác như một phần của MintMancer, và chỉ cho những người đồng ý với các điều khoản bảo vệ các tệp này ít nhất ở mức tương đương.
+
+2. Bạn sẽ không sửa đổi chúng, không tìm cách vượt qua các giới hạn kỹ thuật của chúng, không xóa hay thay đổi các thông báo của Microsoft trong đó. Bạn sẽ không dịch ngược, giải biên dịch hay phân rã mã của chúng.
+
+3. Bạn sẽ không cho thuê, bán hay cung cấp riêng các tệp này, không dùng chúng trái pháp luật, và không vi phạm luật xuất khẩu áp dụng cho chúng.
+
+4. Bạn sẽ không đặt chúng dưới một giấy phép buộc phải công khai mã nguồn của chúng hoặc cho người khác quyền sửa đổi chúng.
+
+5. Các tệp được cung cấp "nguyên trạng". Trong phạm vi pháp luật cho phép, Microsoft không bảo hành các tệp này cho bạn và không chịu trách nhiệm về bất kỳ thiệt hại nào do dùng chúng cùng MintMancer. Microsoft không bảo trợ hay hỗ trợ MintMancer.
+
+6. Microsoft giữ mọi quyền khác đối với các tệp này.
+
+Nếu pháp luật nơi bạn sống cho bạn nhiều quyền hơn các điều khoản này, bạn vẫn giữ những quyền đó.
+
+Quyền của bạn theo GPL không bị ảnh hưởng
+
+Bản thân MintMancer là phần mềm tự do theo Giấy phép Công cộng GNU (GNU General Public License), phiên bản 3 trở lên. Bạn không cần chấp nhận giấy phép đó để sử dụng MintMancer. Không nội dung nào trên trang này hạn chế các quyền mà giấy phép đó trao cho bạn.
+
+Bản đầy đủ các điều khoản của Microsoft (tiếng Anh) nằm trong MintMancer, tại Giới thiệu > Giấy phép bên thứ ba > Microsoft Visual C++ runtime.

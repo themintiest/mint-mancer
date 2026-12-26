@@ -35,6 +35,9 @@ Future<String> copyDiagnostics(
   String label = 'Copy diagnostics',
 }) async {
   clipboard.text = null;
+  // It can be below the visible part of the page at the minimum window size.
+  await tester.ensureVisible(find.text(label));
+  await tester.pump();
   await tester.tap(find.text(label));
   for (var i = 0; i < 100 && clipboard.text == null; i++) {
     await tester.runAsync(

@@ -1,5 +1,6 @@
-"""The Microsoft Visual C++ runtime that ships next to mintmancer.exe, and the App's notice
-for every copy of that runtime the installer ships outside Packages.
+"""The Microsoft Visual C++ runtime that ships next to mintmancer.exe, the App's notice for
+every copy of that runtime the installer ships outside Packages, and the texts that must name
+every one it ships: the license's additional permission and the terms Setup asks to accept.
 
 The App's release build links against msvcp140.dll, vcruntime140.dll and vcruntime140_1.dll,
 which a clean Windows may not have, and the installer is per-user, so it can't run
@@ -20,6 +21,12 @@ logger = logging.getLogger("build_payload")
 
 REPO = Path(__file__).resolve().parent.parent
 NOTICE = REPO / "app" / "assets" / "licenses" / "Microsoft-VC-Redist.txt"
+PERMISSION = REPO / "LICENSE-ADDITIONAL-PERMISSION.md"
+# The terms on Setup's license page, one file per language.
+TERMS = tuple(
+    REPO / "installer" / "terms" / f"vc-runtime-{language}.txt"
+    for language in ("english", "vietnamese")
+)
 APP_EXE = REPO / "app" / "build" / "windows" / "x64" / "runner" / "Release" / "mintmancer.exe"
 # What the App's executable and its plugins import from the runtime.
 APP_RUNTIME = ("msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll")
@@ -29,6 +36,7 @@ LICENSED_VISUAL_STUDIO = ("18", "Visual Studio 2026")
 # delvewheel's suffix on the DLLs it bundles into a wheel.
 DELVEWHEEL_SUFFIX = re.compile(r"-[0-9a-f]{32}(?=\.dll$)")
 NOTICE_ENTRY = re.compile(r"^[a-z0-9_]+\.dll$")
+DLL_NAME = re.compile(r"\b[a-z0-9_]+\.dll\b")
 
 
 @dataclass(frozen=True)
@@ -124,16 +132,31 @@ def copy_app_runtime(redist: Redist, target: Path) -> None:
     logger.info("Visual C++ runtime %s: %s", redist.version, ", ".join(APP_RUNTIME))
 
 
-def check_notice(notice: Path, redist: Redist, *shipped: Path) -> None:
-    """Fail unless `notice` names exactly the runtime DLLs found in the folders `shipped`,
-    by their names without delvewheel's suffix."""
-    names = redist.runtime_names()
+def shipped_runtime(redist: Redist, *shipped: Path) -> set[str]:
+    """The runtime DLLs found in the folders `shipped`, by their names without delvewheel's
+    suffix."""
     found = {
         DELVEWHEEL_SUFFIX.sub("", p.name.lower())
         for folder in shipped
         for p in folder.rglob("*.dll")
     }
-    shipping = found & names
+    return found & redist.runtime_names()
+
+
+def check_named(texts: tuple[Path, ...], redist: Redist, *shipped: Path) -> None:
+    """Fail unless each of `texts` names every runtime DLL found in the folders `shipped`."""
+    shipping = shipped_runtime(redist, *shipped)
+    for text in texts:
+        missing = shipping - set(DLL_NAME.findall(text.read_text(encoding="utf-8-sig").lower()))
+        if missing:
+            raise SystemExit(
+                f"{text.name} doesn't name {sorted(missing)}, which the installer ships"
+            )
+
+
+def check_notice(notice: Path, redist: Redist, *shipped: Path) -> None:
+    """Fail unless `notice` names exactly the runtime DLLs found in the folders `shipped`."""
+    shipping = shipped_runtime(redist, *shipped)
     named = {
         line.strip().lower()
         for line in notice.read_text(encoding="utf-8").splitlines()

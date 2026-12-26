@@ -46,8 +46,10 @@ OutputDir=dist
 OutputBaseFilename=MintMancer-Setup
 
 [Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "vietnamese"; MessagesFile: "languages\Vietnamese.isl"
+; The license page asks the user to accept terms for Microsoft's Visual C++ runtime files
+; only, never the GPL. UTF-8 with a byte order mark. Silent installs skip the page.
+Name: "english"; MessagesFile: "compiler:Default.isl"; LicenseFile: "terms\vc-runtime-english.txt"
+Name: "vietnamese"; MessagesFile: "languages\Vietnamese.isl"; LicenseFile: "terms\vc-runtime-vietnamese.txt"
 
 [CustomMessages]
 english.PythonInUse=Setup can't replace MintMancer's bundled Python in %1. Close any program that uses it, then run Setup again.

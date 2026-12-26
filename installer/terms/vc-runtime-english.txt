@@ -1,0 +1,32 @@
+﻿Terms for Microsoft's Visual C++ runtime files
+
+MintMancer needs parts of the Microsoft Visual C++ runtime, so this installer includes these files:
+
+    msvcp140.dll
+    vcruntime140.dll
+    vcruntime140_1.dll
+    vcomp140.dll
+
+Some copies have extra letters and numbers in their names. These terms cover these files only. The files belong to Microsoft Corporation and are licensed to you, not sold.
+
+By accepting, you agree that, for these files:
+
+1. You may use them only as part of MintMancer. You may pass them on only as part of MintMancer, and only to people who agree to terms that protect the files at least as much as these.
+
+2. You will not modify them, work around their technical limitations, or remove or change Microsoft's notices in them. You will not reverse engineer, decompile or disassemble them.
+
+3. You will not rent, lease, sell or offer them on their own, use them in a way that is against the law, or break the export laws that apply to them.
+
+4. You will not put them under a license that requires their source code to be disclosed or gives others the right to modify them.
+
+5. They come "as is". As far as the law allows, Microsoft gives you no warranty for them and is not liable for any damages from using them with MintMancer. Microsoft does not endorse or support MintMancer.
+
+6. Microsoft keeps all other rights to them.
+
+If the law where you live gives you more rights than these terms, you keep those rights.
+
+Your rights under the GPL are not affected
+
+MintMancer itself is free software under the GNU General Public License, version 3 or later. You don't have to accept that license to use MintMancer. Nothing on this page limits the rights it gives you.
+
+Microsoft's full terms are in MintMancer, under About > Third-party licenses > Microsoft Visual C++ runtime.

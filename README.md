@@ -36,4 +36,4 @@ Video upscaling, frame interpolation, more models, and macOS and Linux support a
 
 ## License
 
-GPL-3.0-or-later, with an additional permission to combine MintMancer with NVIDIA's CUDA libraries. See [`LICENSE`](LICENSE) and [`LICENSE-ADDITIONAL-PERMISSION.md`](LICENSE-ADDITIONAL-PERMISSION.md). Contributions require DCO sign-off; see [`CONTRIBUTING.md`](CONTRIBUTING.md).
+GPL-3.0-or-later, with additional permissions to combine MintMancer with NVIDIA's CUDA libraries and with the Microsoft Visual C++ runtime libraries. See [`LICENSE`](LICENSE) and [`LICENSE-ADDITIONAL-PERMISSION.md`](LICENSE-ADDITIONAL-PERMISSION.md). Contributions require DCO sign-off; see [`CONTRIBUTING.md`](CONTRIBUTING.md).
