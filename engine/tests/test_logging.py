@@ -300,21 +300,27 @@ def test_the_engine_starts_and_logs_when_the_home_folder_does_not_exist(
     assert "Engine stopped" in log
 
 
-def test_the_log_rotates_at_5_mb_and_keeps_5_files(engine: EngineProcess):
-    engine.log_folder.mkdir(parents=True)
-    (engine.log_folder / "engine.log").write_text("newest\n" + "x" * MAX_BYTES, encoding="utf-8")
+def test_the_log_rotates_at_5_mb_and_keeps_5_files(local_app_data: Path):
+    # Written before the Engine starts, which creates the folder and opens the log itself.
+    log_folder = local_app_data / "MintMancer" / "logs"
+    log_folder.mkdir(parents=True)
+    (log_folder / "engine.log").write_text("newest\n" + "x" * MAX_BYTES, encoding="utf-8")
     for n in range(1, 5):
-        (engine.log_folder / f"engine.log.{n}").write_text(f"older {n}\n", encoding="utf-8")
+        (log_folder / f"engine.log.{n}").write_text(f"older {n}\n", encoding="utf-8")
 
-    assert_valid(engine.request(HELLO), "EngineHelloResponse")
-    stop(engine)
+    engine = EngineProcess(local_app_data)
+    try:
+        assert_valid(engine.request(HELLO), "EngineHelloResponse")
+        stop(engine)
+    finally:
+        engine.stop()
 
-    files = sorted(p.name for p in engine.log_folder.iterdir())
+    files = sorted(p.name for p in log_folder.iterdir())
     assert files == ["engine.log", *(f"engine.log.{n}" for n in range(1, 5))]
-    assert (engine.log_folder / "engine.log.1").read_text(encoding="utf-8").startswith("newest")
-    assert (engine.log_folder / "engine.log.4").read_text(encoding="utf-8") == "older 3\n"
+    assert (log_folder / "engine.log.1").read_text(encoding="utf-8").startswith("newest")
+    assert (log_folder / "engine.log.4").read_text(encoding="utf-8") == "older 3\n"
     assert "Engine stopped" in engine.log()
-    assert engine.log_folder.joinpath("engine.log").stat().st_size < MAX_BYTES
+    assert (log_folder / "engine.log").stat().st_size < MAX_BYTES
 
 
 def test_the_engine_runs_when_its_log_folder_cannot_be_written(local_app_data: Path):
