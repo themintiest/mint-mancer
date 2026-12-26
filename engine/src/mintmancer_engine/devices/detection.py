@@ -47,7 +47,8 @@ class Device:
     """A Device and its hardware facts.
 
     `reason` is set only on the entry that stands for the GPUs that weren't found, which has
-    no name: why there is none. The FP16 features are a GPU's, as the probe reports them.
+    no name: why there is none. `gpu_type` is a GPU's Vulkan device type: `discrete`,
+    `integrated`, `virtual` or `other`. The FP16 features are a GPU's, as the probe reports them.
     """
 
     id: str
@@ -56,6 +57,7 @@ class Device:
     memory_bytes: int | None = None
     vendor_id: int | None = None
     device_id: int | None = None
+    gpu_type: str | None = None
     vulkan_api_version: int | None = None
     fp16_storage: bool = False
     fp16_arithmetic: bool = False
@@ -75,7 +77,7 @@ def _gpus() -> list[Device]:
         return [Device(id=GPU, kind=GPU, reason=probed)]
     allow_in_process_vulkan()
     # Discrete GPUs first: the loader lists the one that drives the display first, often an
-    # integrated GPU on a laptop, and the App offers the first usable GPU.
+    # integrated GPU on a laptop, and the App offers the first usable discrete GPU.
     gpus = sorted((d for d in probed if d.type != "cpu"), key=lambda d: d.type != "discrete")
     if not gpus:
         return [Device(id=GPU, kind=GPU, reason=DeviceReason("no_gpu"))]
@@ -98,6 +100,7 @@ def _gpus() -> list[Device]:
             memory_bytes=gpu.heap_bytes,
             vendor_id=gpu.vendor_id,
             device_id=gpu.device_id,
+            gpu_type=gpu.type,
             vulkan_api_version=gpu.api_version,
             fp16_storage=gpu.fp16_storage,
             fp16_arithmetic=gpu.fp16_arithmetic,

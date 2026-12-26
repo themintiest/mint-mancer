@@ -15,7 +15,8 @@ import 'package:mintmancer/src/state/settings_cubit.dart';
 /// and runs and cancels them through [EngineSupervisor].
 ///
 /// The queue chooses the Model and the Device for each Job when it starts,
-/// the Device as chosen in [SettingsCubit]'s settings when it is usable.
+/// the Device as chosen in [SettingsCubit]'s settings when it is usable, or
+/// the CPU for a Job that asks for it ([JobSpec.onCpu]).
 ///
 /// It owns the working folder: a finished Job's output stays there until the
 /// Workspace discards it, after Exporting it or not.
@@ -115,14 +116,20 @@ class JobQueueCubit extends Cubit<JobQueueState> {
   }
 
   Future<void> _run(Job job, EngineReady engine) async {
+    final device = job.spec.onCpu
+        ? engine.usableCpu
+        : engine.deviceChoice(_settings.state.device).device;
     _update(
       job.id,
-      (job) => job.withStatus(const JobRunning(), startedAt: clock.now()),
+      (job) => job.withStatus(
+        const JobRunning(),
+        device: device?.kind,
+        startedAt: clock.now(),
+      ),
     );
     final JobOutcome outcome;
     try {
       final model = engine.jobModel;
-      final device = engine.deviceChoice(_settings.state.device).device;
       outcome = model == null || device == null
           ? const JobOutcomeFailed('internal')
           : await _supervisor.runJob(

@@ -32,6 +32,17 @@ const noDeviceAfterGpuCrashes =
 const cpuSlowNote =
     'MintMancer will use the processor (CPU), which is much slower: a Full '
     'HD image takes about 4 minutes.';
+const integratedGpuName = 'AMD Radeon(TM) Graphics · 8 GB';
+const cpuTimeEstimate =
+    'On the processor (CPU), a Full HD image takes about 4 minutes.';
+
+/// The word Settings in it is a link, which stands as U+FFFC in the text.
+const cpuBeforeIntegrated =
+    'MintMancer uses the processor (CPU), because integrated graphics can be '
+    'much slower. You can try yours in \uFFFC. $cpuTimeEstimate';
+const integratedGpuNote =
+    'Integrated graphics can be much slower than the processor (CPU). If '
+    'upscaling feels slow, switch to Automatic or the processor in Settings.';
 const genericCpuWarning = 'Your graphics card can’t be used. $cpuSlowNote';
 
 /// How the settings file saves [usableGpu] as the Device choice.
@@ -50,6 +61,7 @@ const amdGpu = <String, Object?>{
   'memory_bytes': 17179869184,
   'vendor_id': 0x1002,
   'device_id': 0x73BF,
+  'gpu_type': 'discrete',
   'status': 'usable',
 };
 const amdGpuName = 'AMD Radeon RX 6800 · 16 GB';
@@ -154,7 +166,7 @@ void main() {
       expect(inCard(cpuName), findsNothing);
     });
 
-    testWidgets('prefers a usable GPU of any vendor over the CPU', (
+    testWidgets('prefers a usable discrete GPU of any vendor over the CPU', (
       tester,
     ) async {
       useEnglish(tester);
@@ -318,6 +330,150 @@ void main() {
     });
   });
 
+  group('with an integrated GPU', () {
+    /// The Device card's background color.
+    Color? cardColor(WidgetTester tester) =>
+        (tester.widget<DecoratedBox>(deviceCard()).decoration as BoxDecoration)
+            .color;
+
+    Color neutral(WidgetTester tester) =>
+        Theme.of(tester.element(deviceCard())).colorScheme.surfaceContainer;
+
+    testWidgets('Automatic uses the CPU, says why and how long it takes, and '
+        'leads to Settings', (tester) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(devices: [integratedGpu, cpu]),
+      );
+      await pumpApp(tester, engine.start);
+
+      expect(inCard(cpuName), findsOneWidget);
+      expect(inCard(cpuBeforeIntegrated), findsOneWidget);
+      expect(cardColor(tester), neutral(tester));
+      expect(await runJobDevice(tester, engine), 'cpu');
+
+      await tester.tap(inCard('Settings'));
+      await tester.pumpAndSettle();
+      expect(deviceDropdown(), findsOneWidget);
+      expect(find.text('Now using: $cpuName'), findsOneWidget);
+    });
+
+    testWidgets('Automatic uses a discrete GPU listed after it', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(devices: [integratedGpu, usableGpu, cpu]),
+      );
+      await pumpApp(tester, engine.start);
+
+      expect(inCard(gpuName), findsOneWidget);
+      expect(inCard(cpuBeforeIntegrated), findsNothing);
+      expect(await runJobDevice(tester, engine), gpuId);
+      await openSettings(tester);
+      expect(find.text('Now using: $gpuName'), findsOneWidget);
+    });
+
+    testWidgets('and a discrete GPU that can’t be used: gives its reason too', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(
+          devices: [unusableGpu('gpu_on_fire'), integratedGpu, cpu],
+        ),
+        validateResponses: false,
+      );
+      await pumpApp(tester, engine.start);
+
+      expect(
+        inCard('Your graphics card can’t be used. $cpuBeforeIntegrated'),
+        findsOneWidget,
+      );
+      expect(await runJobDevice(tester, engine), 'cpu');
+    });
+
+    testWidgets('the CPU chosen by the user keeps its own note', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(devices: [integratedGpu, cpu]),
+      );
+      await pumpApp(tester, engine.start);
+      await openSettings(tester);
+      await chooseDevice(tester, cpuName);
+      expect(find.textContaining('Now using'), findsNothing);
+      await openImageWorkspace(tester);
+
+      expect(inCard(cpuName), findsOneWidget);
+      expect(inCard(chosenInSettings), findsOneWidget);
+      expect(inCard(cpuBeforeIntegrated), findsNothing);
+      expect(inCard('Settings'), findsNothing);
+    });
+
+    testWidgets('chosen by the user: is used, with a neutral note', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(devices: [usableGpu, integratedGpu, cpu]),
+      );
+      await pumpApp(tester, engine.start);
+      await openSettings(tester);
+      await chooseDevice(tester, integratedGpuName);
+      await openImageWorkspace(tester);
+
+      expect(inCard(integratedGpuName), findsOneWidget);
+      expect(inCard(chosenInSettings), findsOneWidget);
+      expect(inCard(integratedGpuNote), findsOneWidget);
+      expect(cardColor(tester), neutral(tester));
+      expect(await runJobDevice(tester, engine), integratedGpu['id']);
+    });
+
+    testWidgets('a discrete GPU chosen by the user has no such note', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engine = FakeEngine(
+        hello: helloResult(devices: [usableGpu, integratedGpu, cpu]),
+      );
+      await pumpApp(tester, engine.start);
+      await openSettings(tester);
+      await chooseDevice(tester, gpuName);
+      await openImageWorkspace(tester);
+
+      expect(inCard(chosenInSettings), findsOneWidget);
+      expect(inCard(integratedGpuNote), findsNothing);
+    });
+
+    testWidgets('two crashes on the discrete GPU switch to the CPU', (
+      tester,
+    ) async {
+      useEnglish(tester);
+      final engines = FakeEngines(
+        () => FakeEngine(
+          hello: helloResult(devices: [usableGpu, integratedGpu, cpu]),
+        ),
+      );
+      await pumpApp(tester, engines.start);
+
+      expect(await runJobDevice(tester, engines.current), gpuId);
+      engines.current.crash();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(engines.current.jobRuns.single['device'], gpuId);
+      engines.current.crash();
+      await tester.pumpAndSettle();
+
+      expect(inCard(gpuOffWarning), findsOneWidget);
+      await tester.tap(find.text('Try again'));
+      await tester.pumpAndSettle();
+      expect(engines.current.jobRuns.single['device'], 'cpu');
+    });
+  });
+
   group('the Advanced Device override', () {
     testWidgets('lists Automatic, each detected Device and the CPU', (
       tester,
@@ -330,8 +486,8 @@ void main() {
       expect(find.text('Processing device'), findsOneWidget);
       expect(
         find.text(
-          'MintMancer picks the fastest device it can use. Change this only '
-          'if you have a reason to.',
+          'MintMancer picks the device that is usually fastest. Change this '
+          'only if you have a reason to.',
         ),
         findsOneWidget,
       );

@@ -40,6 +40,7 @@ class DeviceChoice {
     this.chosenInSettings = false,
     this.overrideUnavailable = false,
     this.cpuFallback,
+    this.integratedGpuPassedOver = false,
     this.driverFound,
     this.driverRequired,
     this.gpuOffForSession = false,
@@ -56,9 +57,15 @@ class DeviceChoice {
   /// so the App chose automatically instead.
   final bool overrideUnavailable;
 
-  /// Why the App chose the CPU, which is much slower, or why no Device can
-  /// be used; null when it chose a GPU, or when the user chose the CPU.
+  /// Why the App chose the CPU, which is much slower than a discrete GPU, or
+  /// why no Device can be used. Null when it chose a GPU, when the user chose
+  /// the CPU, or when a GPU is usable but the CPU goes before it and no
+  /// discrete GPU was refused.
   final CpuFallback? cpuFallback;
+
+  /// Whether the App chose the CPU although an integrated GPU is usable, since
+  /// that can be much slower.
+  final bool integratedGpuPassedOver;
 
   /// The driver version found and the one required, for
   /// [CpuFallback.driverTooOld].
@@ -102,7 +109,8 @@ Device? savedDevice(List<Device> devices, SavedDevice? chosen) {
 
 /// Chooses the Device Jobs run on: the one the user [chosen] in Settings
 /// (see [savedDevice]) when it is set and usable, otherwise the first usable
-/// GPU, otherwise the first usable Device (the CPU).
+/// discrete GPU, otherwise the CPU, otherwise the first usable GPU of another
+/// type: an integrated GPU can be many times slower than the CPU.
 ///
 /// With [cpuOnly], after repeated GPU crashes in the session, it is the CPU
 /// whatever was [chosen].
@@ -136,13 +144,30 @@ DeviceChoice chooseDevice(
     }
   }
   final overrideUnavailable = chosen != null;
-  final gpu = devices
-      .where((d) => d.usable && d.kind == DeviceKind.gpu)
-      .firstOrNull;
-  if (gpu != null) {
-    return DeviceChoice(device: gpu, overrideUnavailable: overrideUnavailable);
+  final usable = devices.where((d) => d.usable);
+  final device =
+      usable.where((d) => d.gpuType == GpuType.discrete).firstOrNull ??
+      usable.where((d) => d.kind == DeviceKind.cpu).firstOrNull ??
+      usable.firstOrNull;
+  if (device != null && device.kind != DeviceKind.cpu) {
+    return DeviceChoice(
+      device: device,
+      overrideUnavailable: overrideUnavailable,
+    );
   }
-  final device = devices.where((d) => d.usable).firstOrNull;
+  final usableGpus = usable.where((d) => d.kind == DeviceKind.gpu);
+  final integratedGpuPassedOver = usableGpus.any(
+    (d) => d.gpuType == GpuType.integrated,
+  );
+  // With a usable GPU, only a refused discrete one would have been chosen.
+  if (usableGpus.isNotEmpty &&
+      !devices.any((d) => !d.usable && d.gpuType == GpuType.discrete)) {
+    return DeviceChoice(
+      device: device,
+      overrideUnavailable: overrideUnavailable,
+      integratedGpuPassedOver: integratedGpuPassedOver,
+    );
+  }
   // With no Runtime available, nothing can use any Device, the CPU included.
   final reason =
       devices
@@ -151,7 +176,11 @@ DeviceChoice chooseDevice(
           .where((r) => r.code == 'runtime_unavailable')
           .firstOrNull ??
       devices
-          .where((d) => d.kind != DeviceKind.cpu)
+          .where(
+            (d) =>
+                d.kind != DeviceKind.cpu &&
+                (usableGpus.isEmpty || d.gpuType == GpuType.discrete),
+          )
           .map((d) => d.reason)
           .nonNulls
           .firstOrNull;
@@ -171,9 +200,8 @@ DeviceChoice chooseDevice(
   return DeviceChoice(
     device: device,
     overrideUnavailable: overrideUnavailable,
-    cpuFallback: device == null || device.kind == DeviceKind.cpu
-        ? fallback
-        : null,
+    cpuFallback: fallback,
+    integratedGpuPassedOver: integratedGpuPassedOver,
     driverFound: fallback == CpuFallback.driverTooOld ? found : null,
     driverRequired: fallback == CpuFallback.driverTooOld ? required : null,
   );

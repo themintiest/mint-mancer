@@ -72,6 +72,7 @@ def test_the_engine_reports_each_gpu_the_probe_finds_by_its_hardware_ids(
         "memory_bytes": 16 * 2**30,
         "vendor_id": AMD,
         "device_id": 0x73BF,
+        "gpu_type": "discrete",
         "status": "usable",
     }
     # A physical device of type CPU, such as a software renderer, isn't a Device.
@@ -92,6 +93,18 @@ def test_discrete_gpus_are_listed_before_integrated_ones(
     gpus = [d["id"] for d in engine.request(HELLO)["result"]["devices"] if d["kind"] == "gpu"]
 
     assert gpus == [GPU_UUID, CPU_TYPE_UUID]
+
+
+@pytest.mark.parametrize("gpu_type", ["discrete", "integrated", "virtual", "other"])
+def test_a_gpu_is_reported_with_its_vulkan_device_type(
+    start_engine_with_fake: StartEngine, tmp_path: Path, gpu_type: str
+):
+    probe = probe_output(tmp_path, physical_device(type=gpu_type))
+
+    devices = hello_devices(start_engine_with_fake(vulkan_probe=probe))
+
+    assert devices[GPU_UUID]["gpu_type"] == gpu_type
+    assert "gpu_type" not in devices["cpu"]
 
 
 def test_text_that_a_driver_prints_before_the_probes_output_is_ignored(

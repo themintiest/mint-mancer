@@ -95,7 +95,12 @@ class UpscaleCubit extends Cubit<UpscaleState> {
   }
 
   /// Submits a Job for the chosen image with the current settings.
-  void upscale() {
+  void upscale() => _submit();
+
+  /// Submits the same Job as [upscale], but on the CPU, for this Job only.
+  void upscaleOnCpu() => _submit(onCpu: true);
+
+  void _submit({bool onCpu = false}) {
     final image = state.image;
     final facts = image?.facts;
     if (!state.canUpscale || image == null || facts == null) return;
@@ -111,6 +116,7 @@ class UpscaleCubit extends Cubit<UpscaleState> {
           'target_scale': state.targetScale,
           'output_format': state.outputFormat.protocolValue,
         },
+        onCpu: onCpu,
       ),
     );
     final job = _queue.state.job(id);
@@ -209,7 +215,12 @@ class UpscaleCubit extends Cubit<UpscaleState> {
             emit(state.copyWith(phase: UpscaleRunning(job)));
           case JobFailed(:final code):
             emit(
-              state.copyWith(phase: const UpscaleIdle(), errorCode: () => code),
+              state.copyWith(
+                phase: const UpscaleIdle(),
+                errorCode: () => code,
+                gpuOutOfMemory:
+                    code == outOfMemoryCode && job.device == DeviceKind.gpu,
+              ),
             );
           case JobCancelled():
             emit(state.copyWith(phase: const UpscaleIdle()));

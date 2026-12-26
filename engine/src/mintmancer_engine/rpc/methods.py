@@ -83,6 +83,7 @@ def _device_json(status: DeviceStatus) -> Json:
         "memory_bytes": device.memory_bytes,
         "vendor_id": device.vendor_id,
         "device_id": device.device_id,
+        "gpu_type": device.gpu_type,
         "driver_version": device.driver_version,
     }
     message.update({key: value for key, value in optional.items() if value is not None})

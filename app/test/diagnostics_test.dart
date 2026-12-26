@@ -161,7 +161,7 @@ void main() {
     expect(
       copied,
       contains(
-        '$gpuId: gpu, NVIDIA GeForce RTX 5070, 12.0 GB, driver 621.40; usable',
+        '$gpuId: gpu (discrete), NVIDIA GeForce RTX 5070, 12.0 GB, driver 621.40; usable',
       ),
     );
     expect(

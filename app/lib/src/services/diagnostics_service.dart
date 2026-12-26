@@ -260,7 +260,10 @@ class DiagnosticsService {
   static String _device(Device device) {
     final memory = device.memoryBytes;
     final details = [
-      device.kind.name,
+      if (device.gpuType case final type?)
+        '${device.kind.name} (${type.name})'
+      else
+        device.kind.name,
       ?device.name,
       if (memory != null)
         '${(memory / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB',

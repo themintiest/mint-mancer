@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
+import 'package:mintmancer/src/state/job_queue_cubit.dart';
+import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/theme/app_colors.dart';
 import 'package:mintmancer/src/ui/shell/copy_diagnostics_button.dart';
@@ -16,10 +18,14 @@ class EngineStatusView extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<EngineCubit>().state;
     final chosen = context.select((SettingsCubit cubit) => cubit.state.device);
+    final onCpuOnce = context.select(
+      (JobQueueCubit queue) => queue.state.running?.spec.onCpu ?? false,
+    );
     final l10n = AppLocalizations.of(context);
     return switch (state) {
       EngineStarting() ||
       EngineStopping() => _DeviceCard.starting(l10n.engineStarting),
+      EngineReady() when onCpuOnce => _DeviceCard.cpuOnce(l10n),
       EngineReady() => _DeviceCard.of(l10n, state.deviceChoice(chosen)),
       // The App shows the reinstall screen instead of any Workspace.
       EngineIncompatible() => _Message(l10n.reinstallTitle),
@@ -98,6 +104,16 @@ class _DeviceCard extends StatelessWidget {
       );
     }
     final fallback = choice.cpuFallback;
+    final passedOver = choice.integratedGpuPassedOver;
+    // The CPU, chosen by the App, comes with how slow it is.
+    final cpuNote = passedOver
+        ? '${l10n.cpuBeforeIntegratedGpu(_settingsLink)} '
+              '${l10n.cpuTimeEstimate}'
+        : device.kind == DeviceKind.cpu && !choice.chosenInSettings
+        ? l10n.cpuSlowNote
+        : null;
+    final integratedGpuChosen =
+        choice.chosenInSettings && device.gpuType == GpuType.integrated;
     return _DeviceCard(
       name: deviceName(l10n, device),
       dot: fallback == null ? _Dot.ready : _Dot.warning,
@@ -107,10 +123,11 @@ class _DeviceCard extends StatelessWidget {
           : choice.overrideUnavailable
           ? l10n.deviceOverrideUnavailable
           : null,
-      message: switch (fallback) {
-        null => null,
-        _ => '${_reason(l10n, choice, fallback)} ${l10n.cpuSlowNote}',
-      },
+      message: integratedGpuChosen
+          ? l10n.integratedGpuChosenNote
+          : fallback == null
+          ? cpuNote
+          : '${_reason(l10n, choice, fallback)} $cpuNote',
     );
   }
 
@@ -133,6 +150,14 @@ class _DeviceCard extends StatelessWidget {
     CpuFallback.unknown => l10n.gpuReasonUnknown,
   };
 
+  /// The card while a Job the user sent to the CPU, for that Job only, runs.
+  _DeviceCard.cpuOnce(AppLocalizations l10n)
+    : name = l10n.deviceCpuName,
+      dot = _Dot.ready,
+      warning = false,
+      note = l10n.deviceForThisImageOnly,
+      message = null;
+
   /// The card while the Engine starts.
   const _DeviceCard.starting(this.name)
     : dot = _Dot.spinner,
@@ -144,7 +169,44 @@ class _DeviceCard extends StatelessWidget {
   final _Dot dot;
   final bool warning;
   final String? note;
+
+  /// The text below the name. Each [_settingsLink] in it is shown as a link to
+  /// the Settings page.
   final String? message;
+
+  /// Stands for a link to Settings in [message].
+  static const _settingsLink = '\u{E000}';
+
+  /// [message] with its links.
+  static List<InlineSpan> _withLinks(
+    BuildContext context,
+    String message,
+    TextStyle? style,
+  ) {
+    final parts = message.split(_settingsLink);
+    return [
+      TextSpan(text: parts.first),
+      for (final part in parts.skip(1)) ...[
+        WidgetSpan(
+          alignment: PlaceholderAlignment.baseline,
+          baseline: TextBaseline.alphabetic,
+          child: SelectionContainer.disabled(
+            child: InkWell(
+              onTap: context.read<NavigationCubit>().showSettings,
+              child: Text(
+                AppLocalizations.of(context).navSettings,
+                style: style?.copyWith(
+                  decoration: TextDecoration.underline,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ),
+        ),
+        TextSpan(text: part),
+      ],
+    ];
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -217,8 +279,14 @@ class _DeviceCard extends StatelessWidget {
                 if (message case final message?)
                   Padding(
                     padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      message,
+                    child: Text.rich(
+                      TextSpan(
+                        children: _withLinks(
+                          context,
+                          message,
+                          textTheme.bodySmall?.copyWith(color: foreground),
+                        ),
+                      ),
                       style: textTheme.bodySmall?.copyWith(color: foreground),
                     ),
                   ),

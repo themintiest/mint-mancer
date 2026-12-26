@@ -63,6 +63,7 @@ To add a Workspace (for example `video`):
 - Business logic lives in Cubits, Blocs and `services`. Widgets render state and forward user input.
 - Cubits and Blocs receive their `services` through constructors, so tests can pass fakes.
 - The Device chosen in Settings is saved as a `SavedDevice` (`services/settings_service.dart`): a GPU with its PCI vendor id, device id and name, any other Device by its id alone. A GPU's id can change, so `savedDevice` (`services/device_choice.dart`) falls back to the only GPU with the same vendor id, device id and name. When no Device matches, or several identical GPUs do, the App chooses automatically and the Device card says so.
+- Automatic (`chooseDevice` in `services/device_choice.dart`) prefers a discrete GPU, then the CPU, then any other GPU. A Job can run on the CPU for that Job only (`JobSpec.onCpu`): the error card offers it when a Job ran out of memory on a GPU.
 
 ## Text and colors
 

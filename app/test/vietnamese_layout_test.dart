@@ -146,6 +146,15 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
     await tester.tap(find.widgetWithText(FilledButton, 'Thay ảnh'));
     await tester.pumpAndSettle();
   },
+  'Job on the CPU for this image only': (tester, engine) async {
+    await startJob(tester);
+    engine.fail('out_of_memory');
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Dùng bộ xử lý (CPU)'));
+    await tester.tap(find.text('Dùng bộ xử lý (CPU)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Chỉ dùng cho ảnh này'), findsOneWidget);
+  },
   'Settings': (tester, _) => openRailEntry(tester, 'Cài đặt'),
   'About': (tester, _) => openRailEntry(tester, 'Giới thiệu'),
   'Diagnostics copied': (tester, _) async {
@@ -276,6 +285,21 @@ void main() {
       ),
       validateResponses: false,
     ).start,
+    'Device card: integrated GPU, not used': () =>
+        FakeEngine(hello: helloResult(devices: [integratedGpu, cpu])).start,
+    'Device card: integrated GPU, and a discrete one refused': () => FakeEngine(
+      hello: helloResult(
+        devices: [
+          {
+            ...usableGpu,
+            'status': 'unusable',
+            'reason': {'code': 'no_fp16', 'params': <String, Object?>{}},
+          },
+          integratedGpu,
+          cpu,
+        ],
+      ),
+    ).start,
     'Reinstall needed': () => FakeEngine(
       hello: helloResult(protocolVersion: 0),
       validateResponses: false,
@@ -306,6 +330,26 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('Device card: integrated GPU chosen fits in Vietnamese at the '
+      'minimum size', (tester) async {
+    setVietnamese(tester);
+    await pumpApp(
+      tester,
+      FakeEngine(hello: helloResult(devices: [integratedGpu, cpu])).start,
+      windowSize: minimumWindowSize,
+    );
+    await openRailEntry(tester, 'Cài đặt');
+    await tester.ensureVisible(find.byKey(const ValueKey('device-override')));
+    await tester.tap(find.byKey(const ValueKey('device-override')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('AMD Radeon(TM) Graphics').last);
+    await tester.pumpAndSettle();
+    await openRailEntry(tester, 'Hình ảnh');
+
+    expect(find.textContaining('Đồ họa tích hợp có thể'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('Engine failed after a change fits in Vietnamese at the '
       'minimum size', (tester) async {

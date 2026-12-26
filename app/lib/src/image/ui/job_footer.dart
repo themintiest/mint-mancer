@@ -89,7 +89,7 @@ class _Ready extends StatelessWidget {
             key: const ValueKey('error-card'),
             kind: _NoticeKind.error,
             message: switch (code) {
-              'out_of_memory' => l10n.errorOutOfMemory,
+              outOfMemoryCode => l10n.errorOutOfMemory,
               unsupportedInputCode => l10n.errorUnsupportedInput,
               modelUnavailableCode => l10n.errorModelUnavailable,
               engineCrashedCode => l10n.errorEngineCrashed,
@@ -103,6 +103,16 @@ class _Ready extends StatelessWidget {
                 ? () => chooseImage(context)
                 : canStart
                 ? upscale.upscale
+                : null,
+            alternative:
+                state.gpuOutOfMemory &&
+                    engine is EngineReady &&
+                    engine.usableCpu != null
+                ? (
+                    note: l10n.cpuTimeEstimate,
+                    action: l10n.useCpuAction,
+                    onAction: canStart ? upscale.upscaleOnCpu : null,
+                  )
                 : null,
           ),
         FilledButton(
@@ -249,7 +259,8 @@ int _roundedMinutes(Duration duration) =>
 
 enum _NoticeKind { warning, error }
 
-/// A card in the footer with a message and one action.
+/// A card in the footer with a message and one action, and sometimes an
+/// alternative to it.
 class _NoticeCard extends StatelessWidget {
   const _NoticeCard({
     super.key,
@@ -257,6 +268,7 @@ class _NoticeCard extends StatelessWidget {
     required this.message,
     required this.action,
     required this.onAction,
+    this.alternative,
   });
 
   final _NoticeKind kind;
@@ -265,6 +277,9 @@ class _NoticeCard extends StatelessWidget {
 
   /// Null disables the action.
   final VoidCallback? onAction;
+
+  /// Another action, and what to know before choosing it.
+  final ({String note, String action, VoidCallback? onAction})? alternative;
 
   @override
   Widget build(BuildContext context) {
@@ -289,12 +304,25 @@ class _NoticeCard extends StatelessWidget {
           spacing: 8,
           children: [
             Text(message, style: TextStyle(color: foreground)),
+            if (alternative case final alternative?)
+              Text(alternative.note, style: TextStyle(color: foreground)),
             Align(
               alignment: AlignmentDirectional.centerEnd,
-              child: TextButton(
-                style: TextButton.styleFrom(foregroundColor: foreground),
-                onPressed: onAction,
-                child: Text(action),
+              child: Wrap(
+                alignment: WrapAlignment.end,
+                children: [
+                  if (alternative case final alternative?)
+                    TextButton(
+                      style: TextButton.styleFrom(foregroundColor: foreground),
+                      onPressed: alternative.onAction,
+                      child: Text(alternative.action),
+                    ),
+                  TextButton(
+                    style: TextButton.styleFrom(foregroundColor: foreground),
+                    onPressed: onAction,
+                    child: Text(action),
+                  ),
+                ],
               ),
             ),
           ],
