@@ -22,7 +22,7 @@ Test behaviour through the public seams, and assert only on what the other side 
 
 ## Pure decision units
 
-A unit that is pure and does no IO, and only decides from the events it is fed, may be tested directly, with table tests, and with a fake clock when it measures time. Today that is the App's Engine restart policy (`app/lib/src/services/engine_restart_policy.dart`). Everything else is tested through the seams.
+A unit that is pure and does no IO, and only decides from the events it is fed, may be tested directly, with table tests, and with a fake clock when it measures time. Today those are the App's Engine restart policy (`app/lib/src/services/engine_restart_policy.dart`) and its choice of Device (`app/lib/src/services/device_choice.dart`). Everything else is tested through the seams.
 
 ## Fakes
 

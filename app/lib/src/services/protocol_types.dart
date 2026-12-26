@@ -10,6 +10,10 @@ class DeviceReason {
   final Map<String, String> params;
 }
 
+/// A GPU's Vulkan device type. [other] is also any type this App doesn't
+/// know.
+enum GpuType { discrete, integrated, virtual, other }
+
 /// A Device the Engine detected: one GPU, or the CPU.
 ///
 /// [id] is opaque: pass it back to the Engine unchanged. A GPU with no [name]
@@ -22,6 +26,7 @@ class Device {
     this.memoryBytes,
     this.vendorId,
     this.deviceId,
+    this.gpuType,
     this.driverVersion,
     this.reason,
   });
@@ -34,6 +39,10 @@ class Device {
   /// A GPU's PCI vendor and device ids, as Vulkan reports them.
   final int? vendorId;
   final int? deviceId;
+
+  /// A GPU's device type, as Vulkan reports it; null when the Engine didn't
+  /// report one, or for the CPU.
+  final GpuType? gpuType;
 
   /// An NVIDIA GPU's driver version.
   final String? driverVersion;

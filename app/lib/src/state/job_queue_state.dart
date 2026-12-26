@@ -2,7 +2,8 @@ import 'package:mintmancer/src/services/protocol_types.dart';
 
 export 'package:mintmancer/src/services/job_outcome.dart'
     show cancelledCode, engineCrashedCode;
-export 'package:mintmancer/src/services/protocol_types.dart' show JobOutput;
+export 'package:mintmancer/src/services/protocol_types.dart'
+    show DeviceKind, JobOutput;
 
 /// What a Workspace asks the queue to run: one Task applied to one input.
 class JobSpec {
@@ -11,6 +12,7 @@ class JobSpec {
     required this.inputPath,
     required this.outputExtension,
     required this.params,
+    this.onCpu = false,
   });
 
   /// The Task id, such as `image_upscaling`.
@@ -24,6 +26,9 @@ class JobSpec {
 
   /// The Task's own parameters, in the shape of the protocol schema.
   final Map<String, Object?> params;
+
+  /// Whether this Job alone runs on the CPU, whatever Device is chosen.
+  final bool onCpu;
 }
 
 /// Where a Job is in its life.
@@ -79,6 +84,7 @@ class Job {
     required this.id,
     required this.spec,
     this.status = const JobQueued(),
+    this.device,
     this.startedAt,
     this.finishedAt,
   });
@@ -86,6 +92,9 @@ class Job {
   final String id;
   final JobSpec spec;
   final JobStatus status;
+
+  /// The kind of Device the Job was last started on; null before that.
+  final DeviceKind? device;
 
   /// When the Engine started the Job.
   final DateTime? startedAt;
@@ -98,12 +107,14 @@ class Job {
 
   Job withStatus(
     JobStatus status, {
+    DeviceKind? device,
     DateTime? startedAt,
     DateTime? finishedAt,
   }) => Job(
     id: id,
     spec: spec,
     status: status,
+    device: device ?? this.device,
     startedAt: startedAt ?? this.startedAt,
     finishedAt: finishedAt ?? this.finishedAt,
   );

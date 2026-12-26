@@ -95,6 +95,10 @@
           "type": "integer",
           "minimum": 0
         },
+        "gpu_type": {
+          "description": "A GPU's device type, as Vulkan reports it. The App uses a `discrete` GPU before the CPU, and any other only when the CPU can't be used or the user chooses it.",
+          "enum": ["discrete", "integrated", "virtual", "other"]
+        },
         "driver_version": {
           "description": "An NVIDIA GPU's driver version, as nvidia-smi reports it.",
           "type": "string",

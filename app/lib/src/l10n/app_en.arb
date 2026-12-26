@@ -62,6 +62,28 @@
   "@cpuSlowNote": {
     "description": "On the Device card, after the reason no graphics card can be used: Jobs run on the processor (CPU), and roughly how long a 1920×1080 image takes there. Jobs are still allowed."
   },
+  "cpuBeforeIntegratedGpu": "MintMancer uses the processor (CPU), because integrated graphics can be much slower. You can try yours in {settings}.",
+  "@cpuBeforeIntegratedGpu": {
+    "description": "On the Device card when MintMancer chose the CPU although integrated graphics could be used. Followed by cpuTimeEstimate. {settings} is navSettings, shown as a link to the Settings page.",
+    "placeholders": {
+      "settings": {
+        "type": "String",
+        "example": "Settings"
+      }
+    }
+  },
+  "cpuTimeEstimate": "On the processor (CPU), a Full HD image takes about 4 minutes.",
+  "@cpuTimeEstimate": {
+    "description": "Roughly how long a 1920×1080 image takes on the CPU: on the Device card, and next to useCpuAction."
+  },
+  "integratedGpuChosenNote": "Integrated graphics can be much slower than the processor (CPU). If upscaling feels slow, switch to Automatic or the processor in Settings.",
+  "@integratedGpuChosenNote": {
+    "description": "Neutral note on the Device card when the user chose integrated graphics in Settings."
+  },
+  "deviceForThisImageOnly": "For this image only",
+  "@deviceForThisImageOnly": {
+    "description": "Note on the Device card while one Job runs on the CPU because the user pressed useCpuAction; the next Job uses the usual Device."
+  },
   "gpuReasonNoGpu": "No graphics card was found.",
   "@gpuReasonNoGpu": {
     "description": "On the Device card: the Engine found no graphics card (`no_gpu`). Followed by cpuSlowNote."
@@ -126,7 +148,7 @@
   },
   "deviceAutomatic": "Automatic (recommended)",
   "@deviceAutomatic": {
-    "description": "Processing device choice: MintMancer chooses the fastest usable Device."
+    "description": "Processing device choice: MintMancer chooses the usable Device that is usually fastest."
   },
   "deviceCantBeUsed": "{device} (can’t be used)",
   "@deviceCantBeUsed": {
@@ -142,7 +164,17 @@
   "@deviceOverrideMissing": {
     "description": "Processing device choice shown when the saved Device wasn't reported by the Engine this time; disabled."
   },
-  "processingDeviceHelp": "MintMancer picks the fastest device it can use. Change this only if you have a reason to.",
+  "deviceAutomaticUses": "Now using: {device}",
+  "@deviceAutomaticUses": {
+    "description": "Under the Processing device dropdown while Automatic is selected: the Device it chose.",
+    "placeholders": {
+      "device": {
+        "type": "String",
+        "example": "NVIDIA GeForce RTX 3060 · 12 GB"
+      }
+    }
+  },
+  "processingDeviceHelp": "MintMancer picks the device that is usually fastest. Change this only if you have a reason to.",
   "@processingDeviceHelp": {
     "description": "Help line under the Processing device dropdown."
   },
@@ -517,6 +549,10 @@
   "errorOutOfMemory": "Not enough memory to upscale this image. Try a smaller Target scale, or close other programs and try again.",
   "@errorOutOfMemory": {
     "description": "The Job ran out of memory."
+  },
+  "useCpuAction": "Use the processor (CPU)",
+  "@useCpuAction": {
+    "description": "Button on the error card when a Job ran out of memory on a graphics card: runs it again on the CPU, for this Job only."
   },
   "errorUnsupportedInput": "MintMancer can’t open this file. It may be damaged, or it isn’t a PNG, JPEG or WebP image.",
   "@errorUnsupportedInput": {

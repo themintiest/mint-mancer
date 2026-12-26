@@ -36,7 +36,20 @@ const usableGpu = <String, Object?>{
   'memory_bytes': 12884901888,
   'vendor_id': 0x10DE,
   'device_id': 0x2F04,
+  'gpu_type': 'discrete',
   'driver_version': '621.40',
+  'status': 'usable',
+};
+
+/// A usable integrated GPU, as the Engine reports it.
+const integratedGpu = <String, Object?>{
+  'id': '00000000-1000-0000-0000-000000000000',
+  'kind': 'gpu',
+  'name': 'AMD Radeon(TM) Graphics',
+  'memory_bytes': 8589934592,
+  'vendor_id': 0x1002,
+  'device_id': 0x13C0,
+  'gpu_type': 'integrated',
   'status': 'usable',
 };
 

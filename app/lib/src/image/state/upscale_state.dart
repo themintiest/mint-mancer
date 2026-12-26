@@ -23,6 +23,9 @@ const unsupportedInputCode = 'unsupported_input';
 /// The error code for a Job whose Model the Engine can't use.
 const modelUnavailableCode = 'model_unavailable';
 
+/// The error code for a Job that ran out of memory.
+const outOfMemoryCode = 'out_of_memory';
+
 /// The largest output side, in pixels, the App lets a Job produce.
 const maxOutputSide = 16384;
 
@@ -191,6 +194,7 @@ class UpscaleState {
     this.outputFormat = OutputFormat.png,
     this.phase = const UpscaleIdle(),
     this.errorCode,
+    this.gpuOutOfMemory = false,
   });
 
   final ChosenImage? image;
@@ -202,6 +206,10 @@ class UpscaleState {
   /// from the protocol schema, [engineCrashedCode], or one this App doesn't
   /// know. Null when there is nothing to report.
   final String? errorCode;
+
+  /// Whether [errorCode] says that a Job ran out of memory on a GPU, so that
+  /// the CPU may still manage it.
+  final bool gpuOutOfMemory;
 
   /// The output size at the Target scale, or null without a readable image.
   ({int width, int height})? get resultSize => switch (image?.facts) {
@@ -281,17 +289,21 @@ class UpscaleState {
   bool get canUpscale =>
       phase is UpscaleIdle && image?.facts != null && sizeCheck is SizeFits;
 
+  /// A copy with the given changes. A new [errorCode] replaces
+  /// [gpuOutOfMemory] too.
   UpscaleState copyWith({
     ChosenImage? image,
     int? targetScale,
     OutputFormat? outputFormat,
     UpscalePhase? phase,
     String? Function()? errorCode,
+    bool gpuOutOfMemory = false,
   }) => UpscaleState(
     image: image ?? this.image,
     targetScale: targetScale ?? this.targetScale,
     outputFormat: outputFormat ?? this.outputFormat,
     phase: phase ?? this.phase,
     errorCode: errorCode == null ? this.errorCode : errorCode(),
+    gpuOutOfMemory: errorCode == null ? this.gpuOutOfMemory : gpuOutOfMemory,
   );
 }

@@ -660,6 +660,96 @@ void main() {
       expect(find.text('Try again'), findsOneWidget);
     });
 
+    group('out of memory', () {
+      const useCpu = 'Use the processor (CPU)';
+      const estimate =
+          'On the processor (CPU), a Full HD image takes about 4 minutes.';
+
+      Finder inDeviceCard(String text) => find.descendant(
+        of: find.byKey(const ValueKey('device-card')),
+        matching: find.text(text),
+      );
+
+      testWidgets('on a GPU: offers to run the same Job on the CPU, once', (
+        tester,
+      ) async {
+        await pumpEnglishApp(tester);
+        await startJob(tester);
+        engine.fail('out_of_memory');
+        await tester.pumpAndSettle();
+        expect(find.text(estimate), findsOneWidget);
+        expect(find.text('Try again'), findsOneWidget);
+
+        await tapText(tester, useCpu);
+
+        final [first, second] = engine.jobRuns;
+        expect(first['device'], gpuId);
+        expect(second['device'], 'cpu');
+        expect(second['input_path'], first['input_path']);
+        expect(second['params'], first['params']);
+        expect(inDeviceCard('Processor (CPU)'), findsOneWidget);
+        expect(inDeviceCard('For this image only'), findsOneWidget);
+
+        // The next Job is back on the graphics card.
+        engine.succeed();
+        await tester.pumpAndSettle();
+        expect(inDeviceCard('NVIDIA GeForce RTX 5070 · 12 GB'), findsOneWidget);
+        await tapText(tester, 'Change settings');
+        await tester.tap(find.widgetWithText(FilledButton, 'Discard'));
+        await tester.pumpAndSettle();
+        await tester.tap(upscaleButton());
+        await tester.pumpAndSettle();
+        expect(engine.jobRuns.last['device'], gpuId);
+
+        await tapText(tester, 'Cancel');
+        await tapText(tester, 'Settings');
+        expect(find.text('Automatic (recommended)'), findsOneWidget);
+      });
+
+      testWidgets('on the CPU: doesn’t offer it', (tester) async {
+        await pumpEnglishApp(tester);
+        await startJob(tester);
+        engine.fail('out_of_memory');
+        await tester.pumpAndSettle();
+        await tapText(tester, useCpu);
+
+        engine.fail('out_of_memory');
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('error-card')), findsOneWidget);
+        expect(find.text(useCpu), findsNothing);
+        expect(find.text(estimate), findsNothing);
+      });
+
+      testWidgets('with no usable CPU: doesn’t offer it', (tester) async {
+        await pumpEnglishApp(
+          tester,
+          withEngine: () => FakeEngine(
+            hello: helloResult(
+              devices: [usableGpu, unusable(cpu, 'runtime_unavailable')],
+            ),
+          ),
+        );
+        await startJob(tester);
+        engine.fail('out_of_memory');
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('error-card')), findsOneWidget);
+        expect(find.text(useCpu), findsNothing);
+      });
+
+      testWidgets('another error on a GPU doesn’t offer the CPU', (
+        tester,
+      ) async {
+        await pumpEnglishApp(tester);
+        await startJob(tester);
+        engine.fail('internal');
+        await tester.pumpAndSettle();
+
+        expect(find.text(useCpu), findsNothing);
+      });
+    });
+
     testWidgets('a new image clears the error', (tester) async {
       await pumpEnglishApp(tester);
       await startJob(tester);

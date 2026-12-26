@@ -94,6 +94,13 @@ Device _device(Map<String, Object?> json) {
     memoryBytes: _int(json['memory_bytes']),
     vendorId: _int(json['vendor_id']),
     deviceId: _int(json['device_id']),
+    gpuType: switch (json['gpu_type']) {
+      'discrete' => GpuType.discrete,
+      'integrated' => GpuType.integrated,
+      'virtual' => GpuType.virtual,
+      null => null,
+      _ => GpuType.other,
+    },
     driverVersion: _string(json['driver_version']),
     reason: json['status'] == 'usable'
         ? null

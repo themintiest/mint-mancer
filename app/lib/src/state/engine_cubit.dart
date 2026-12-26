@@ -17,6 +17,7 @@ export 'package:mintmancer/src/services/protocol_types.dart'
         Device,
         DeviceKind,
         DeviceReason,
+        GpuType,
         InstalledPackage,
         Model,
         Runtime,
@@ -82,6 +83,10 @@ class EngineReady extends EngineState {
   /// (null for Automatic). See [chooseDevice].
   DeviceChoice deviceChoice(SavedDevice? chosen) =>
       chooseDevice(devices, chosen, cpuOnly: cpuOnly);
+
+  /// The CPU, or null when it can't be used.
+  Device? get usableCpu =>
+      devices.where((d) => d.usable && d.kind == DeviceKind.cpu).firstOrNull;
 
   @override
   bool get canRunJobs => jobModel != null && deviceChoice(null).device != null;

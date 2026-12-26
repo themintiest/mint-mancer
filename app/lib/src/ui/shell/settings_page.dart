@@ -70,6 +70,7 @@ class SettingsPage extends StatelessWidget {
           children: [
             Text(l10n.processingDeviceLabel, style: textTheme.labelLarge),
             const _DeviceDropdown(),
+            const _AutomaticDevice(),
             Text(
               l10n.processingDeviceHelp,
               style: textTheme.bodySmall?.copyWith(
@@ -80,6 +81,22 @@ class SettingsPage extends StatelessWidget {
         ),
       ],
     );
+  }
+}
+
+/// The Device that Automatic chose, while Automatic is selected.
+class _AutomaticDevice extends StatelessWidget {
+  const _AutomaticDevice();
+
+  @override
+  Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context);
+    final saved = context.select((SettingsCubit cubit) => cubit.state.device);
+    final engine = context.watch<EngineCubit>().state;
+    if (saved != null || engine is! EngineReady) return const SizedBox.shrink();
+    final device = engine.deviceChoice(null).device;
+    if (device == null) return const SizedBox.shrink();
+    return Text(l10n.deviceAutomaticUses(deviceName(l10n, device)));
   }
 }
 
