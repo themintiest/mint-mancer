@@ -57,6 +57,10 @@ void main() {
   ) async {
     await pumpAbout(tester);
 
+    expect(
+      find.image(const AssetImage('assets/logo/app_icon.png')),
+      findsOneWidget,
+    );
     expect(find.text('MintMancer'), findsOneWidget);
     expect(find.text('Version 1.0.0'), findsOneWidget);
     expect(
