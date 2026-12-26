@@ -13,6 +13,8 @@ Builds the single offline Windows installer. It bundles the App, a standalone Py
 
 It installs per-user, with no admin prompt, and shows its screens in English or Vietnamese (`languages/Vietnamese.isl`, Inno Setup's unofficial translation). Setup and Uninstall wait while the App is open: the App holds the mutex `MintMancer.App` that `AppMutex` names. Uninstalling removes `packages\`, `installing\`, `downloads\`, `logs\` and `work\` under `%LOCALAPPDATA%\MintMancer\`, and keeps the settings file.
 
+Setup's icon is the App's, `app/windows/runner/resources/app_icon.ico`. The wizard's pictures are in `images/`: `wizard-small-*.png`, the App icon with a transparent margin, on the top right of its pages, and `wizard-large-*.png`, the logo on the icon's dark green, on the last page. Each comes in four widths, for display scales of 100%, 150%, 200% and 250%, and Setup picks the one that fits. They are drawn from `app/assets/logo/mintmancer-app-icon.svg`: when that changes, draw them again at the same sizes.
+
 ## Building
 
 On Windows, with Flutter, uv, Visual Studio 2026 with the C++ tools (any edition, Build Tools included) and Inno Setup 6.5.2 or newer (CI uses 6.7.4):
@@ -26,6 +28,8 @@ uv run python ../installer/build_payload.py
 cd ..
 iscc installer/MintMancer.iss
 ```
+
+Before a local build, delete `app/build/flutter_assets/kernel_blob.bin` if it exists. A debug run leaves it there, and Flutter copies it into the release build, which makes the installer about 10 MB larger. CI builds from a clean checkout.
 
 `build_payload.py` downloads Python with a pinned SHA-256, installs the Engine and the dependencies `engine/uv.lock` pins into it, and builds the Packages with `engine/scripts/build_runtime_packages.py` and `engine/scripts/build_model_packages.py --runtimes ncnn`. It precompiles Python, its site-packages and the ncnn Runtime package's Python files with `compileall --invalidation-mode unchecked-hash`, since the Engine never writes bytecode, and adds the ncnn Runtime package's `.pyc` files to its manifest with their SHA-256. It leaves out of Python what the Engine never uses, TLS and SQLite included (`_ssl`, `_hashlib`, `_sqlite3` and OpenSSL's and SQLite's DLLs; `hashlib` falls back to CPython's built-in hashes). Then it starts the built Engine on the built Packages and upscales a small image on the CPU, and fails if that doesn't work or if the built Python can't hash without OpenSSL.
 

@@ -35,6 +35,10 @@ AppMutex=MintMancer.App
 SetupIconFile=..\app\windows\runner\resources\app_icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 WizardStyle=modern
+; Drawn from app/assets/logo/mintmancer-app-icon.svg, one image per display scale: 100%,
+; 150%, 200% and 250%. The large one is on the last page, the small one on the others.
+WizardImageFile=images\wizard-large-*.png
+WizardSmallImageFile=images\wizard-small-*.png
 Compression=lzma2/ultra64
 SolidCompression=yes
 LZMAUseSeparateProcess=yes
