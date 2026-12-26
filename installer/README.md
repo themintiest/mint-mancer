@@ -15,6 +15,10 @@ It installs per-user, with no admin prompt, and shows its screens in English or 
 
 Setup's icon is the App's, `app/windows/runner/resources/app_icon.ico`. The wizard's pictures are in `images/`: `wizard-small-*.png`, the App icon with a transparent margin, on the top right of its pages, and `wizard-large-*.png`, the logo on the icon's dark green, on the last page. Each comes in four widths, for display scales of 100%, 150%, 200% and 250%, and Setup picks the one that fits. They are drawn from `app/assets/logo/mintmancer-app-icon.svg`: when that changes, draw them again at the same sizes.
 
+Setup's license page asks the user to accept terms for Microsoft's Visual C++ runtime files, since Microsoft requires end users to agree to terms that protect them. The texts are `terms/vc-runtime-english.txt` and `terms/vc-runtime-vietnamese.txt` (UTF-8 with a byte order mark), and the English one is the reference: change both together. The page covers those files only. MintMancer's own license, the GPL, needs no acceptance, and the page says that it leaves the user's rights under the GPL as they are. **Silent installs (`/SILENT` or `/VERYSILENT`) skip the page.** Microsoft's notice stays on About's Third-party licenses page, the only place where a silently installed copy shows the terms.
+
+The files' names on the page and in `LICENSE-ADDITIONAL-PERMISSION.md` must cover what ships: `build_payload.py` fails on a Visual C++ runtime DLL anywhere in the payload, Packages included, that one of these texts doesn't name.
+
 ## Building
 
 On Windows, with Flutter, uv, Visual Studio 2026 with the C++ tools (any edition, Build Tools included) and Inno Setup 6.5.2 or newer (CI uses 6.7.4):

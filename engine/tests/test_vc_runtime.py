@@ -1,5 +1,6 @@
-"""The Visual C++ runtime that installer/build_payload.py ships next to mintmancer.exe, and
-the check that the App's notice names exactly the runtime DLLs shipped outside Packages.
+"""The Visual C++ runtime that installer/build_payload.py ships next to mintmancer.exe, the
+check that the App's notice names exactly the runtime DLLs shipped outside Packages, and the
+check that the license's additional permission and Setup's terms name every one shipped.
 
 installer/vc_runtime.py runs here on a planted Visual Studio folder and a planted payload,
 laid out as the real ones are. CI runs it on the runner's Visual Studio when it builds the
@@ -18,6 +19,11 @@ VERSION = "14.52.37029"
 CRT = ("msvcp140.dll", "msvcp140_1.dll", "vcruntime140.dll", "vcruntime140_1.dll", "concrt140.dll")
 OPENMP = ("vcomp140.dll",)
 NUMPY_MSVCP = "python/Lib/site-packages/numpy.libs/msvcp140-a4c2229bdc2a2a630acdc095b4d86008.dll"
+NCNN_LIBS = "packages/ncnn/1.0/site-packages/ncnn.libs"
+NCNN = (
+    f"{NCNN_LIBS}/msvcp140-a4c2229bdc2a2a630acdc095b4d86008.dll",
+    f"{NCNN_LIBS}/vcomp140-f96f3a14d88d8846f31f3ab38a490304.dll",
+)
 
 
 def vc_runtime() -> ModuleType:
@@ -105,6 +111,26 @@ def test_a_named_dll_that_doesnt_ship_fails(tmp_path: Path) -> None:
     )
     with pytest.raises(SystemExit, match=r"names \['concrt140.dll', 'msvcp140.dll'"):
         module.check_notice(notice, redist, out / "app", out / "python")
+
+
+def test_the_permission_and_the_terms_name_every_dll_that_ships(tmp_path: Path) -> None:
+    module = vc_runtime()
+    out = payload(tmp_path, *NCNN)
+    module.check_named((module.PERMISSION, *module.TERMS), module.redist_of(tmp_path / "vs"), out)
+
+
+@pytest.mark.parametrize("which", [0, 1, 2], ids=["permission", "english", "vietnamese"])
+def test_a_shipped_dll_that_a_text_doesnt_name_fails(tmp_path: Path, which: int) -> None:
+    """In a Package too, and by its name without delvewheel's suffix."""
+    module = vc_runtime()
+    out = payload(tmp_path, *NCNN)
+    texts = [module.PERMISSION, *module.TERMS]
+    lacking = tmp_path / texts[which].name
+    text = texts[which].read_text(encoding="utf-8-sig")
+    lacking.write_text(text.replace("vcomp140.dll", ""), encoding="utf-8")
+    texts[which] = lacking
+    with pytest.raises(SystemExit, match=rf"{lacking.name} doesn't name \['vcomp140.dll'\]"):
+        module.check_named(tuple(texts), module.redist_of(tmp_path / "vs"), out)
 
 
 def linked_by(path: Path, major: int, minor: int) -> Path:

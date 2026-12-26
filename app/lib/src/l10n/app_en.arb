@@ -278,9 +278,9 @@
   "@aboutWarranty": {
     "description": "The no-warranty notice required by the GPL."
   },
-  "aboutCudaPermission": "Additional permission: you may combine MintMancer with the NVIDIA CUDA libraries and distribute the result.",
-  "@aboutCudaPermission": {
-    "description": "One-sentence summary of the license's additional permission for the NVIDIA CUDA libraries."
+  "aboutAdditionalPermissions": "Additional permissions: you may combine MintMancer with the NVIDIA CUDA and Microsoft Visual C++ runtime libraries, and distribute the result.",
+  "@aboutAdditionalPermissions": {
+    "description": "One-sentence summary of the license's additional permissions, for the NVIDIA CUDA libraries and the Microsoft Visual C++ runtime libraries."
   },
   "viewLicense": "View license",
   "@viewLicense": {

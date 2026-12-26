@@ -59,7 +59,7 @@
   "aboutTagline": "Phóng to ảnh bằng AI, chạy hoàn toàn trên máy tính của bạn.",
   "aboutCopyright": "© 2026 Những người đóng góp cho MintMancer",
   "aboutWarranty": "MintMancer được cung cấp HOÀN TOÀN KHÔNG CÓ BẢO HÀNH. Đây là phần mềm tự do, bạn được phép phân phối lại theo các điều khoản của Giấy phép Công cộng GNU, phiên bản 3 hoặc (tùy bạn chọn) bất kỳ phiên bản nào mới hơn.",
-  "aboutCudaPermission": "Quyền bổ sung: bạn được phép kết hợp MintMancer với các thư viện NVIDIA CUDA và phân phối kết quả.",
+  "aboutAdditionalPermissions": "Quyền bổ sung: bạn được phép kết hợp MintMancer với các thư viện NVIDIA CUDA và Microsoft Visual C++ runtime, rồi phân phối kết quả.",
   "viewLicense": "Xem giấy phép",
   "thirdPartyLicenses": "Giấy phép bên thứ ba",
   "packageLicenseUnavailable": "Không có tệp giấy phép.",

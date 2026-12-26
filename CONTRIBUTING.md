@@ -4,7 +4,9 @@ Thank you for your interest in contributing!
 
 ## License of contributions
 
-MintMancer is licensed under GPL-3.0-or-later, with an additional permission for combining it with the NVIDIA CUDA libraries (see [`LICENSE-ADDITIONAL-PERMISSION.md`](LICENSE-ADDITIONAL-PERMISSION.md)). By contributing, you agree that your contribution is licensed under the same terms, including that additional permission.
+MintMancer is licensed under GPL-3.0-or-later, with two additional permissions under section 7 of the GPL: one for combining it with the NVIDIA CUDA libraries, and one for combining it with the Microsoft Visual C++ runtime libraries. Their text is in [`LICENSE-ADDITIONAL-PERMISSION.md`](LICENSE-ADDITIONAL-PERMISSION.md).
+
+New contributions are licensed under GPL-3.0-or-later plus both of these additional permissions. By contributing, you agree to license your contribution under these terms.
 
 ## Developer Certificate of Origin (DCO)
 

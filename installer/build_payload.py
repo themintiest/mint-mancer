@@ -19,10 +19,12 @@ check would ignore `.pyc` files whose sources were copied with new times. The nc
 Runtime package's manifest then lists its `.pyc` files too, with their SHA-256. Last, the
 script starts the built Engine on the built Packages and upscales a small image on the CPU,
 checks that the App's notice for the Visual C++ runtime names exactly the runtime DLLs
-that ship outside Packages, and writes the notices for everything else the bundled Python
-ships into its folder, as `third-party-notices.json`, failing when a binary or a
-distribution there has none (python_notices.py). The App's release build must exist: the
-runtime copied for it must be at least as new as the toolset that linked mintmancer.exe.
+that ship outside Packages, and that the license's additional permission and the terms on
+Setup's license page name every one that ships at all, and writes the notices for everything
+else the bundled Python ships into its folder, as `third-party-notices.json`, failing when a
+binary or a distribution there has none (python_notices.py). The App's release build must
+exist: the runtime copied for it must be at least as new as the toolset that linked
+mintmancer.exe.
 
 Python is downloaded with a pinned SHA-256; `--downloads` names a folder to keep every
 download in for the next run. A payload already built is built again.
@@ -50,7 +52,10 @@ from python_notices import generate, read_build_licenses, write_notices
 from vc_runtime import (
     APP_EXE,
     NOTICE,
+    PERMISSION,
+    TERMS,
     check_app_toolset,
+    check_named,
     check_notice,
     copy_app_runtime,
     find_visual_studio,
@@ -402,6 +407,7 @@ def main() -> None:
     check(python, packages)
     copy_app_runtime(redist, out / "app")
     check_notice(NOTICE, redist, out / "app", out / "python")
+    check_named((PERMISSION, *TERMS), redist, out)
     build_licenses = read_build_licenses(fetch(PYTHON_FULL_BUILD, downloads))
     notices = generate(python.parent, build_licenses, redist.runtime_names())
     write_notices(python.parent, notices)

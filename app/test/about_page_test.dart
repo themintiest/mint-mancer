@@ -73,12 +73,17 @@ void main() {
       find.textContaining('version 3 or (at your option) any later version'),
       findsOneWidget,
     );
-    expect(find.textContaining('NVIDIA CUDA libraries'), findsOneWidget);
+    expect(
+      find.textContaining(
+        'NVIDIA CUDA and Microsoft Visual C++ runtime libraries',
+      ),
+      findsOneWidget,
+    );
     expect(find.text('View license'), findsOneWidget);
     expect(find.text('Third-party licenses'), findsOneWidget);
   });
 
-  testWidgets('View license shows the GPL with the CUDA permission', (
+  testWidgets('View license shows the GPL with the additional permissions', (
     tester,
   ) async {
     await pumpAbout(tester);
@@ -97,7 +102,12 @@ void main() {
     expect(shown, contains('Version 3, 29 June 2007'));
     expect(
       shown,
-      contains('Additional permission under GNU GPL version 3 section 7'),
+      contains('Additional permissions under GNU GPL version 3 section 7'),
+    );
+    expect(shown, contains('combining it with the NVIDIA CUDA libraries'));
+    expect(
+      shown,
+      contains('combining it with the Microsoft Visual C++ runtime libraries'),
     );
 
     await tester.tap(find.widgetWithText(FilledButton, 'Close'));

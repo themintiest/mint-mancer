@@ -53,7 +53,7 @@ class AboutPage extends StatelessWidget {
           children: [
             Text(l10n.aboutCopyright),
             Text(l10n.aboutWarranty),
-            Text(l10n.aboutCudaPermission),
+            Text(l10n.aboutAdditionalPermissions),
             Wrap(
               spacing: 8,
               runSpacing: 8,
@@ -91,7 +91,8 @@ class AboutPage extends StatelessWidget {
 }
 
 /// The full license, always in English: the GPL text, then the additional
-/// permission for the NVIDIA CUDA libraries.
+/// permissions for the NVIDIA CUDA libraries and the Microsoft Visual C++
+/// runtime libraries.
 class _LicenseDialog extends StatefulWidget {
   const _LicenseDialog();
 
