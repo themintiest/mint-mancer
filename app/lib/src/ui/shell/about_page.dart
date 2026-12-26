@@ -24,14 +24,13 @@ class AboutPage extends StatelessWidget {
         Row(
           spacing: 16,
           children: [
-            Container(
+            // The name next to it says the same, so screen readers skip it.
+            Image.asset(
+              'assets/logo/app_icon.png',
               width: 48,
               height: 48,
-              decoration: BoxDecoration(
-                color: colors.primaryContainer,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(Icons.auto_awesome, color: colors.onPrimaryContainer),
+              filterQuality: FilterQuality.medium,
+              excludeFromSemantics: true,
             ),
             Expanded(
               child: Column(

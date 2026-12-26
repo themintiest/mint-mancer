@@ -82,6 +82,8 @@ flutter:
     - assets/legal/
     # Notices for the software the installer bundles, shown on the license page.
     - assets/licenses/
+    # The App icon, shown on the About page.
+    - assets/logo/app_icon.png
   fonts:
     - family: Be Vietnam Pro
       fonts:
