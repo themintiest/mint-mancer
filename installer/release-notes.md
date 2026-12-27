@@ -52,4 +52,4 @@ If Smart App Control is turned on in Windows 11, Windows may block the installer
 |---|---|---|---|
 | TODO | TODO | TODO | TODO |
 
-Not tested: **TODO before publishing: list the kinds of hardware nobody has tested.**
+Not tested: a PC without a graphics card that MintMancer can use, where it should run on the processor (CPU). **TODO before publishing: list the other kinds of hardware nobody has tested.**
