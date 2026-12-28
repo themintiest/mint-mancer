@@ -95,6 +95,34 @@ def test_discrete_gpus_are_listed_before_integrated_ones(
     assert gpus == [GPU_UUID, CPU_TYPE_UUID]
 
 
+def test_a_gpu_that_vulkan_reports_twice_is_listed_once(
+    start_engine_with_fake: StartEngine, tmp_path: Path
+):
+    """In Windows Sandbox, the loader can list one GPU twice, with the same `deviceUUID`."""
+    gpu = physical_device(type="integrated", name="AMD Radeon(TM) Graphics")
+    engine = start_engine_with_fake(vulkan_probe=probe_output(tmp_path, gpu, gpu))
+
+    response = engine.request(HELLO)
+
+    assert_valid(response, "EngineHelloResponse")
+    assert [d["id"] for d in response["result"]["devices"]] == [GPU_UUID, "cpu"]
+    log = engine.log()
+    assert log.count(f"GPU {GPU_UUID}: AMD Radeon(TM) Graphics (integrated)") == 1
+    assert f"Vulkan lists GPU {GPU_UUID} (AMD Radeon(TM) Graphics) more than once" in log
+
+
+def test_two_identical_gpus_are_each_listed(start_engine_with_fake: StartEngine, tmp_path: Path):
+    second_uuid = "0b1c2d3e-4f50-6172-8394-a5b6c7d8e9f1"
+    probe = probe_output(tmp_path, physical_device(), physical_device(second_uuid))
+    engine = start_engine_with_fake(vulkan_probe=probe)
+
+    response = engine.request(HELLO)
+
+    assert_valid(response, "EngineHelloResponse")
+    assert [d["id"] for d in response["result"]["devices"]] == [GPU_UUID, second_uuid, "cpu"]
+    assert "more than once" not in engine.log()
+
+
 @pytest.mark.parametrize("gpu_type", ["discrete", "integrated", "virtual", "other"])
 def test_a_gpu_is_reported_with_its_vulkan_device_type(
     start_engine_with_fake: StartEngine, tmp_path: Path, gpu_type: str

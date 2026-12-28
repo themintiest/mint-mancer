@@ -78,7 +78,8 @@ def _gpus() -> list[Device]:
     allow_in_process_vulkan()
     # Discrete GPUs first: the loader lists the one that drives the display first, often an
     # integrated GPU on a laptop, and the App offers the first usable discrete GPU.
-    gpus = sorted((d for d in probed if d.type != "cpu"), key=lambda d: d.type != "discrete")
+    found = _without_repeats([d for d in probed if d.type != "cpu"])
+    gpus = sorted(found, key=lambda d: d.type != "discrete")
     if not gpus:
         return [Device(id=GPU, kind=GPU, reason=DeviceReason("no_gpu"))]
     drivers = _nvidia_driver_versions() if any(d.vendor_id == NVIDIA for d in gpus) else {}
@@ -108,6 +109,22 @@ def _gpus() -> list[Device]:
         )
         for gpu in gpus
     ]
+
+
+def _without_repeats(gpus: list[PhysicalDevice]) -> list[PhysicalDevice]:
+    """The GPUs with each `deviceUUID` once: the Vulkan loader can list one GPU twice, as seen
+    in Windows Sandbox. The first entry stays, the one that every lookup by UUID finds."""
+    kept: dict[str, PhysicalDevice] = {}
+    for gpu in gpus:
+        if gpu.uuid in kept:
+            logger.warning(
+                "Vulkan lists GPU %s (%s) more than once; left out the repeated entry",
+                gpu.uuid,
+                gpu.name,
+            )
+        else:
+            kept[gpu.uuid] = gpu
+    return list(kept.values())
 
 
 def _driver_version_text(vendor_id: int, version: int) -> str:
