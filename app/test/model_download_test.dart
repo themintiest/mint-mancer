@@ -185,6 +185,30 @@ void main() {
     expect(app.installed, ['1.0.0', '1.1.0']);
   });
 
+  testWidgets('a Model newer than the listed one can be replaced with it, even '
+      'while another copy of the App runs', (tester) async {
+    final app = await ModelDownload.start(tester);
+    Directory('${app.packages.path}/$fastModelId/1.1.0')
+        .createSync(recursive: true);
+    final other = Directory('${app.work.path}/session-1')
+      ..createSync(recursive: true);
+    final lock = File('${other.path}/.lock').openSync(mode: FileMode.write)
+      ..lockSync();
+    addTearDown(lock.closeSync);
+    await app.publish((s) => s.publish([TestPackage(s)]));
+    await app.openModels();
+    await app.tap(find.text('Find Models'));
+    await app.waitForInstalled();
+    await app.tap(find.text('Replace with version 1.0.0…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    await app.tap(find.widgetWithText(FilledButton, 'Download'));
+    await app.waitFor(find.text('Download again…'));
+
+    // The Engine would go on using the newer one if it stayed.
+    expect(app.installed, ['1.0.0']);
+    expect(app.leftovers, isEmpty);
+  });
+
   testWidgets('an installed Model can be downloaded again to repair it', (
     tester,
   ) async {

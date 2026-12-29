@@ -119,11 +119,11 @@ class PackageInstaller {
   }
 
   /// Puts the [unpacked] Package into the packages folder while the Engine
-  /// is stopped, and takes its older versions out. While another copy of the
-  /// App runs, whose Engine may still use them, they stay until the next
-  /// update.
+  /// is stopped, and takes its other versions out. While another copy of the
+  /// App runs, whose Engine may still use them, older ones stay until the
+  /// next update. A newer one always goes: the Engine would use it instead.
   ///
-  /// The new version goes in before the older ones go out, and the Engine
+  /// The new version goes in before the others go out, and the Engine
   /// uses the newest, and a version that is installed already never leaves
   /// its place (see [_replaceFiles]). So whenever the App stops in between,
   /// what worked still works, and nothing has to be undone at the next start.
@@ -141,16 +141,19 @@ class PackageInstaller {
       } else {
         await _rename(unpacked, target.path);
       }
-      if (_workingFolder.anotherCopyRuns) return;
+      final keepOlder = _workingFolder.anotherCopyRuns;
       for (final folders in await installedPackageFolders(packagesFolder)) {
         for (final folder in folders) {
           final version = folder.path.split(_separator).last;
           if (folder.parent.path != versions.path || version == entry.version) {
             continue;
           }
+          final newer = compareVersions(version, entry.version) > 0;
+          if (keepOlder && !newer) continue;
           try {
             await _rename(folder, '${unpacked.path}.old-$version');
           } on FileSystemException {
+            if (newer) rethrow;
             // Left behind: the Engine uses the newest version all the same.
           }
         }

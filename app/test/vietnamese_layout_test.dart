@@ -596,6 +596,24 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final (installed, action) in [
+    ('1.0.0', 'Tải lại…'),
+    ('1.1.0', 'Thay bằng phiên bản 1.0.0…'),
+  ]) {
+    testWidgets('A listed Model with $installed installed fits in Vietnamese '
+        'at the minimum size', (tester) async {
+      setVietnamese(tester);
+      final app = await ModelDownload.start(tester);
+      Directory('${app.packages.path}/$fastModelId/$installed')
+          .createSync(recursive: true);
+      await app.publish((s) => s.publish([TestPackage(s)]));
+      await app.openModels(label: 'Mô hình', windowSize: minimumWindowSize);
+      await app.tap(find.text('Tìm mô hình'));
+      await app.waitFor(find.text(action));
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('Downloading a Model fits in Vietnamese at the minimum size', (
     tester,
   ) async {
