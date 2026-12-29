@@ -19,9 +19,6 @@ enum CatalogEntryStatus {
   /// It needs a newer version of the App, or of the App's Engine.
   needsNewerApp,
 
-  /// It works only with an older Engine than this App's.
-  forOlderApp,
-
   /// None of the Runtimes it has weights for works on this computer.
   runtimeUnavailable,
 }
@@ -45,11 +42,8 @@ CatalogEntryStatus catalogEntryStatus(
     if (order > 0) return CatalogEntryStatus.newerInstalled;
   }
   if (compareVersions(appVersion, entry.minAppVersion) < 0 ||
-      entry.compatibleEngine.needsNewer(engineVersion)) {
+      compareVersions(engineVersion, entry.minEngineVersion) < 0) {
     return CatalogEntryStatus.needsNewerApp;
-  }
-  if (entry.compatibleEngine.needsOlder(engineVersion)) {
-    return CatalogEntryStatus.forOlderApp;
   }
   if (!runtimes.any((r) => r.available && entry.runtimes.contains(r.id))) {
     return CatalogEntryStatus.runtimeUnavailable;

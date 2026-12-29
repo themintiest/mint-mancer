@@ -701,12 +701,6 @@ void main() {
       ),
       (
         {
-          'compatible_engine': {'min': '0.0.1', 'below': '0.1.0'},
-        },
-        'Made for an older version of MintMancer.',
-      ),
-      (
-        {
           'runtimes': ['torch'],
         },
         'Can’t run on this computer.',
@@ -783,14 +777,6 @@ void main() {
     ) {
       final package = TestPackage(s);
       package.manifest['compatible_engine'] = {'min': '9.0.0'};
-      return s.publish([package]);
-    });
-    refuses('when it is for an older Engine', 'an older version of', (s) {
-      final package = TestPackage(s);
-      package.manifest['compatible_engine'] = {
-        'min': '0.0.1',
-        'below': '0.1.0',
-      };
       return s.publish([package]);
     });
     refuses('when its license is not the one shown', 'comes from its makers', (

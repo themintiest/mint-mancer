@@ -1,4 +1,3 @@
-import 'package:mintmancer/src/services/compatible_engine.dart';
 import 'package:mintmancer/src/services/package_manifests.dart';
 
 /// The Packages the App can download, as `catalog.schema.json` describes
@@ -51,7 +50,7 @@ class CatalogEntry {
     required this.id,
     required this.version,
     required this.minAppVersion,
-    required this.compatibleEngine,
+    required this.minEngineVersion,
     required this.runtimes,
     required this.models,
     required this.summary,
@@ -62,12 +61,12 @@ class CatalogEntry {
   });
 
   factory CatalogEntry._fromJson(Map<String, Object?> json) {
-    final engines = CompatibleEngine.fromJson(json['compatible_engine']);
     if (json
         case {
           'id': final String id,
           'version': final String version,
           'min_app_version': final String minAppVersion,
+          'compatible_engine': {'min': final String minEngineVersion},
           'runtimes': final List<Object?> runtimes,
           'models': final List<Object?> models,
           'summary': final Map<String, Object?> summary,
@@ -78,12 +77,12 @@ class CatalogEntry {
             'text': final Map<String, Object?> licenseText,
           },
         }
-        when engines != null && isPackageId(id) && isPackageVersion(version)) {
+        when isPackageId(id) && isPackageVersion(version)) {
       return CatalogEntry(
         id: id,
         version: version,
         minAppVersion: minAppVersion,
-        compatibleEngine: engines,
+        minEngineVersion: minEngineVersion,
         runtimes: runtimes.whereType<String>().toList(),
         models: models.whereType<String>().toList(),
         summary: {
@@ -106,8 +105,8 @@ class CatalogEntry {
   /// The oldest App version that can use it.
   final String minAppVersion;
 
-  /// The Engine versions it works with, as its manifest says.
-  final CompatibleEngine compatibleEngine;
+  /// The oldest Engine version it works with, as its manifest says.
+  final String minEngineVersion;
 
   /// The Runtimes it has weights for: one of them must be available.
   final List<String> runtimes;

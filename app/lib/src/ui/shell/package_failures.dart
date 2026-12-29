@@ -11,7 +11,6 @@ String packageFailureMessage(AppLocalizations l10n, PackageFailure failure) =>
       PackageFailure.outdated => l10n.packageErrorOutdated,
       PackageFailure.expired => l10n.packageErrorExpired,
       PackageFailure.needsNewerApp => l10n.packageErrorNeedsNewerApp,
-      PackageFailure.forOlderApp => l10n.packageErrorForOlderApp,
       PackageFailure.diskFull => l10n.packageErrorDiskFull,
       PackageFailure.cantWrite => l10n.packageErrorCantWrite,
     };

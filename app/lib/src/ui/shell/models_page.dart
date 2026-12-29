@@ -163,7 +163,6 @@ class _CatalogEntryView extends StatelessWidget {
                           l10n.modelNeedsNewerApp,
                         CatalogEntryStatus.runtimeUnavailable =>
                           l10n.modelRuntimeUnavailable,
-                        CatalogEntryStatus.forOlderApp => l10n.modelForOlderApp,
                         _ => null,
                       },
               ),

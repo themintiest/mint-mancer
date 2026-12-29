@@ -4,7 +4,6 @@ import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
-import 'package:mintmancer/src/services/compatible_engine.dart';
 import 'package:mintmancer/src/services/package_failure.dart';
 import 'package:mintmancer/src/services/package_manifests.dart';
 import 'package:mintmancer/src/services/package_signatures.dart';
@@ -155,20 +154,17 @@ Map<String, Object?> _checkedManifest(
       "the manifest isn't the chosen Package's",
     );
   }
-  final engines = CompatibleEngine.fromJson(manifest['compatible_engine']);
-  final failure = switch (engines) {
-    null => PackageFailure.untrusted,
-    _ when engines.needsNewer(expected.engineVersion) =>
-      PackageFailure.needsNewerApp,
-    _ when engines.needsOlder(expected.engineVersion) =>
-      PackageFailure.forOlderApp,
-    _ => null,
+  final minEngineVersion = switch (manifest['compatible_engine']) {
+    {'min': final String min} => min,
+    _ => throw const PackageException(
+      PackageFailure.untrusted,
+      'the manifest gives no Engine version',
+    ),
   };
-  if (failure != null) {
+  if (compareVersions(expected.engineVersion, minEngineVersion) < 0) {
     throw PackageException(
-      failure,
-      'made for Engine ${engines?.min} up to ${engines?.below}, not '
-      '${expected.engineVersion}',
+      PackageFailure.needsNewerApp,
+      'made for Engine $minEngineVersion, not ${expected.engineVersion}',
     );
   }
   return manifest;

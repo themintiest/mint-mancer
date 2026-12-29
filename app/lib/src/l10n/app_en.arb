@@ -798,10 +798,6 @@
   "@modelNeedsNewerApp": {
     "description": "Under a Model to download that this App is too old for."
   },
-  "modelForOlderApp": "Made for an older version of MintMancer.",
-  "@modelForOlderApp": {
-    "description": "Under a Model to download that this App is too new for."
-  },
   "downloadAgainAction": "Download again…",
   "@downloadAgainAction": {
     "description": "Button under a Model to download that is installed already, to repair it. It opens a dialog first."
@@ -883,10 +879,6 @@
   "packageErrorNeedsNewerApp": "This needs a newer version of MintMancer.",
   "@packageErrorNeedsNewerApp": {
     "description": "The Catalog or a Package is of a format this App doesn't know."
-  },
-  "packageErrorForOlderApp": "This was made for an older version of MintMancer.",
-  "@packageErrorForOlderApp": {
-    "description": "A downloaded Package doesn't work with an Engine as new as this App's."
   },
   "packageErrorDiskFull": "There isn’t enough free space on the drive. Free some up and try again.",
   "@packageErrorDiskFull": {

@@ -23,9 +23,6 @@ enum PackageFailure {
   /// It needs a newer version of the App.
   needsNewerApp,
 
-  /// It was made for an older version of the App.
-  forOlderApp,
-
   /// The drive has too little free space.
   diskFull,
 
