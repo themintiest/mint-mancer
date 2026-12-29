@@ -15,9 +15,9 @@ class ModelChoice {
   final bool savedUnavailable;
 }
 
-/// Chooses, among those of [models] that can run on [device], the one whose id the user [chosen], or null when
-/// they never chose one. When it can't be used, that is [defaultModelId], or
-/// else the first usable one.
+/// Chooses, among those of [models] that can run on [device], the one whose id
+/// the user [chosen], or null when they never chose one. When it can't be
+/// used, that is [defaultModelId], or else the first usable one.
 ModelChoice chooseModel(List<Model> models, String? chosen, {Device? device}) {
   final usable = models.where((model) => model.runsOn(device));
   Model? withId(String? id) => usable.where((m) => m.id == id).firstOrNull;

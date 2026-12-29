@@ -584,6 +584,18 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('A damaged downloaded Model fits in Vietnamese at the minimum '
+      'size', (tester) async {
+    setVietnamese(tester);
+    final engine = FakeEngine(hello: helloResult(models: [fastModel]));
+    await pumpApp(tester, engine.start, windowSize: minimumWindowSize);
+    await startJob(tester);
+    engine.fail('model_unavailable');
+    await tester.pumpAndSettle();
+    expect(find.text('Mở trang Mô hình'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('Downloading a Model fits in Vietnamese at the minimum size', (
     tester,
   ) async {

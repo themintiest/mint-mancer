@@ -128,11 +128,11 @@ class JobQueueCubit extends Cubit<JobQueueState> {
         startedAt: clock.now(),
       ),
     );
+    final model = engine
+        .modelChoice(_settings.state.models[job.spec.task], device)
+        .model;
     final JobOutcome outcome;
     try {
-      final model = engine
-          .modelChoice(_settings.state.models[job.spec.task], device)
-          .model;
       outcome = model == null || device == null
           // The last usable Model can go away while the Job is queued.
           ? JobOutcomeFailed(model == null ? 'model_unavailable' : 'internal')
@@ -173,7 +173,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
     }
     _finish(job.id, switch (outcome) {
       JobOutcomeDone(:final output) => JobSucceeded(output),
-      JobOutcomeFailed(:final code) => JobFailed(code),
+      JobOutcomeFailed(:final code) => JobFailed(code, model: model?.id),
       JobOutcomeCancelled() => const JobCancelled(),
       JobOutcomeEngineStopped() => const JobFailed(engineCrashedCode),
     }, engineExited: outcome.exited);

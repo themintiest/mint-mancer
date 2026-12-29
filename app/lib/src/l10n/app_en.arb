@@ -590,6 +590,14 @@
   "@errorModelUnavailable": {
     "description": "The Job failed because the Engine can't use the Model the App chose (model_unavailable)."
   },
+  "errorDownloadedModelUnavailable": "This Model can’t be used right now. Its files may be damaged. Download it again on the Models page, or choose another Model.",
+  "@errorDownloadedModelUnavailable": {
+    "description": "The Job failed because the Engine can't use the Model, one that the user downloaded (model_unavailable)."
+  },
+  "openModelsAction": "Open Models",
+  "@openModelsAction": {
+    "description": "Button on the error card when a downloaded Model can't be used: opens the Models page."
+  },
   "imageFormatPng": "PNG",
   "@imageFormatPng": {
     "description": "The PNG image format's name."

@@ -215,6 +215,50 @@ void main() {
     );
   }, skip: !Platform.isWindows);
 
+  testWidgets('a Job that fails on a damaged Model leads to downloading it '
+      'again', (tester) async {
+    final app = await ModelDownload.start(tester);
+    app.settings
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"models": {"image_upscaling": "$fastModelId"}}');
+    await app.publish((s) => s.publish([TestPackage(s)]));
+    await app.openModels();
+    await app.download();
+    await app.waitForInstalled();
+    await app.tap(find.text('Image'));
+    await dropFiles(tester, [ImageFiles(tempFolder()).png('a.png', 40, 30)]);
+    await app.tap(find.widgetWithText(FilledButton, 'Upscale'));
+    app.engines.current.fail('model_unavailable');
+
+    await app.waitFor(find.textContaining('Its files may be damaged'));
+    expect(find.textContaining('reinstall MintMancer'), findsNothing);
+    await app.tap(find.text('Open Models'));
+    expect(find.text('Download again…').hitTestable(), findsOneWidget);
+  });
+
+  testWidgets('nothing is installed from a list that has expired since', (
+    tester,
+  ) async {
+    final app = await ModelDownload.start(tester);
+    await app.publish(
+      (s) => s.publish([
+        TestPackage(s),
+      ], expires: clock.now().add(const Duration(days: 1))),
+    );
+    await app.openModels();
+    await app.tap(find.text('Find Models'));
+    await app.waitFor(find.text('Download…'));
+    await tester.pump(const Duration(days: 2));
+    app.server.requests.clear();
+    await app.tap(find.text('Download…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    await app.tap(find.widgetWithText(FilledButton, 'Download'));
+
+    await app.waitFor(find.textContaining('has expired'));
+    expect(app.installed, isEmpty);
+    expect(app.leftovers, isEmpty);
+  });
+
   testWidgets('a packages folder that is a link gets its downloads beside the '
       'folder it leads to', (tester) async {
     // As on another drive, where a rename from beside the link fails.

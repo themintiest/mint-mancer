@@ -51,6 +51,7 @@ class PackageInstaller {
     void Function(int received)? onProgress,
     void Function()? onInstall,
   }) async {
+    CatalogService.checkNotExpired(catalog);
     final name = '${entry.id}-${entry.version}';
     final sessions = _downloadsBeside(packagesFolder);
     try {

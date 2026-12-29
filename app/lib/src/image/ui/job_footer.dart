@@ -5,6 +5,7 @@ import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/image/state/upscale_cubit.dart';
 import 'package:mintmancer/src/image/state/upscale_state.dart';
+import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
 import 'package:mintmancer/src/image/ui/discard_dialog.dart';
@@ -105,6 +106,8 @@ class _Ready extends StatelessWidget {
             message: switch (code) {
               outOfMemoryCode || outOfRamCode => l10n.errorOutOfMemory,
               unsupportedInputCode => l10n.errorUnsupportedInput,
+              modelUnavailableCode when state.downloadedModelFailed =>
+                l10n.errorDownloadedModelUnavailable,
               modelUnavailableCode => l10n.errorModelUnavailable,
               engineCrashedCode => l10n.errorEngineCrashed,
               // `internal`, and any code from a newer Engine.
@@ -112,9 +115,13 @@ class _Ready extends StatelessWidget {
             },
             action: code == unsupportedInputCode
                 ? l10n.chooseAnotherImage
+                : state.downloadedModelFailed
+                ? l10n.openModelsAction
                 : l10n.tryAgain,
             onAction: code == unsupportedInputCode
                 ? () => chooseImage(context)
+                : state.downloadedModelFailed
+                ? context.read<NavigationCubit>().showModels
                 : canStart
                 ? upscale.upscale
                 : null,

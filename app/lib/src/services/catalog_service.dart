@@ -53,12 +53,7 @@ class CatalogService {
       );
     }
     final catalog = _read(contents);
-    if (!clock.now().isBefore(catalog.expires)) {
-      throw PackageException(
-        PackageFailure.expired,
-        'the Catalog expired at ${catalog.expires}',
-      );
-    }
+    checkNotExpired(catalog);
     final accepted = await _acceptedVersion();
     if (accepted != null && catalog.version < accepted) {
       throw PackageException(
@@ -68,6 +63,16 @@ class CatalogService {
     }
     if (catalog.version != accepted) await _accept(catalog.version);
     return catalog;
+  }
+
+  /// Throws [PackageException] when [catalog] has expired. One the App still
+  /// holds can expire after it was accepted.
+  static void checkNotExpired(Catalog catalog) {
+    if (clock.now().isBefore(catalog.expires)) return;
+    throw PackageException(
+      PackageFailure.expired,
+      'the Catalog expired at ${catalog.expires}',
+    );
   }
 
   /// The license texts of [entry], checked against the checksum the Catalog

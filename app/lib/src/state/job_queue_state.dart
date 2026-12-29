@@ -68,9 +68,12 @@ final class JobSucceeded extends JobStatus {
 /// Failed with an error [code]: one from the protocol schema,
 /// [engineCrashedCode], or a code this App doesn't know.
 final class JobFailed extends JobStatus {
-  const JobFailed(this.code);
+  const JobFailed(this.code, {this.model});
 
   final String code;
+
+  /// The id of the Model it ran with, when the Engine reported the error.
+  final String? model;
 }
 
 /// Stopped at the user's request.
