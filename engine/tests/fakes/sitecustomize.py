@@ -23,8 +23,6 @@ install, as every Model does. Environment variables configure it:
   network whose arithmetic overflowed does.
 - MINTMANCER_FAKE_CRASH: when set, every tile aborts the Engine's process, as native code
   that crashes does: nothing is cleaned up or logged.
-- MINTMANCER_FAKE_NO_THREAD: when set, the first Job's thread can't be started, as when
-  Windows is out of memory.
 - MINTMANCER_FAKE_STDERR: text that every tile writes straight to file descriptor 2,
   as a native library would.
 - MINTMANCER_FAKE_RUNTIME_BROKEN: when set, the `fake` Runtime is unavailable, as a
@@ -73,7 +71,6 @@ import logging
 import os
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -248,20 +245,6 @@ def _report_cuda_gpus_as(capability: str | None, name: str | None) -> None:
         torch.cuda.get_arch_list = lambda: [f"sm_{capability.replace('.', '')}"]
 
 
-def _fail_to_start_the_first_job_thread() -> None:
-    real = threading.Thread.start
-    failed = False
-
-    def start(self):
-        nonlocal failed
-        if self.name.startswith("job-") and not failed:
-            failed = True
-            raise RuntimeError("can't start new thread")
-        real(self)
-
-    threading.Thread.start = start
-
-
 def _run_out_of_memory_at_weight(number: int) -> None:
     import torch
 
@@ -280,8 +263,6 @@ def _run_out_of_memory_at_weight(number: int) -> None:
     torch.Tensor.to = to
 
 
-if "MINTMANCER_FAKE_NO_THREAD" in os.environ:
-    _fail_to_start_the_first_job_thread()
 if "MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT" in os.environ:
     _run_out_of_memory_at_weight(int(os.environ["MINTMANCER_FAKE_CUDA_OOM_AT_WEIGHT"]))
 if "MINTMANCER_FAKE_REAL_RUNTIMES" in os.environ:

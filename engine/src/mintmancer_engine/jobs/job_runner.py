@@ -28,8 +28,6 @@ ERROR_CODES: dict[type[Exception], str] = {
     # A Model whose weights are gone or don't match their checksum can't be used.
     WeightsMismatch: "model_unavailable",
     OutOfMemory: "out_of_memory",
-    # The RAM, outside a tile: the whole image is held there.
-    MemoryError: "out_of_memory",
     UnreadableImage: "unsupported_input",
 }
 
@@ -83,14 +81,11 @@ class JobRunner:
             except ModelUnavailable as error:
                 logger.info("Model %s is unavailable", error)
             else:
-                thread = threading.Thread(
+                self._current = job
+                self._thread = threading.Thread(
                     target=self._run, args=(job, report, finished), name=f"job-{job.id}"
                 )
-                # Raises when Windows can't start a thread: then no Job is running. The
-                # thread can't finish the Job before it is set below: that takes the lock.
-                thread.start()
-                self._current = job
-                self._thread = thread
+                self._thread.start()
                 return
         finished(JobFailed(ERROR_CODES[ModelUnavailable]))
 

@@ -213,32 +213,6 @@ def test_out_of_memory_at_the_smallest_tile_fails_the_job_and_leaves_no_output(
     assert_no_output(tmp_path)
 
 
-def test_running_out_of_ram_is_out_of_memory(start_engine_with_fake: StartEngine, tmp_path: Path):
-    write_image(tmp_path / "input.png", 10, 10)
-
-    # An output of 1,000,000 x 1,000,000 px, which no PC has the RAM for.
-    _, response = run_job(start_engine_with_fake(), job_run(tmp_path, target_scale=100_000))
-
-    assert_job_failed(response, "out_of_memory")
-    assert_no_output(tmp_path)
-
-
-def test_a_job_runs_after_one_whose_thread_could_not_start(
-    start_engine_with_fake: StartEngine, tmp_path: Path
-):
-    write_image(tmp_path / "input.png", 20, 20)
-    engine = start_engine_with_fake(no_thread=1)
-
-    failed = engine.request(job_run(tmp_path, 1))
-    _, response = run_job(engine, job_run(tmp_path, 2))
-
-    assert_valid(failed, "ErrorResponse")
-    assert failed["error"]["code"] == -32603
-    assert_valid(response, "JobRunResponse")
-    exit_code, _ = engine.close()
-    assert exit_code == 0
-
-
 def test_cancel_stops_the_job_promptly_and_leaves_no_output(
     start_engine_with_fake: StartEngine, tmp_path: Path
 ):

@@ -27,7 +27,6 @@ from mintmancer_engine.architectures import (
 from mintmancer_engine.imaging import (
     ImageFormat,
     Pixels,
-    check_size,
     read_image,
     resample,
     write_image,
@@ -135,10 +134,6 @@ class ImageUpscalingJob:
         ctx.raise_if_cancelled()
         source = read_image(input_path)
         height, width = source.color.shape[:2]
-        target_size = (width * self.target_scale, height * self.target_scale)
-        image_format: ImageFormat = "png" if self.output_format == "png" else source.format
-        # Before any work: a write would find out only after the whole upscale.
-        check_size(*target_size, image_format)
 
         ctx.raise_if_cancelled()
         upscaler = load_upscaler()
@@ -151,11 +146,13 @@ class ImageUpscalingJob:
             alpha = _upscale_alpha(upscaler, source.alpha, _PassContext(ctx, 1, passes))
         ctx.raise_if_cancelled()
 
+        target_size = (width * self.target_scale, height * self.target_scale)
         if self.target_scale != model.native_scale:
             color = resample(color, *target_size)
             alpha = None if alpha is None else resample(alpha, *target_size)
         ctx.raise_if_cancelled()
 
+        image_format: ImageFormat = "png" if self.output_format == "png" else source.format
         preview_path = preview_path_for(output_path)
         try:
             write_image(output_path, color, alpha, image_format, source.metadata)
