@@ -85,7 +85,7 @@ class SessionFolder {
   void removeLeftovers() {
     final List<FileSystemEntity> entries;
     try {
-      entries = directory.listSync();
+      entries = directory.listSync(followLinks: false);
     } on FileSystemException {
       return; // No folder: nothing to delete.
     }
@@ -121,13 +121,25 @@ class SessionFolder {
     }
   }
 
-  /// A file still in use can't be deleted on Windows; it goes at the next
-  /// startup instead.
-  static void _deleteQuietly(FileSystemEntity entry) {
+  /// Deletes [entry], and returns whether it is gone.
+  ///
+  /// A file still in use can't be deleted on Windows; it goes at a later
+  /// startup instead. Until then its part keeps its lock file, without which
+  /// it would look like one another copy has just made.
+  static bool _deleteQuietly(FileSystemEntity entry) {
     try {
+      if (entry is Directory) {
+        var emptied = true;
+        for (final child in entry.listSync(followLinks: false)) {
+          if (child.path.endsWith('$_separator$_lockName')) continue;
+          if (!_deleteQuietly(child)) emptied = false;
+        }
+        if (!emptied) return false;
+      }
       entry.deleteSync(recursive: true);
+      return true;
     } on FileSystemException {
-      // See above.
+      return false;
     }
   }
 }

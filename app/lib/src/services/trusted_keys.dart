@@ -11,6 +11,7 @@ import 'package:mintmancer/src/services/package_signatures.dart';
 ///
 /// One valid signature by any of them is enough, so a second key, kept
 /// offline, can take over when the first is lost. To replace a key, release
-/// an App with both, sign with both, and take the old one out of a later
-/// release. A key that leaked is taken out at once.
+/// an App with both, sign with both, new versions of every Package included,
+/// and take the old one out of a later release. A key that leaked is taken
+/// out at once.
 const trustedKeys = <TrustedKey>[];

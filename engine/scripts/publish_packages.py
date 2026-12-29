@@ -199,6 +199,22 @@ def download(path: Path, url: str) -> dict[str, Any]:
     return {"url": url, "size": path.stat().st_size, "sha256": sha256_of(path)}
 
 
+def check_signed_by(keys: list[Ed25519PrivateKey], path: Path) -> None:
+    """Fail unless the Package file at `path` has a signature by each of `keys`: an App that
+    trusts only one of them would accept the Catalog, and refuse the Package once downloaded."""
+    with zipfile.ZipFile(path) as archive:
+        data = archive.read(MANIFEST)
+        signed = json.loads(archive.read(SIGNATURES))
+    # Ed25519 gives the same signature every time.
+    for signature in signatures(keys, PACKAGE_CONTEXT, data):
+        if signature not in signed["signatures"]:
+            raise SystemExit(
+                f"{path.name} has no signature by key {signature['key_id']}: pack a new version "
+                "of the Package with every key, or pass --accept-other-keys if every App in use "
+                "trusts the key that signed it"
+            )
+
+
 def catalog_entry(path: Path, base_url: str, listing: dict[str, Any]) -> dict[str, Any]:
     with zipfile.ZipFile(path) as archive:
         data = archive.read(MANIFEST)
@@ -237,10 +253,11 @@ def catalog_entry(path: Path, base_url: str, listing: dict[str, Any]) -> dict[st
 def catalog(args: argparse.Namespace) -> None:
     keys = load_keys(args)
     listing = json.loads(LISTING.read_text(encoding="utf-8"))
-    entries = [
-        catalog_entry(path, args.base_url.rstrip("/"), listing)
-        for path in sorted(args.out.glob("*.zip"))
-    ]
+    files = sorted(args.out.glob("*.zip"))
+    if not args.accept_other_keys:
+        for path in files:
+            check_signed_by(keys, path)
+    entries = [catalog_entry(path, args.base_url.rstrip("/"), listing) for path in files]
     ids = [entry["id"] for entry in entries]
     if len(set(ids)) != len(ids):
         raise SystemExit("Two versions of one Package: keep only the one to offer in --out")
@@ -305,6 +322,11 @@ def main() -> None:
     )
     listing.add_argument("--base-url", default=DEFAULT_BASE_URL, help="where releases are served")
     listing.add_argument("--days", type=int, default=365, help="how long the Catalog is valid")
+    listing.add_argument(
+        "--accept-other-keys",
+        action="store_true",
+        help="list Packages without a signature by each --key, for when a key is lost",
+    )
     args = parser.parse_args()
     args.run(args)
 

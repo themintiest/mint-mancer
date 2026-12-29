@@ -83,17 +83,20 @@ def packages(tmp_path: Path) -> Path:
     return tmp_path / "packages"
 
 
-def pack(key: Path, packages: Path, out: Path) -> subprocess.CompletedProcess[str]:
-    return publish(
-        "pack", "--key", key, "--package", PACKAGE, "--packages-dir", packages, "--out", out
-    )
+def pack(keys: list[Path], packages: Path, out: Path) -> subprocess.CompletedProcess[str]:
+    where = ("--packages-dir", packages, "--out", out)
+    return publish("pack", *with_keys(keys), "--package", PACKAGE, *where, passwords=len(keys))
+
+
+def with_keys(keys: list[Path]) -> list[object]:
+    return [argument for key in keys for argument in ("--key", key)]
 
 
 def test_a_package_is_packed_signed_and_listed(
     keys: list[Path], packages: Path, tmp_path: Path
 ) -> None:
     out = tmp_path / "out"
-    assert pack(keys[0], packages, out).returncode == 0
+    assert pack(keys, packages, out).returncode == 0
 
     file = out / f"{PACKAGE}-1.0.0.zip"
     installed = packages / PACKAGE / "1.0.0"
@@ -102,8 +105,8 @@ def test_a_package_is_packed_signed_and_listed(
         assert set(archive.namelist()) == names | {"package.sig.json"}
         assert archive.read("package.json") == (installed / "package.json").read_bytes()
 
-    both = [argument for key in keys for argument in ("--key", key)]
-    succeed("catalog", *both, "--out", out, "--base-url", "https://example.invalid", passwords=2)
+    where = ("--out", out, "--base-url", "https://example.invalid")
+    succeed("catalog", *with_keys(keys), *where, passwords=2)
     signed: dict[str, Any] = json.loads((out / "catalog.json").read_text(encoding="utf-8"))
     assert len({signature["key_id"] for signature in signed["signatures"]}) == 2
     [entry] = json.loads(base64.b64decode(signed["catalog"]))["packages"]
@@ -124,14 +127,32 @@ def test_a_published_version_is_never_packed_again(
     keys: list[Path], packages: Path, tmp_path: Path
 ) -> None:
     out = tmp_path / "out"
-    assert pack(keys[0], packages, out).returncode == 0
+    assert pack(keys[:1], packages, out).returncode == 0
     before = (out / f"{PACKAGE}-1.0.0.zip").read_bytes()
 
-    result = pack(keys[0], packages, out)
+    result = pack(keys[:1], packages, out)
 
     assert result.returncode != 0
     assert "never changes" in result.stderr
     assert (out / f"{PACKAGE}-1.0.0.zip").read_bytes() == before
+
+
+def test_a_package_without_a_signature_by_each_key_is_not_listed(
+    keys: list[Path], packages: Path, tmp_path: Path
+) -> None:
+    """An App that trusts only the new key would refuse it after the whole download."""
+    out = tmp_path / "out"
+    assert pack(keys[:1], packages, out).returncode == 0
+
+    result = publish("catalog", "--key", keys[1], "--out", out)
+
+    assert result.returncode != 0
+    assert f"{PACKAGE}-1.0.0.zip has no signature by" in result.stderr
+    assert not (out / "catalog.json").exists()
+
+    # As when the first key is lost, while every App still trusts it.
+    succeed("catalog", "--key", keys[1], "--out", out, "--accept-other-keys")
+    assert (out / "catalog.json").exists()
 
 
 def test_a_file_that_differs_from_the_manifest_is_not_packed(
@@ -139,7 +160,7 @@ def test_a_file_that_differs_from_the_manifest_is_not_packed(
 ) -> None:
     (packages / PACKAGE / "1.0.0" / "a.bin").write_bytes(b"others!")
 
-    result = pack(keys[0], packages, tmp_path / "out")
+    result = pack(keys[:1], packages, tmp_path / "out")
 
     assert result.returncode != 0
     assert "a.bin doesn't match its checksum" in result.stderr
