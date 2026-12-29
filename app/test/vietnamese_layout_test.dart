@@ -132,6 +132,7 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
   },
   for (final code in [
     'out_of_memory',
+    'out_of_ram',
     'unsupported_input',
     'model_unavailable',
     'internal',
@@ -141,6 +142,14 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
       engine.fail(code);
       await tester.pumpAndSettle();
     },
+  'Result too large for WebP': (tester, _) async {
+    final folder = tempFolder();
+    await dropFiles(tester, [ImageFiles(folder).webp('anh.webp', 4096, 3072)]);
+    await tester.ensureVisible(find.text('Giống ảnh gốc'));
+    await tester.tap(find.text('Giống ảnh gốc'));
+    await tester.pumpAndSettle();
+    expect(find.text('Lưu dạng PNG'), findsOneWidget);
+  },
   'Error card and size refusal together': (tester, engine) async {
     await startJob(tester);
     engine.fail('out_of_memory');

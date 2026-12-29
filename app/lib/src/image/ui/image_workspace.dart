@@ -147,6 +147,22 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
     }
   }
 
+  /// Upscales on Enter, unless the focused control, such as a button, takes
+  /// Enter itself.
+  KeyEventResult _onKeyEvent(FocusNode node, KeyEvent event) {
+    final isEnter = const [
+      SingleActivator(LogicalKeyboardKey.enter),
+      SingleActivator(LogicalKeyboardKey.numpadEnter),
+    ].any((enter) => enter.accepts(event, HardwareKeyboard.instance));
+    final focused = FocusManager.instance.primaryFocus?.context;
+    if (!isEnter ||
+        focused != null && Actions.maybeFind<ActivateIntent>(focused) != null) {
+      return KeyEventResult.ignored;
+    }
+    _upscaleIfAllowed();
+    return KeyEventResult.handled;
+  }
+
   void _upscaleIfAllowed() {
     final upscale = context.read<UpscaleCubit>();
     if (upscale.state.canUpscale &&
@@ -171,6 +187,18 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
               current == const WorkspaceDestination(WorkspaceId.image),
           // Once the Workspace is on screen again.
           listener: (_, _) => _focusAfterFrame(),
+        ),
+        // The file may have changed since it was last shown, so a chosen
+        // image is always read again.
+        BlocListener<UpscaleCubit, UpscaleState>(
+          listenWhen: (previous, current) => previous.image != current.image,
+          listener: (_, state) {
+            if (state.image case final image?) {
+              PaintingBinding.instance.imageCache.evict(
+                FileImage(File(image.path)),
+              );
+            }
+          },
         ),
         // Installing a Model restarts the Engine.
         BlocListener<EngineCubit, EngineState>(
@@ -198,13 +226,10 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
               _toast(AppLocalizations.of(context).upscalingCancelled),
         ),
       ],
-      // Enter upscales. The shortcut sits below the window's own, such as
+      // Enter upscales. The shortcuts sit below the window's own, such as
       // Ctrl+O, which keep working.
       child: CallbackShortcuts(
         bindings: {
-          const SingleActivator(LogicalKeyboardKey.enter): _upscaleIfAllowed,
-          const SingleActivator(LogicalKeyboardKey.numpadEnter):
-              _upscaleIfAllowed,
           const SingleActivator(LogicalKeyboardKey.keyS, control: true):
               _exportIfFinished,
           // The Preview's zoom: + and − (with or without the number pad),
@@ -232,6 +257,7 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
         },
         child: Focus(
           focusNode: _focus,
+          onKeyEvent: _onKeyEvent,
           child: LayoutBuilder(
             builder: (context, constraints) {
               final panelWidth = (constraints.maxWidth * 0.3).clamp(
@@ -291,7 +317,8 @@ class _Canvas extends StatelessWidget {
           key: const ValueKey('chosen-image'),
           duration: const Duration(milliseconds: 150),
           opacity: phase is UpscaleRunning ? 0.45 : 1,
-          child: _FittedImage(path: image.path),
+          // A new one for each chosen image, even from the same path.
+          child: _FittedImage(key: ObjectKey(image), path: image.path),
         ),
       },
     );
@@ -299,7 +326,7 @@ class _Canvas extends StatelessWidget {
 }
 
 class _FittedImage extends StatelessWidget {
-  const _FittedImage({required this.path});
+  const _FittedImage({super.key, required this.path});
 
   final String path;
 

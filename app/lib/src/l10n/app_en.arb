@@ -534,6 +534,26 @@
       }
     }
   },
+  "sizeTooLargeForWebp": "The result would be {width} × {height} px. A WebP image can be at most 16,383 px on each side.",
+  "@sizeTooLargeForWebp": {
+    "description": "Warning when the result would be saved as WebP, like the original, and is one pixel over what WebP can hold.",
+    "placeholders": {
+      "width": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "16384"
+      },
+      "height": {
+        "type": "int",
+        "format": "decimalPattern",
+        "example": "12288"
+      }
+    }
+  },
+  "saveAsPng": "Save as PNG",
+  "@saveAsPng": {
+    "description": "Button on the warning that the result is too large for WebP: chooses PNG as the output format."
+  },
   "imageTooLarge": "This image is too large to upscale ({width} × {height} px). Only images up to 8,192 px on each side can be upscaled.",
   "@imageTooLarge": {
     "description": "Refusal when even 2× would exceed the size limit; the size is the chosen image's.",

@@ -4,7 +4,7 @@ MintMancer is an open-source Windows desktop app that upscales images with AI, e
 
 ## Project Status
 
-The first release is being prepared. No release is available yet.
+The first release is out: get it under [Download](#download). It upscales images; video upscaling is planned next.
 
 ## Download
 

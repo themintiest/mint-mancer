@@ -94,6 +94,15 @@ class _Ready extends StatelessWidget {
                 onAction: () => upscale.setTargetScale(largestFittingScale),
               ),
             ],
+          SizeTooLargeForWebp(:final width, :final height) => [
+            _NoticeCard(
+              key: const ValueKey('size-card'),
+              kind: _NoticeKind.warning,
+              message: l10n.sizeTooLargeForWebp(width, height),
+              action: l10n.saveAsPng,
+              onAction: () => upscale.setOutputFormat(OutputFormat.png),
+            ),
+          ],
           SizeTooLarge(:final width, :final height) => [
             _NoticeCard(
               key: const ValueKey('size-card'),
@@ -109,7 +118,7 @@ class _Ready extends StatelessWidget {
             key: const ValueKey('error-card'),
             kind: _NoticeKind.error,
             message: switch (code) {
-              outOfMemoryCode => l10n.errorOutOfMemory,
+              outOfMemoryCode || outOfRamCode => l10n.errorOutOfMemory,
               unsupportedInputCode => l10n.errorUnsupportedInput,
               modelUnavailableCode when repairsModel => l10n.errorModelDamaged,
               modelUnavailableCode => l10n.errorModelUnavailable,

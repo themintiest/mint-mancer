@@ -101,6 +101,8 @@
   "changeSettings": "Đổi cài đặt",
   "sizeTooLargeForScale": "Ở mức {scale}×, kết quả sẽ là {width} × {height} px, vượt giới hạn 16.384 px.",
   "useScale": "Dùng {scale}×",
+  "sizeTooLargeForWebp": "Kết quả sẽ là {width} × {height} px. Ảnh WebP chỉ có thể có mỗi cạnh tối đa 16.383 px.",
+  "saveAsPng": "Lưu dạng PNG",
   "imageTooLarge": "Ảnh này quá lớn để phóng to ({width} × {height} px). Chỉ phóng to được ảnh có mỗi cạnh tối đa 8.192 px.",
   "chooseAnotherImage": "Chọn ảnh khác…",
   "tryAgain": "Thử lại",
