@@ -45,11 +45,9 @@ class ReinstallScreen extends StatelessWidget {
                   children: [
                     const CopyDiagnosticsButton(),
                     FilledButton(
-                      // Cancelable, as the window's own close button is, so
-                      // a result that wasn't Exported is asked about.
                       onPressed: () => unawaited(
                         ServicesBinding.instance.exitApplication(
-                          AppExitType.cancelable,
+                          AppExitType.required,
                         ),
                       ),
                       child: Text(l10n.closeAction),
