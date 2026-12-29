@@ -145,7 +145,8 @@ class PackageInstaller {
       for (final folders in await installedPackageFolders(packagesFolder)) {
         for (final folder in folders) {
           final version = folder.path.split(_separator).last;
-          if (folder.parent.path != versions.path || version == entry.version) {
+          final id = folder.parent.path.split(_separator).last;
+          if (id != entry.id || version == entry.version) {
             continue;
           }
           final newer = compareVersions(version, entry.version) > 0;

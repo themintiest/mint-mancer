@@ -40,6 +40,10 @@ class ModelDownload {
   /// Holds the packages folder, and the settings.
   final Directory folder;
 
+  /// What the packages folder's path ends in, as when it is given with a
+  /// trailing separator.
+  var packagesFolderEnd = '';
+
   /// Whether the Engines started from now on never become ready.
   var enginesHang = false;
 
@@ -110,7 +114,7 @@ class ModelDownload {
         EngineLaunch(
           python: 'python.exe',
           pythonSource: LaunchSource.variable,
-          packagesFolder: packages.path,
+          packagesFolder: '${packages.path}$packagesFolderEnd',
           packagesSource: LaunchSource.variable,
         ),
       ),
