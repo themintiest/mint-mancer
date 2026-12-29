@@ -213,6 +213,33 @@ void main() {
       expect(upscaleEnabled(tester), isTrue);
     });
 
+    testWidgets('offers PNG for a WebP result over 16,383 px', (tester) async {
+      await pumpEnglishApp(tester);
+      await dropFiles(tester, [images.webp('square.webp', 4096, 3072)]);
+      expect(find.byKey(const ValueKey('size-card')), findsNothing);
+
+      await tapText(tester, 'Same as original');
+
+      expect(
+        find.text(
+          'The result would be 16,384 × 12,288 px. A WebP image can be at '
+          'most 16,383 px on each side.',
+        ),
+        findsOneWidget,
+      );
+      expect(upscaleEnabled(tester), isFalse);
+
+      await tapText(tester, 'Save as PNG');
+
+      expect(find.byKey(const ValueKey('size-card')), findsNothing);
+      await tester.tap(upscaleButton());
+      await tester.pumpAndSettle();
+      expect(engine.jobRuns.single['params'], {
+        'target_scale': 4,
+        'output_format': 'png',
+      });
+    });
+
     testWidgets('refuses an image over 8,192 px at every scale', (
       tester,
     ) async {
@@ -352,6 +379,38 @@ void main() {
       await tester.tap(inRail('Settings'));
       await tester.pumpAndSettle();
       await tester.tap(inRail('Image'));
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      expect(engine.jobRuns, hasLength(1));
+    });
+
+    for (final key in [
+      LogicalKeyboardKey.enter,
+      LogicalKeyboardKey.numpadEnter,
+    ]) {
+      testWidgets('${key.keyLabel} on a focused control uses that control', (
+        tester,
+      ) async {
+        await pumpEnglishApp(tester);
+        await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+        Focus.of(tester.element(find.text('2×'))).requestFocus();
+        await tester.pumpAndSettle();
+
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+
+        expect(engine.jobRuns, isEmpty);
+        expect(find.text('2,400 × 1,600 px'), findsOneWidget);
+      });
+    }
+
+    testWidgets('Enter starts upscaling after a click on text', (tester) async {
+      await pumpEnglishApp(tester);
+      await dropFiles(tester, [images.png('beach.png', 1200, 800)]);
+      await tester.tap(find.text('beach.png'));
       await tester.pumpAndSettle();
 
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
