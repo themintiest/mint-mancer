@@ -33,8 +33,6 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-from mintmancer_engine import __version__
-
 logger = logging.getLogger("build_runtime_packages")
 
 ENGINE = Path(__file__).resolve().parents[1]
@@ -43,6 +41,9 @@ PACKAGE_SCHEMA = ENGINE.parent / "protocol" / "package.schema.json"
 
 PACKAGE_ID = "ncnn"
 RUNTIME_ID = "ncnn"
+# The oldest Engine version that can use it, not the one it is built with: Setup can leave a
+# Package of a later App with the Engine of the one before.
+MIN_ENGINE = "0.1.0"
 # The wheel's own license file: ncnn's BSD-3-Clause, with its third-party parts under the
 # BSD-2-Clause and zlib licenses.
 NCNN_LICENSE_ID = "BSD-3-Clause AND BSD-2-Clause AND Zlib"
@@ -197,7 +198,7 @@ def manifest(folder: Path, version: str) -> dict[str, object]:
         "id": PACKAGE_ID,
         "kind": "runtime",
         "version": version,
-        "compatible_engine": {"min": __version__},
+        "compatible_engine": {"min": MIN_ENGINE},
         "license": license_,
         "files": [
             {"path": p.relative_to(folder).as_posix(), "sha256": sha256_of(p)} for p in files

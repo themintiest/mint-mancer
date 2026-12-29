@@ -70,7 +70,7 @@ The script runs on the maintainer's machine only: private keys stay out of the r
    uv run --script scripts/publish_packages.py new-key --out <folder outside the repository>/packages-2.pem
    ```
 
-2. **For each new version of a Package**, build it, describe it in `scripts/catalog_listing.json`, and pack it into `engine/dist/packages/`:
+2. **For each new version of a Package**, set the oldest Engine version that can run it in the build script (`min_engine`), build it, describe it in `scripts/catalog_listing.json`, and pack it into `engine/dist/packages/`:
 
    ```sh
    uv run python scripts/build_model_packages.py --runtimes ncnn --package realesr-general-x4v3
@@ -104,7 +104,7 @@ gh release download catalog --pattern "*.licenses.txt" --dir dist/packages --rep
 
 When a key is lost, the spare signs the Catalog alone, with `--accept-other-keys` for the Packages only the lost key signed. They install as long as the App trusts the lost key, so they need new versions too before it is removed.
 
-To try it in a debug build of the App, sign with a throwaway key, give `catalog` the `--base-url` of an HTTPS server on this machine, and see "Downloading Models" in `app/CLAUDE.md`.
+To try it in a debug build of the App, sign with a throwaway key, give `catalog` the `--base-url` of an HTTPS server on this machine, and see "Downloading Models" in `app/CLAUDE.md`. The App must be at least the Package's `min_app_version`: until its own version is raised, lower that one in `scripts/catalog_listing.json` for the trial, and don't commit it.
 
 ## Layout
 

@@ -31,8 +31,6 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 from srvgg_ncnn_weights import convert
 
-from mintmancer_engine import __version__
-
 logger = logging.getLogger("build_model_packages")
 
 ENGINE = Path(__file__).resolve().parents[1]
@@ -79,6 +77,9 @@ class ModelPackage:
 
     id: str
     version: str
+    # The oldest Engine version that can run its Model, not the one it is built with: Setup
+    # can leave a Package of a later App with the Engine of the one before.
+    min_engine: str
     license_id: str
     # Path in the Package -> where it comes from: the license and every weights file.
     files: dict[str, Source]
@@ -105,6 +106,7 @@ PACKAGES = [
     ModelPackage(
         id="realesrgan-x4plus",
         version="2.0.0",
+        min_engine="0.1.0",
         license_id="BSD-3-Clause",
         files={
             "RealESRGAN_x4plus.pth": Download(
@@ -141,6 +143,7 @@ PACKAGES = [
     ModelPackage(
         id="realesr-general-x4v3",
         version="1.0.0",
+        min_engine="0.2.0",
         license_id="BSD-3-Clause",
         files={
             "realesr-general-x4v3.param": NcnnFromSrvgg(
@@ -173,6 +176,7 @@ PACKAGES = [
     ModelPackage(
         id="span-nomos8k-otf-medium",
         version="2.0.0",
+        min_engine="0.1.0",
         license_id="CC-BY-4.0",
         files={
             "4xNomos8k_span_otf_medium.pth": Download(
@@ -283,7 +287,7 @@ def manifest(package: ModelPackage) -> dict[str, object]:
         "id": package.id,
         "kind": "model",
         "version": package.version,
-        "compatible_engine": {"min": __version__},
+        "compatible_engine": {"min": package.min_engine},
         "license": {"id": package.license_id, "files": ["LICENSE.txt"]},
         "files": [
             {"path": path, "sha256": source.sha256} for path, source in package.files.items()
