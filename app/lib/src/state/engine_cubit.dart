@@ -90,7 +90,7 @@ class EngineReady extends EngineState {
   /// The Device Jobs run on, given the Device the user [chosen] in Settings
   /// (null for Automatic). See [chooseDevice].
   DeviceChoice deviceChoice(SavedDevice? chosen) =>
-      chooseDevice(devices, chosen, cpuOnly: cpuOnly);
+      chooseDevice(devices, chosen, models: models, cpuOnly: cpuOnly);
 
   /// The CPU, or null when it can't be used.
   Device? get usableCpu =>

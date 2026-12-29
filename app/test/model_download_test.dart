@@ -149,6 +149,7 @@ void main() {
   for (final (name, end) in [
     ('', ''),
     (', with a separator after the packages folder', Platform.pathSeparator),
+    (', with a slash after the packages folder', '/'),
   ]) {
     testWidgets('an update replaces the older version$name', (tester) async {
       final app = await ModelDownload.start(tester);
@@ -377,6 +378,7 @@ void main() {
       'folder it leads to', (tester) async {
     // As on another drive, where a rename from beside the link fails.
     final app = await ModelDownload.start(tester);
+    app.packagesFolderEnd = Platform.pathSeparator;
     final elsewhere = tempFolder();
     final real = Directory('${elsewhere.path}${Platform.pathSeparator}real')
       ..createSync();

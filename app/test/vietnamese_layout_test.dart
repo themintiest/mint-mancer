@@ -495,6 +495,39 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final chosen in [null, gpuId]) {
+    testWidgets('No Model for the GPU, Device in Settings: $chosen, fits in '
+        'Vietnamese at the minimum size', (tester) async {
+      setVietnamese(tester);
+      final settings = tempSettingsFile()..createSync(recursive: true);
+      settings.writeAsStringSync(
+        chosen == null ? '{}' : '{"device": "$chosen"}',
+      );
+      final engine = FakeEngine(
+        hello: helloResult(
+          models: [
+            {
+              ...defaultModel,
+              'devices': ['cpu'],
+            },
+          ],
+        ),
+      );
+      await pumpApp(
+        tester,
+        engine.start,
+        settingsFile: settings,
+        windowSize: minimumWindowSize,
+      );
+      await dropFiles(tester, [longNamedImage(5000, 3000)]);
+      expect(
+        find.byKey(const ValueKey('no-model-card')),
+        chosen == null ? findsNothing : findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   for (final (situation, chosen, devices) in [
     ('Device chosen in Settings', 'cpu', [usableGpu, cpu]),
     (

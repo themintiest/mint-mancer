@@ -122,7 +122,7 @@ void main() {
     expect(find.byKey(const ValueKey('error-card')), findsNothing);
   });
 
-  testWidgets('without a Model for the Device, no Job can start', (
+  testWidgets('Automatic passes over a graphics card no Model runs on', (
     tester,
   ) async {
     final engine = engineWith([
@@ -132,11 +132,36 @@ void main() {
       },
     ]);
     await pumpApp(tester, engine.start);
+
+    expect(
+      find.textContaining('No installed Model can run on your graphics card'),
+      findsOneWidget,
+    );
+    expect(await modelOfJob(tester, engine), 'RealESRGAN_x4plus');
+    expect(engine.jobRuns.single['device'], 'cpu');
+  });
+
+  testWidgets('without a Model for the Device chosen in Settings, no Job can '
+      'start, and the App says why', (tester) async {
+    final engine = engineWith([
+      {
+        ...defaultModel,
+        'devices': ['cpu'],
+      },
+    ]);
+    final settings = tempSettingsFile()
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"device": "$gpuId"}');
+    await pumpApp(tester, engine.start, settingsFile: settings);
     await dropFiles(tester, [ImageFiles(tempFolder()).png('a.png', 40, 30)]);
 
     expect(find.byKey(const ValueKey('no-model-card')), findsOneWidget);
+    expect(find.textContaining('Copy diagnostics and include'), findsNothing);
     final upscale = find.widgetWithText(FilledButton, 'Upscale');
     expect(tester.widget<FilledButton>(upscale).onPressed, isNull);
+    await tester.tap(find.text('Open Settings'));
+    await tester.pumpAndSettle();
+    expect(find.text('Processing device').hitTestable(), findsOneWidget);
   });
 
   testWidgets('the Model can’t be changed while a Job runs', (tester) async {

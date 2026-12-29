@@ -70,7 +70,7 @@ To add a Workspace (for example `video`):
 - Cubits and Blocs receive their `services` through constructors, so tests can pass fakes.
 - The Device chosen in Settings is saved as a `SavedDevice` (`services/settings_service.dart`): a GPU with its PCI vendor id, device id and name, any other Device by its id alone. A GPU's id can change, so `savedDevice` (`services/device_choice.dart`) falls back to the only GPU with the same vendor id, device id and name. When no Device matches, or several identical GPUs do, the App chooses automatically and the Device card says so.
 - The Model chosen for each Task is saved by its id (`Settings.models`). `chooseModel` (`services/model_choice.dart`) takes only Models that run on the Device Jobs use (`devices` in `engine.hello`) and falls back to `RealESRGAN_x4plus`, then to the first usable Model, and the choice (`ui/shell/model_setting.dart`, which any Workspace can show for its Task) says so when the saved one can't be used. A Model's name and hint are in `ui/shell/model_names.dart`.
-- Automatic (`chooseDevice` in `services/device_choice.dart`) prefers a discrete GPU, then the CPU, then any other GPU. A Job can run on the CPU for that Job only (`JobSpec.onCpu`): the error card offers it when a Job ran out of memory on a GPU.
+- Automatic (`chooseDevice` in `services/device_choice.dart`) prefers a discrete GPU, then the CPU, then any other GPU, among those that an installed Model can run on. A Job can run on the CPU for that Job only (`JobSpec.onCpu`): the error card offers it when a Job ran out of memory on a GPU.
 
 ## Text and colors
 

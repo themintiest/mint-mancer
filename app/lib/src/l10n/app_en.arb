@@ -122,6 +122,10 @@
       }
     }
   },
+  "gpuReasonNoModel": "No installed Model can run on your graphics card.",
+  "@gpuReasonNoModel": {
+    "description": "On the Device card: the graphics card works, but the installed Models can't use it. Followed by cpuSlowNote."
+  },
   "gpuReasonUnknown": "Your graphics card can’t be used.",
   "@gpuReasonUnknown": {
     "description": "On the Device card: no graphics card can be used, for a reason this App doesn't recognize. Followed by cpuSlowNote."
@@ -417,6 +421,14 @@
   "upscaleHintStarting": "Getting ready, one moment…",
   "@upscaleHintStarting": {
     "description": "Hint under the disabled Upscale button while the Engine starts."
+  },
+  "noModelForDeviceNotice": "No installed Model can run on the device you chose in Settings. Choose another device there.",
+  "@noModelForDeviceNotice": {
+    "description": "Card above the disabled Upscale button when the installed Models work, but none on the Device the user chose in Settings."
+  },
+  "openSettingsAction": "Open Settings",
+  "@openSettingsAction": {
+    "description": "Button on that card: opens the Settings page."
   },
   "noModelNotice": "Upscaling isn’t available: MintMancer has no usable upscaling Model. Copy diagnostics and include them when you report the problem.",
   "@noModelNotice": {

@@ -43,10 +43,15 @@ class _Ready extends StatelessWidget {
     final upscale = context.read<UpscaleCubit>();
     final device = context.select((SettingsCubit cubit) => cubit.state.device);
     final canStart = state.canUpscale && engine.canRunJobs(device);
+    final choice = engine is EngineReady ? engine.deviceChoice(device) : null;
     final noModel =
         engine is EngineReady &&
-        engine.modelChoice(null, engine.deviceChoice(device).device).model ==
-            null;
+        engine.modelChoice(null, choice?.device).model == null;
+    // Other Devices may still run one.
+    final noModelForChosenDevice =
+        noModel &&
+        choice!.chosenInSettings &&
+        engine.models.any((model) => model.usable);
     final repairsModel =
         state.modelFailed && context.read<PackageCatalogCubit>().enabled;
     final hint = state.image == null
@@ -62,9 +67,15 @@ class _Ready extends StatelessWidget {
           _NoticeCard(
             key: const ValueKey('no-model-card'),
             kind: _NoticeKind.warning,
-            message: l10n.noModelNotice,
-            action: l10n.copyDiagnostics,
-            onAction: () => copyDiagnostics(context),
+            message: noModelForChosenDevice
+                ? l10n.noModelForDeviceNotice
+                : l10n.noModelNotice,
+            action: noModelForChosenDevice
+                ? l10n.openSettingsAction
+                : l10n.copyDiagnostics,
+            onAction: noModelForChosenDevice
+                ? context.read<NavigationCubit>().showSettings
+                : () => copyDiagnostics(context),
           ),
         ...switch (state.sizeCheck) {
           SizeFits() => const <Widget>[],
