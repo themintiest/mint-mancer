@@ -15,8 +15,9 @@ import 'package:mintmancer/src/state/settings_cubit.dart';
 /// and runs and cancels them through [EngineSupervisor].
 ///
 /// The queue chooses the Model and the Device for each Job when it starts,
-/// the Device as chosen in [SettingsCubit]'s settings when it is usable, or
-/// the CPU for a Job that asks for it ([JobSpec.onCpu]).
+/// both as chosen in [SettingsCubit]'s settings when they are usable, and the
+/// Model among those that run on the Device. A Job
+/// that asks for the CPU ([JobSpec.onCpu]) gets it.
 ///
 /// It owns the working folder: a finished Job's output stays there until the
 /// Workspace discards it, after Exporting it or not.
@@ -127,11 +128,14 @@ class JobQueueCubit extends Cubit<JobQueueState> {
         startedAt: clock.now(),
       ),
     );
+    final model = engine
+        .modelChoice(_settings.state.models[job.spec.task], device)
+        .model;
     final JobOutcome outcome;
     try {
-      final model = engine.jobModel;
       outcome = model == null || device == null
-          ? const JobOutcomeFailed('internal')
+          // The last usable Model can go away while the Job is queued.
+          ? JobOutcomeFailed(model == null ? 'model_unavailable' : 'internal')
           : await _supervisor.runJob(
               JobRequest(
                 jobId: job.id,
@@ -169,7 +173,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
     }
     _finish(job.id, switch (outcome) {
       JobOutcomeDone(:final output) => JobSucceeded(output),
-      JobOutcomeFailed(:final code) => JobFailed(code),
+      JobOutcomeFailed(:final code) => JobFailed(code, model: model?.id),
       JobOutcomeCancelled() => const JobCancelled(),
       JobOutcomeEngineStopped() => const JobFailed(engineCrashedCode),
     }, engineExited: outcome.exited);

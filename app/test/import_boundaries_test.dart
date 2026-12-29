@@ -9,7 +9,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 /// Each shared App module (a folder under lib/src/) and the shared modules it
 /// may import. Imports point downward only: ui -> state -> services ->
-/// engine_client. `state` holds the Cubits and Blocs. `l10n` and `theme` are
+/// engine_client and package_downloads. `state` holds the Cubits and Blocs. `l10n` and `theme` are
 /// leaves that only `ui` uses.
 /// A folder under lib/src/ that is neither in this map nor in [appWorkspaces]
 /// fails the check: add it here and to .claude/rules/architecture.md in the
@@ -17,8 +17,9 @@ import 'package:flutter_test/flutter_test.dart';
 const allowedImports = <String, Set<String>>{
   'ui': {'state', 'l10n', 'theme'},
   'state': {'services'},
-  'services': {'engine_client'},
+  'services': {'engine_client', 'package_downloads'},
   'engine_client': {},
+  'package_downloads': {},
   'l10n': {},
   'theme': {},
 };
@@ -47,7 +48,10 @@ const sliceLayerBelow = <String, String?>{
 
 /// Modules that must stay plain Dart, with no Flutter imports. Every
 /// Workspace's `services` layer is plain Dart too.
-const pureDartModules = {'services', 'engine_client'};
+const pureDartModules = {'services', 'engine_client', 'package_downloads'};
+
+/// The one module that may use the network.
+const networkModule = 'package_downloads';
 
 /// The shared shell (navigation rail, Settings, About) in `ui/`, which holds
 /// all of shared `ui`.
@@ -638,6 +642,28 @@ void main() {
     expect(violations, isEmpty);
   });
 
+  test('only services import package_downloads', () {
+    const src = 'package:mintmancer/src';
+    const downloader = '$src/package_downloads/package_downloader.dart';
+    expect(
+      importViolations({
+        'services/package_installer.dart': [downloader],
+      }),
+      isEmpty,
+    );
+    expect(
+      importViolations({
+        'state/package_catalog_cubit.dart': [downloader],
+        'ui/shell/models_page.dart': [downloader],
+        'image/services/image_facts.dart': [downloader],
+        'package_downloads/package_downloader.dart': [
+          '$src/services/catalog.dart',
+        ],
+      }),
+      hasLength(4),
+    );
+  });
+
   test('the plain Dart check covers Workspace services', () {
     expect(_isPlainDart('image/services/image_facts.dart'), isTrue);
     expect(_isPlainDart('image/state/upscale_cubit.dart'), isFalse);
@@ -654,13 +680,14 @@ void main() {
     expect(violations, isEmpty);
   });
 
-  test('the App makes no network calls', () {
+  test('only package_downloads uses the network', () {
     final violations = [
       for (final file in libFiles)
-        if (_imports(
-              file,
-            ).any((u) => u.startsWith('package:http/') || u == 'dart:html') ||
-            _networkPattern.hasMatch(file.readAsStringSync()))
+        if (_topFolder(_srcPathOfFile(file.path) ?? '') != networkModule &&
+            (_imports(file).any(
+                  (u) => u.startsWith('package:http/') || u == 'dart:html',
+                ) ||
+                _networkPattern.hasMatch(file.readAsStringSync())))
           file.path,
     ];
     expect(violations, isEmpty);

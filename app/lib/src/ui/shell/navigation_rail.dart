@@ -6,8 +6,9 @@ import 'package:mintmancer/src/state/job_queue_state.dart';
 import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 
-/// The fixed 88 px rail: one entry per Workspace at the top, then Settings and
-/// About pinned to the bottom. Each entry shows an icon with its label below.
+/// The fixed 88 px rail: one entry per Workspace at the top, then Models,
+/// Settings and About pinned to the bottom. Each entry shows an icon with its
+/// label below.
 class AppNavigationRail extends StatelessWidget {
   const AppNavigationRail({super.key});
 
@@ -45,6 +46,13 @@ class AppNavigationRail extends StatelessWidget {
             badge: percent == null ? null : l10n.progressPercent(percent),
           ),
           const Spacer(),
+          _RailEntry(
+            icon: Icons.auto_awesome_outlined,
+            selectedIcon: Icons.auto_awesome,
+            label: l10n.navModels,
+            selected: current is ModelsDestination,
+            onTap: navigation.showModels,
+          ),
           _RailEntry(
             icon: Icons.settings_outlined,
             selectedIcon: Icons.settings,

@@ -101,6 +101,42 @@ void main() {
     });
   }
 
+  for (final (situation, devices, runsOn, chosen, fallback)
+      in <(String, List<Device>, List<String>, String, CpuFallback?)>[
+        ('the CPU', [discrete, cpu], ['cpu'], 'cpu', CpuFallback.noModel),
+        (
+          'a second discrete GPU',
+          [
+            discrete,
+            const Device(
+              id: 'second',
+              kind: DeviceKind.gpu,
+              gpuType: GpuType.discrete,
+            ),
+            cpu,
+          ],
+          ['second', 'cpu'],
+          'second',
+          null,
+        ),
+        ('integrated', [integrated, cpu], ['integrated'], 'integrated', null),
+        ('nothing', [discrete, cpu], [], 'discrete', null),
+      ]) {
+    test('Automatic with a Model that runs only on $situation: $chosen', () {
+      final model = Model(
+        id: 'model',
+        architecture: 'rrdbnet',
+        runtimes: const ['ncnn'],
+        devices: runsOn,
+      );
+
+      final choice = chooseDevice(devices, null, models: [model]);
+
+      expect(choice.device?.id, chosen);
+      expect(choice.cpuFallback, fallback);
+    });
+  }
+
   test('a missing choice in Settings doesn’t fall back to integrated', () {
     final choice = chooseDevice([
       integrated,

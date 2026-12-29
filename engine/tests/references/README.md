@@ -15,3 +15,10 @@ Make them again when the Model or the sample changes: start the Engine on a copy
 development Model package with its PyTorch weights only (`uv sync --group torch-cuda`), run a
 `job.run` with `target_scale` 4 for each size on the Device above, check that it reports
 progress once, and save the output here.
+
+`test_realesr_general_ncnn.py` compares `realesr-general-x4v3` on ncnn with
+`realesr_general_x4v3_200x40.png` and `realesr_general_x4v3_600x40.png`: the same samples,
+upscaled as one tile on the CPU by Real-ESRGAN's own `SRVGGNetCompact` (`num_conv=32`,
+`realesrgan/archs/srvgg_arch.py`, v0.3.0) on PyTorch (float32) from the original checkpoint,
+clipped to [0, 1] and rounded to 8 bits. The Engine has no PyTorch implementation of that
+network, so make them again with Real-ESRGAN's code, not with the Engine.

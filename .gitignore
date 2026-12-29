@@ -76,6 +76,9 @@ htmlcov/
 /engine/dist/
 # Development Model packages, built by engine/scripts/build_dev_model_package.py
 /engine/.dev-packages/
+# Where the App downloads and unpacks Packages, beside the packages folder
+/engine/downloads/
+/engine/installing/
 
 # ---------------------------------------------------------------------------
 # Installer

@@ -68,6 +68,12 @@ bool isPackageRelativePath(String path) => _relativePath.hasMatch(path);
 String packageFilePath(Directory folder, String relativePath) =>
     [folder.path, ...relativePath.split('/')].join(Platform.pathSeparator);
 
+/// Whether [id] follows the `PackageId` rule of the Package schema.
+bool isPackageId(String id) => _packageId.hasMatch(id);
+
+/// Whether [version] follows the `Version` rule of the Package schema.
+bool isPackageVersion(String version) => _version.hasMatch(version);
+
 /// The `PackageId` rule of the Package schema. A folder whose name breaks it
 /// can't hold a Package: a manifest's id must equal its folder's name.
 final _packageId = RegExp(r'^[a-z0-9][a-z0-9._-]{0,99}$');
@@ -105,11 +111,13 @@ String _nameOf(FileSystemEntity entity) =>
 /// of name.
 List<Directory> _newestFirst(List<Directory> folders) =>
     [...folders]..sort((a, b) {
-      final byVersion = _compareVersions(_nameOf(b), _nameOf(a));
+      final byVersion = compareVersions(_nameOf(b), _nameOf(a));
       return byVersion != 0 ? byVersion : _nameOf(a).compareTo(_nameOf(b));
     });
 
-int _compareVersions(String a, String b) {
+/// Compares two versions number by number, as the Engine does: see
+/// [installedPackageFolders].
+int compareVersions(String a, String b) {
   final aParts = _versionParts(a);
   final bParts = _versionParts(b);
   for (var i = 0; i < min(aParts.length, bParts.length); i++) {

@@ -5,8 +5,11 @@ pair is registered here and its Runtime is available.
 """
 
 from mintmancer_engine.architectures.contract import UpscalerFactory
-from mintmancer_engine.architectures.realesrgan_ncnn import BYTES_PER_PIXEL as REALESRGAN_NCNN_BPP
-from mintmancer_engine.architectures.realesrgan_ncnn import RealEsrganNcnn
+from mintmancer_engine.architectures.realesrgan_ncnn import (
+    RRDBNET_BYTES_PER_PIXEL,
+    SRVGG_BYTES_PER_PIXEL,
+    RealEsrganNcnn,
+)
 from mintmancer_engine.architectures.realesrgan_torch import RealEsrganTorch
 from mintmancer_engine.architectures.span_torch import SpanTorch
 from mintmancer_engine.architectures.tiled import tiled
@@ -17,6 +20,9 @@ REGISTRY: dict[tuple[str, str], UpscalerFactory] = {
     ("realesrgan", "torch"): tiled(
         RealEsrganTorch, bytes_per_pixel=RealEsrganTorch.bytes_per_pixel
     ),
-    ("realesrgan", "ncnn"): tiled(RealEsrganNcnn, bytes_per_pixel=REALESRGAN_NCNN_BPP, vulkan=True),
+    ("realesrgan", "ncnn"): tiled(
+        RealEsrganNcnn, bytes_per_pixel=RRDBNET_BYTES_PER_PIXEL, vulkan=True
+    ),
+    ("srvgg", "ncnn"): tiled(RealEsrganNcnn, bytes_per_pixel=SRVGG_BYTES_PER_PIXEL, vulkan=True),
     ("span", "torch"): tiled(SpanTorch, bytes_per_pixel=SpanTorch.bytes_per_pixel),
 }

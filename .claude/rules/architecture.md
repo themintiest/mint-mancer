@@ -7,9 +7,10 @@
 - What crosses the boundary: the command line the App starts the Engine with, `python -I -m mintmancer_engine --packages-dir <packages folder>` followed by one `--import-path <folder>` for each import-path folder of the Runtime packages the App chose; JSON-RPC messages; the file paths that a Job names; and the paths of installed Packages' license files in `engine.hello`. Image bytes and shared source code stay on their own side.
 - The App starts the Engine's Python in isolated mode (`-I`), in that Python's own folder, and sets no `PYTHON*` variables: the Engine's import path holds its own site-packages and then the `--import-path` folders, which the Engine appends before it imports its own dependencies. It appends only the folders that a Runtime package it discovered as sound lists in its manifest, logs every other folder as refused, and reads no `.pth` file in any of them.
 - The App starts the Engine without `VK_ICD_FILENAMES`, `VK_DRIVER_FILES` and `NCNN_VULKAN_DRIVER` in its environment (removed, not set empty), which would make ncnn load a Vulkan driver DLL itself instead of going through the Vulkan loader. Every other variable of the App's own environment reaches the Engine.
+- The Catalog and the signatures have their own schema, `protocol/catalog.schema.json`, shared by the publishing script and the App. Neither crosses to the Engine.
 - The Package manifest, `package.json`, has its own schema, `protocol/package.schema.json`. Tests validate every manifest they install against it.
 - The Engine's stdout carries JSON-RPC messages only. Logging goes to the log file and stderr. (`ruff` rule T201 bans `print`.) At startup `logs` points the process's stdout into the log and hands `rpc` a private copy of the original, so a library or native code that prints can't break the protocol.
-- All user-facing text comes from the App. The Engine sends codes and parameters, and the schema lists every code. The App maps each code to a localized message.
+- All user-facing text comes from the App. The Engine sends codes and parameters, and the schema lists every code. The App maps each code to a localized message. The one exception is what a Model to download is for, which the signed Catalog says in each language, since a Model can be published after the App.
 
 ## Ownership
 
@@ -44,7 +45,8 @@ Imports point downward only. Each side has a static check that reads the source 
 - A Package carries files (Model weights, a Runtime's installed Python files or executables) and a manifest, never MintMancer code. Every implementation ships in the Engine; installing a Package makes an existing registry entry usable.
 - A Runtime is available only when it works (for PyTorch: `torch` imports), never because a Package or a flag says so. A Model is usable only when its Model package is sound, its Runtime is available and the registry has its (Architecture, Runtime) entry. A broken Package is reported in `engine.hello`, never a crash.
 - An implementation of the upscaling contract, `ImageUpscaler`, provides `load(model, device)` and `upscale(image, ctx)`. A tile-based one provides only `load(model, device)` and `upscale_tile(tile)` and is registered wrapped in `tiled()`, which owns tiling, overlap and blending, the tile size and the out-of-memory back-off. It fails the Job on a tile whose output holds NaN or infinity; an implementation that clips its output checks for them first. The registry maps (Architecture, Runtime) to an implementation. `jobs` and `image_upscaling` use only `ImageUpscaler` and the registry: they never refer to tiles or to a specific implementation, and the Device reaches implementations as plain data.
-- The App chooses each Job's Device. Automatic takes the first usable one in this order: a discrete GPU, the CPU, any other GPU, since an integrated GPU can be many times slower than the CPU. The type is the one Vulkan reports, which the Engine sends as `gpu_type`, never guessed from the name. The user's choice in Settings goes first, and no fallback picks an integrated GPU while the CPU is usable.
+- The App chooses each Job's Device. Automatic takes the first usable one that an installed Model can run on, in this order: a discrete GPU, the CPU, any other GPU, since an integrated GPU can be many times slower than the CPU. The type is the one Vulkan reports, which the Engine sends as `gpu_type`, never guessed from the name. The user's choice in Settings goes first, and no fallback picks an integrated GPU while the CPU is usable.
+- The App chooses each Job's Model, among those that the Engine says can run on the Job's Device: the one the user chose for the Job's Task, or else its default.
 
 ### Tasks
 
@@ -56,14 +58,14 @@ Imports point downward only. Each side has a static check that reads the source 
 **App** (`app/test/import_boundaries_test.dart`). Every folder at the top of `lib/src/` is either a shared module or a Workspace's slice. The shared modules form layers:
 
 ```text
-ui ──► state ──► services ──► engine_client
+ui ──► state ──► services ──► engine_client, package_downloads
 ui ──► l10n, theme
 ```
 
 - `state` holds every shared Cubit and Bloc and their state types, and nothing else. A Workspace's own Cubits and Blocs live in its slice's `state/`.
-- `services` and `engine_client` are plain Dart, with no Flutter or `flutter_bloc` imports.
+- `services`, `engine_client` and `package_downloads` are plain Dart, with no Flutter or `flutter_bloc` imports.
 - Only `engine_client` starts processes and speaks JSON-RPC.
-- `package_downloads` is reserved for the Package download module: a shared, plain-Dart module next to `engine_client`, imported only by `services`, and the App's only exemption from the network ban. The task that creates it adds it to the map.
+- `package_downloads` downloads files: a shared, plain-Dart module next to `engine_client`, imported only by `services`, and the App's only exemption from the network ban. It knows nothing about Packages; `services` checks what it fetched.
 
 ### Workspaces
 

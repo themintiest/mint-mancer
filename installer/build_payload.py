@@ -232,7 +232,8 @@ def build_packages(packages: Path, downloads: Path) -> None:
     scripts = ENGINE / "scripts"
     common = ("--out", packages, "--downloads", downloads)
     run(sys.executable, scripts / "build_runtime_packages.py", *common)
-    run(sys.executable, scripts / "build_model_packages.py", "--runtimes", "ncnn", *common)
+    selection = ("--runtimes", "ncnn", "--package", MODEL_PACKAGE)
+    run(sys.executable, scripts / "build_model_packages.py", *selection, *common)
     found = sorted(p.name for p in packages.iterdir())
     if found != ["ncnn", MODEL_PACKAGE]:
         raise SystemExit(f"Expected the ncnn and {MODEL_PACKAGE} Packages, built {found}")

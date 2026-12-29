@@ -20,6 +20,11 @@ final class WorkspaceDestination extends Destination {
   int get hashCode => workspace.hashCode;
 }
 
+/// The Models page.
+final class ModelsDestination extends Destination {
+  const ModelsDestination();
+}
+
 /// The Settings page.
 final class SettingsDestination extends Destination {
   const SettingsDestination();
@@ -30,8 +35,8 @@ final class AboutDestination extends Destination {
   const AboutDestination();
 }
 
-/// The page the App shows. It opens in the last-used Workspace; Settings and
-/// About never count as last used.
+/// The page the App shows. It opens in the last-used Workspace; the other
+/// pages never count as last used.
 class NavigationCubit extends Cubit<Destination> {
   NavigationCubit(this._settings)
     : super(WorkspaceDestination(_settings.state.lastWorkspace));
@@ -43,6 +48,8 @@ class NavigationCubit extends Cubit<Destination> {
     emit(WorkspaceDestination(workspace));
     await _settings.setLastWorkspace(workspace);
   }
+
+  void showModels() => emit(const ModelsDestination());
 
   void showSettings() => emit(const SettingsDestination());
 

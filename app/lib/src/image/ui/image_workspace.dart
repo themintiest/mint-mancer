@@ -166,7 +166,9 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
   void _upscaleIfAllowed() {
     final upscale = context.read<UpscaleCubit>();
     if (upscale.state.canUpscale &&
-        context.read<EngineCubit>().state.canRunJobs) {
+        context.read<EngineCubit>().state.canRunJobs(
+          context.read<SettingsCubit>().state.device,
+        )) {
       upscale.upscale();
     }
   }
@@ -197,6 +199,22 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
               );
             }
           },
+        ),
+        // Installing a Model restarts the Engine.
+        BlocListener<EngineCubit, EngineState>(
+          listenWhen: (previous, current) =>
+              previous is! EngineReady && current is EngineReady,
+          listener: (context, _) =>
+              context.read<UpscaleCubit>().modelsChanged(),
+        ),
+        // The Device decides which Models can run.
+        BlocListener<SettingsCubit, Settings>(
+          listenWhen: (previous, current) =>
+              previous.models[imageUpscalingTask] !=
+                  current.models[imageUpscalingTask] ||
+              previous.device != current.device,
+          listener: (context, _) =>
+              context.read<UpscaleCubit>().modelsChanged(),
         ),
         // A running Job that stops with no error was cancelled.
         BlocListener<UpscaleCubit, UpscaleState>(

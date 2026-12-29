@@ -147,6 +147,7 @@ class _DeviceCard extends StatelessWidget {
       choice.driverFound!,
       choice.driverRequired!,
     ),
+    CpuFallback.noModel => l10n.gpuReasonNoModel,
     CpuFallback.unknown => l10n.gpuReasonUnknown,
   };
 

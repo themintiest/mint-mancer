@@ -5,6 +5,9 @@ import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/image/state/upscale_cubit.dart';
 import 'package:mintmancer/src/image/state/upscale_state.dart';
+import 'package:mintmancer/src/state/navigation_cubit.dart';
+import 'package:mintmancer/src/state/package_catalog_cubit.dart';
+import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
 import 'package:mintmancer/src/image/ui/discard_dialog.dart';
 import 'package:mintmancer/src/image/ui/result_export.dart';
@@ -38,8 +41,19 @@ class _Ready extends StatelessWidget {
     final state = context.watch<UpscaleCubit>().state;
     final engine = context.watch<EngineCubit>().state;
     final upscale = context.read<UpscaleCubit>();
-    final canStart = state.canUpscale && engine.canRunJobs;
-    final noModel = engine is EngineReady && engine.jobModel == null;
+    final device = context.select((SettingsCubit cubit) => cubit.state.device);
+    final canStart = state.canUpscale && engine.canRunJobs(device);
+    final choice = engine is EngineReady ? engine.deviceChoice(device) : null;
+    final noModel =
+        engine is EngineReady &&
+        engine.modelChoice(null, choice?.device).model == null;
+    // Other Devices may still run one.
+    final noModelForChosenDevice =
+        noModel &&
+        choice!.chosenInSettings &&
+        engine.models.any((model) => model.usable);
+    final repairsModel =
+        state.modelFailed && context.read<PackageCatalogCubit>().enabled;
     final hint = state.image == null
         ? l10n.upscaleHintNoImage
         : engine is EngineStarting || engine is EngineStopping
@@ -53,9 +67,15 @@ class _Ready extends StatelessWidget {
           _NoticeCard(
             key: const ValueKey('no-model-card'),
             kind: _NoticeKind.warning,
-            message: l10n.noModelNotice,
-            action: l10n.copyDiagnostics,
-            onAction: () => copyDiagnostics(context),
+            message: noModelForChosenDevice
+                ? l10n.noModelForDeviceNotice
+                : l10n.noModelNotice,
+            action: noModelForChosenDevice
+                ? l10n.openSettingsAction
+                : l10n.copyDiagnostics,
+            onAction: noModelForChosenDevice
+                ? context.read<NavigationCubit>().showSettings
+                : () => copyDiagnostics(context),
           ),
         ...switch (state.sizeCheck) {
           SizeFits() => const <Widget>[],
@@ -100,6 +120,7 @@ class _Ready extends StatelessWidget {
             message: switch (code) {
               outOfMemoryCode || outOfRamCode => l10n.errorOutOfMemory,
               unsupportedInputCode => l10n.errorUnsupportedInput,
+              modelUnavailableCode when repairsModel => l10n.errorModelDamaged,
               modelUnavailableCode => l10n.errorModelUnavailable,
               engineCrashedCode => l10n.errorEngineCrashed,
               // `internal`, and any code from a newer Engine.
@@ -107,15 +128,20 @@ class _Ready extends StatelessWidget {
             },
             action: code == unsupportedInputCode
                 ? l10n.chooseAnotherImage
+                : repairsModel
+                ? l10n.openModelsAction
                 : l10n.tryAgain,
             onAction: code == unsupportedInputCode
                 ? () => chooseImage(context)
+                : repairsModel
+                ? context.read<NavigationCubit>().showModels
                 : canStart
                 ? upscale.upscale
                 : null,
             alternative:
                 state.gpuOutOfMemory &&
                     engine is EngineReady &&
+                    engine.modelChoice(null, engine.usableCpu).model != null &&
                     engine.usableCpu != null
                 ? (
                     note: l10n.cpuTimeEstimate,

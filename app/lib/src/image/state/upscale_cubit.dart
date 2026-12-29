@@ -94,6 +94,13 @@ class UpscaleCubit extends Cubit<UpscaleState> {
     emit(state.copyWith(outputFormat: format));
   }
 
+  /// Forgets that the last Job's Model couldn't be used: Jobs may now run with
+  /// another one, or with a repaired one.
+  void modelsChanged() {
+    if (state.errorCode != modelUnavailableCode) return;
+    emit(state.copyWith(errorCode: () => null));
+  }
+
   /// Submits a Job for the chosen image with the current settings.
   void upscale() => _submit();
 
@@ -213,13 +220,14 @@ class UpscaleCubit extends Cubit<UpscaleState> {
         switch (job.status) {
           case JobQueued() || JobRunning():
             emit(state.copyWith(phase: UpscaleRunning(job)));
-          case JobFailed(:final code):
+          case JobFailed(:final code, :final model):
             emit(
               state.copyWith(
                 phase: const UpscaleIdle(),
                 errorCode: () => code,
                 gpuOutOfMemory:
                     code == outOfMemoryCode && job.device == DeviceKind.gpu,
+                modelFailed: code == modelUnavailableCode && model != null,
               ),
             );
           case JobCancelled():

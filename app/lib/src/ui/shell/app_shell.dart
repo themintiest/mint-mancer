@@ -8,6 +8,7 @@ import 'package:mintmancer/src/state/navigation_cubit.dart';
 import 'package:mintmancer/src/image/ui/image_workspace.dart';
 import 'package:mintmancer/src/ui/shell/about_page.dart';
 import 'package:mintmancer/src/ui/shell/choose_image.dart';
+import 'package:mintmancer/src/ui/shell/models_page.dart';
 import 'package:mintmancer/src/ui/shell/navigation_rail.dart';
 import 'package:mintmancer/src/ui/shell/reinstall_screen.dart';
 import 'package:mintmancer/src/ui/shell/settings_page.dart';
@@ -38,7 +39,7 @@ class _AppShellState extends State<AppShell> {
   /// The reinstall screen's toasts, and the hidden main window's.
   final _reinstallMessages = GlobalKey<ScaffoldMessengerState>();
 
-  /// The toasts shown while Settings or About is on screen, at the bottom of
+  /// The toasts shown while another page than a Workspace is on screen, at the bottom of
   /// the content area.
   final _contentMessages = GlobalKey<ScaffoldMessengerState>();
 
@@ -145,7 +146,7 @@ class _CurrentPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final destination = context.watch<NavigationCubit>().state;
-    // The Workspace stays alive behind Settings and About, so its image and
+    // The Workspace stays alive behind the other pages, so its image and
     // settings are kept. Each page is its own selectable area: one area
     // around the stack would also select the hidden pages' text. The Image
     // Workspace makes its own areas, which leave out the toasts it shows over
@@ -165,8 +166,9 @@ class _CurrentPage extends StatelessWidget {
       child: IndexedStack(
         index: switch (destination) {
           WorkspaceDestination() => 0,
-          SettingsDestination() => 1,
-          AboutDestination() => 2,
+          ModelsDestination() => 1,
+          SettingsDestination() => 2,
+          AboutDestination() => 3,
         },
         children: [
           // The Workspace's canvas is the one scaffold below this messenger.
@@ -174,7 +176,7 @@ class _CurrentPage extends StatelessWidget {
             key: workspaceMessages,
             child: const ImageWorkspace(),
           ),
-          for (final page in const [SettingsPage(), AboutPage()])
+          for (final page in const [ModelsPage(), SettingsPage(), AboutPage()])
             SelectionArea(child: page),
         ],
       ),

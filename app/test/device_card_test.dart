@@ -30,11 +30,12 @@ const noDeviceAfterGpuCrashes =
 
 /// What the Device card adds to each reason when Jobs run on the CPU.
 const cpuSlowNote =
-    'MintMancer will use the processor (CPU), which is much slower: a Full '
-    'HD image takes about 4 minutes.';
+    'MintMancer will use the processor (CPU), which is much slower: with '
+    'the High quality Model, a Full HD image takes about 4 minutes.';
 const integratedGpuName = 'AMD Radeon(TM) Graphics · 8 GB';
 const cpuTimeEstimate =
-    'On the processor (CPU), a Full HD image takes about 4 minutes.';
+    'On the processor (CPU), a Full HD image takes about 4 minutes with the '
+    'High quality Model.';
 
 /// The word Settings in it is a link, which stands as U+FFFC in the text.
 const cpuBeforeIntegrated =

@@ -28,6 +28,9 @@ enum CpuFallback {
   /// [DeviceChoice.driverFound] and [DeviceChoice.driverRequired].
   driverTooOld,
 
+  /// A discrete GPU can be used, but no installed Model runs on it.
+  noModel,
+
   /// No GPU can be used, for a reason this App doesn't recognize, or for none
   /// reported.
   unknown,
@@ -110,13 +113,16 @@ Device? savedDevice(List<Device> devices, SavedDevice? chosen) {
 /// Chooses the Device Jobs run on: the one the user [chosen] in Settings
 /// (see [savedDevice]) when it is set and usable, otherwise the first usable
 /// discrete GPU, otherwise the CPU, otherwise the first usable GPU of another
-/// type: an integrated GPU can be many times slower than the CPU.
+/// type: an integrated GPU can be many times slower than the CPU. The App
+/// passes over a Device that none of [models] can run on, unless they can run
+/// on none at all.
 ///
 /// With [cpuOnly], after repeated GPU crashes in the session, it is the CPU
 /// whatever was [chosen].
 DeviceChoice chooseDevice(
   List<Device> devices,
   SavedDevice? saved, {
+  List<Model> models = const [],
   bool cpuOnly = false,
 }) {
   final chosen = saved == null
@@ -145,10 +151,12 @@ DeviceChoice chooseDevice(
   }
   final overrideUnavailable = chosen != null;
   final usable = devices.where((d) => d.usable);
+  final withModel = usable.where((d) => models.any((m) => m.runsOn(d)));
+  final candidates = withModel.isEmpty ? usable : withModel;
   final device =
-      usable.where((d) => d.gpuType == GpuType.discrete).firstOrNull ??
-      usable.where((d) => d.kind == DeviceKind.cpu).firstOrNull ??
-      usable.firstOrNull;
+      candidates.where((d) => d.gpuType == GpuType.discrete).firstOrNull ??
+      candidates.where((d) => d.kind == DeviceKind.cpu).firstOrNull ??
+      candidates.firstOrNull;
   if (device != null && device.kind != DeviceKind.cpu) {
     return DeviceChoice(
       device: device,
@@ -156,9 +164,17 @@ DeviceChoice chooseDevice(
     );
   }
   final usableGpus = usable.where((d) => d.kind == DeviceKind.gpu);
-  final integratedGpuPassedOver = usableGpus.any(
+  final integratedGpuPassedOver = candidates.any(
     (d) => d.gpuType == GpuType.integrated,
   );
+  if (usableGpus.any((d) => d.gpuType == GpuType.discrete)) {
+    return DeviceChoice(
+      device: device,
+      overrideUnavailable: overrideUnavailable,
+      cpuFallback: CpuFallback.noModel,
+      integratedGpuPassedOver: integratedGpuPassedOver,
+    );
+  }
   // With a usable GPU, only a refused discrete one would have been chosen.
   if (usableGpus.isNotEmpty &&
       !devices.any((d) => !d.usable && d.gpuType == GpuType.discrete)) {

@@ -1194,6 +1194,38 @@ void main() {
       expect(stale.existsSync(), isFalse);
     });
 
+    testWidgets('a part with a file still in use is deleted at the startup '
+        'after that', (tester) async {
+      workingFolder = tempFolder();
+      final sep = Platform.pathSeparator;
+      final stale = Directory('${workingFolder.path}${sep}session-gone')
+        ..createSync();
+      File('${stale.path}$sep.lock').writeAsStringSync('');
+      File('${stale.path}${sep}a.png').writeAsStringSync('left over');
+      final used = File('${stale.path}${sep}job-2-1.png')
+        ..writeAsStringSync('left over');
+      File('${stale.path}${sep}z.png').writeAsStringSync('left over');
+      final viewer = used.openSync();
+      var open = true;
+      void closeViewer() {
+        if (open) viewer.closeSync();
+        open = false;
+      }
+
+      addTearDown(closeViewer);
+      engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, workingFolder: workingFolder);
+      expect(used.existsSync(), isTrue);
+      expect(File('${stale.path}${sep}z.png').existsSync(), isFalse);
+
+      closeViewer();
+      await closeApp(tester);
+      engine = FakeEngine(hello: helloResult());
+      await pumpApp(tester, engine.start, workingFolder: workingFolder);
+
+      expect(stale.existsSync(), isFalse);
+    }, skip: !Platform.isWindows);
+
     testWidgets('a missing working folder is fine at startup', (tester) async {
       engine = FakeEngine(hello: helloResult());
       await pumpApp(

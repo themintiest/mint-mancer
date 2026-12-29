@@ -1,19 +1,20 @@
 """Build Model packages, by default the development ones into engine/.dev-packages/.
 
-They hold RealESRGAN_x4plus (Real-ESRGAN), with weights for PyTorch and for ncnn, and
-4xNomos8k_span_otf_medium (SPAN), with weights for PyTorch. A developer tool, never
-imported by the Engine. It downloads each Model's weights and license, checks each file
-against its pinned SHA-256, and installs them as Model packages in the production format,
-ready for `--packages-dir .dev-packages`:
+They hold RealESRGAN_x4plus (Real-ESRGAN), with weights for PyTorch and for ncnn,
+realesr-general-x4v3 (SRVGGNetCompact), with weights for ncnn, and 4xNomos8k_span_otf_medium
+(SPAN), with weights for PyTorch. A developer tool, never imported by the Engine. It
+downloads each Model's weights and license, checks each file against its pinned SHA-256, and
+installs them as Model packages in the production format, ready for
+`--packages-dir .dev-packages`:
 
     uv run python scripts/build_model_packages.py
     uv run python scripts/build_model_packages.py --runtimes ncnn --out <packages folder>
 
 `--runtimes` keeps only the weights of the Runtimes named; a Package left with no weights
-isn't built. A file already in place with the right checksum isn't downloaded again, and
-`--downloads` names a folder to keep every download in, under its checksum, for the next
-run. Each manifest is checked against protocol/package.schema.json before it is
-written.
+isn't built. `--package` builds only the Package named, and can be given again. A file
+already in place with the right checksum isn't downloaded again, and `--downloads` names a
+folder to keep every download in, under its checksum, for the next run. Each manifest is
+checked against protocol/package.schema.json before it is written.
 """
 
 import argparse
@@ -28,8 +29,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from jsonschema import Draft202012Validator
-
-from mintmancer_engine import __version__
+from srvgg_ncnn_weights import convert
 
 logger = logging.getLogger("build_model_packages")
 
@@ -57,7 +57,18 @@ class FromZip:
     sha256: str
 
 
-type Source = Download | FromZip
+@dataclass(frozen=True)
+class NcnnFromSrvgg:
+    """One of the two ncnn weights files made from a downloaded SRVGGNetCompact checkpoint.
+    The checkpoint and the file made each have a pinned SHA-256."""
+
+    checkpoint: Download
+    # ".param" or ".bin".
+    suffix: str
+    sha256: str
+
+
+type Source = Download | FromZip | NcnnFromSrvgg
 
 
 @dataclass(frozen=True)
@@ -66,6 +77,9 @@ class ModelPackage:
 
     id: str
     version: str
+    # The oldest Engine version that can run its Model, not the one it is built with: Setup
+    # can leave a Package of a later App with the Engine of the one before.
+    min_engine: str
     license_id: str
     # Path in the Package -> where it comes from: the license and every weights file.
     files: dict[str, Source]
@@ -82,10 +96,17 @@ REAL_ESRGAN_NCNN_ZIP = Download(
     "abc02804e17982a3be33675e4d471e91ea374e65b70167abc09e31acb412802d",
 )
 
+# Real-ESRGAN's small model for general photos (BSD-3-Clause, as Real-ESRGAN).
+REALESR_GENERAL_X4V3 = Download(
+    "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.2.5.0/realesr-general-x4v3.pth",
+    "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece96292",
+)
+
 PACKAGES = [
     ModelPackage(
         id="realesrgan-x4plus",
         version="2.0.0",
+        min_engine="0.1.0",
         license_id="BSD-3-Clause",
         files={
             "RealESRGAN_x4plus.pth": Download(
@@ -119,12 +140,43 @@ PACKAGES = [
             "ncnn": ["realesrgan-x4plus.param", "realesrgan-x4plus.bin"],
         },
     ),
+    ModelPackage(
+        id="realesr-general-x4v3",
+        version="1.0.0",
+        min_engine="0.2.0",
+        license_id="BSD-3-Clause",
+        files={
+            "realesr-general-x4v3.param": NcnnFromSrvgg(
+                REALESR_GENERAL_X4V3,
+                ".param",
+                "117436338553c3b353eae0648d4e969d0821a291cd5f7fe9675a7c7c38ac9207",
+            ),
+            "realesr-general-x4v3.bin": NcnnFromSrvgg(
+                REALESR_GENERAL_X4V3,
+                ".bin",
+                "bfdfaebf0b26be9442faa30b8cec617fe04a808ae2aa3616ece85b92d81ae0ce",
+            ),
+            "LICENSE.txt": Download(
+                "https://raw.githubusercontent.com/xinntao/Real-ESRGAN/v0.3.0/LICENSE",
+                "4a699ec4863d96a91fc265948a0c90033f7e8735d515524dcf3444736406e0c2",
+            ),
+        },
+        model={
+            "id": "realesr-general-x4v3",
+            "architecture": "srvgg",
+            "native_scale": 4,
+            "content_type": "photo",
+            "license": {"id": "BSD-3-Clause", "files": ["LICENSE.txt"]},
+        },
+        weights={"ncnn": ["realesr-general-x4v3.param", "realesr-general-x4v3.bin"]},
+    ),
     # By Philip Hofmann (Phhofm), released under CC BY 4.0 on 2023-12-09; listed on
     # OpenModelDB as 4x-Nomos8k-span-otf-medium. The author publishes it on Google Drive
     # only, with no license file, so the license file is Creative Commons' own text of it.
     ModelPackage(
         id="span-nomos8k-otf-medium",
         version="2.0.0",
+        min_engine="0.1.0",
         license_id="CC-BY-4.0",
         files={
             "4xNomos8k_span_otf_medium.pth": Download(
@@ -208,6 +260,13 @@ def fetch(source: Source, target: Path, downloads: Downloads) -> None:
                     shutil.copyfileobj(data, file)
                 check(partial, target.name, source.sha256)
                 partial.replace(target)
+        case NcnnFromSrvgg(checkpoint=checkpoint, suffix=suffix):
+            param, weights = convert(downloads.path(checkpoint))
+            with tempfile.TemporaryDirectory(dir=target.parent) as scratch:
+                partial = Path(scratch) / target.name
+                partial.write_bytes(param if suffix == ".param" else weights)
+                check(partial, target.name, source.sha256)
+                partial.replace(target)
 
 
 def for_runtimes(package: ModelPackage, runtimes: list[str]) -> ModelPackage | None:
@@ -228,7 +287,7 @@ def manifest(package: ModelPackage) -> dict[str, object]:
         "id": package.id,
         "kind": "model",
         "version": package.version,
-        "compatible_engine": {"min": __version__},
+        "compatible_engine": {"min": package.min_engine},
         "license": {"id": package.license_id, "files": ["LICENSE.txt"]},
         "files": [
             {"path": path, "sha256": source.sha256} for path, source in package.files.items()
@@ -271,6 +330,12 @@ def main() -> None:
         help=f"Runtimes to include weights for, comma-separated (default: {','.join(RUNTIMES)})",
     )
     parser.add_argument(
+        "--package",
+        action="append",
+        choices=[package.id for package in PACKAGES],
+        help="build only this Package; can be given more than once (default: all)",
+    )
+    parser.add_argument(
         "--downloads", type=Path, help="a folder to keep downloads in, for the next run"
     )
     args = parser.parse_args()
@@ -286,6 +351,8 @@ def main() -> None:
         folder.mkdir(parents=True, exist_ok=True)
         downloads = Downloads(folder)
         for package in PACKAGES:
+            if args.package and package.id not in args.package:
+                continue
             selected = for_runtimes(package, args.runtimes)
             if selected is None:
                 logger.info("Skipping %s: it has no weights for %s", package.id, args.runtimes)

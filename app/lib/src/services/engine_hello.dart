@@ -15,6 +15,10 @@ EngineInfo readEngineHello(Map<String, Object?> result) => EngineInfo(
           if (model['runtimes'] case final List<Object?> runtimes)
             ...runtimes.whereType<String>(),
         ],
+        devices: switch (model['devices']) {
+          final List<Object?> devices => devices.whereType<String>().toList(),
+          _ => null,
+        },
         package: _string(model['package']) ?? '',
         license: _license(model['license']),
         reason: _unavailability(model, ok: 'usable'),

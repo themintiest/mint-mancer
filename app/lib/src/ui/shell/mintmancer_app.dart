@@ -10,6 +10,7 @@ import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/incoming_files_cubit.dart';
 import 'package:mintmancer/src/state/job_queue_cubit.dart';
 import 'package:mintmancer/src/state/navigation_cubit.dart';
+import 'package:mintmancer/src/state/package_catalog_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
 import 'package:mintmancer/src/ui/shell/app_shell.dart';
@@ -18,15 +19,15 @@ import 'package:mintmancer/src/ui/shell/licenses.dart';
 
 /// Root widget of the MintMancer App.
 ///
-/// It owns [engineCubit], [jobQueueCubit], [settingsCubit] and
-/// [diagnosticsCubit]: it starts the Engine when shown, and stops it when the
-/// App exits or this widget goes
-/// away.
+/// It owns [engineCubit], [jobQueueCubit], [packageCatalogCubit],
+/// [settingsCubit] and [diagnosticsCubit]: it starts the Engine when shown,
+/// and stops it when the App exits or this widget goes away.
 class MintMancerApp extends StatefulWidget {
   const MintMancerApp({
     super.key,
     required this.engineCubit,
     required this.jobQueueCubit,
+    required this.packageCatalogCubit,
     required this.settingsCubit,
     required this.diagnosticsCubit,
   });
@@ -35,6 +36,10 @@ class MintMancerApp extends StatefulWidget {
 
   /// The Job queue, which runs Jobs on [engineCubit]'s Engine.
   final JobQueueCubit jobQueueCubit;
+
+  /// The Packages to download, which it installs with [engineCubit]'s Engine
+  /// stopped.
+  final PackageCatalogCubit packageCatalogCubit;
   final SettingsCubit settingsCubit;
   final DiagnosticsCubit diagnosticsCubit;
 
@@ -70,6 +75,7 @@ class _MintMancerAppState extends State<MintMancerApp> {
   void dispose() {
     _lifecycle.dispose();
     unawaited(widget.jobQueueCubit.close());
+    unawaited(widget.packageCatalogCubit.close());
     unawaited(widget.engineCubit.close());
     unawaited(_navigation.close());
     unawaited(_incomingFiles.close());
@@ -88,6 +94,7 @@ class _MintMancerAppState extends State<MintMancerApp> {
       providers: [
         BlocProvider.value(value: widget.engineCubit),
         BlocProvider.value(value: widget.jobQueueCubit),
+        BlocProvider.value(value: widget.packageCatalogCubit),
         BlocProvider.value(value: widget.settingsCubit),
         BlocProvider.value(value: widget.diagnosticsCubit),
         BlocProvider.value(value: _navigation),

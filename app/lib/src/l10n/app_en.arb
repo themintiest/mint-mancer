@@ -58,7 +58,7 @@
   "@deviceNoneUsable": {
     "description": "On the Device card when the Engine reported no usable Device at all."
   },
-  "cpuSlowNote": "MintMancer will use the processor (CPU), which is much slower: a Full HD image takes about 4 minutes.",
+  "cpuSlowNote": "MintMancer will use the processor (CPU), which is much slower: with the High quality Model, a Full HD image takes about 4 minutes.",
   "@cpuSlowNote": {
     "description": "On the Device card, after the reason no graphics card can be used: Jobs run on the processor (CPU), and roughly how long a 1920×1080 image takes there. Jobs are still allowed."
   },
@@ -72,7 +72,7 @@
       }
     }
   },
-  "cpuTimeEstimate": "On the processor (CPU), a Full HD image takes about 4 minutes.",
+  "cpuTimeEstimate": "On the processor (CPU), a Full HD image takes about 4 minutes with the High quality Model.",
   "@cpuTimeEstimate": {
     "description": "Roughly how long a 1920×1080 image takes on the CPU: on the Device card, and next to useCpuAction."
   },
@@ -121,6 +121,10 @@
         "example": "570.65"
       }
     }
+  },
+  "gpuReasonNoModel": "No installed Model can run on your graphics card.",
+  "@gpuReasonNoModel": {
+    "description": "On the Device card: the graphics card works, but the installed Models can't use it. Followed by cpuSlowNote."
   },
   "gpuReasonUnknown": "Your graphics card can’t be used.",
   "@gpuReasonUnknown": {
@@ -418,6 +422,14 @@
   "@upscaleHintStarting": {
     "description": "Hint under the disabled Upscale button while the Engine starts."
   },
+  "noModelForDeviceNotice": "No installed Model can run on the device you chose in Settings. Choose another device there.",
+  "@noModelForDeviceNotice": {
+    "description": "Card above the disabled Upscale button when the installed Models work, but none on the Device the user chose in Settings."
+  },
+  "openSettingsAction": "Open Settings",
+  "@openSettingsAction": {
+    "description": "Button on that card: opens the Settings page."
+  },
   "noModelNotice": "Upscaling isn’t available: MintMancer has no usable upscaling Model. Copy diagnostics and include them when you report the problem.",
   "@noModelNotice": {
     "description": "Card above the disabled Upscale button when the Engine reports no usable Model, for any reason."
@@ -590,6 +602,14 @@
   "@errorModelUnavailable": {
     "description": "The Job failed because the Engine can't use the Model the App chose (model_unavailable)."
   },
+  "errorModelDamaged": "This Model can’t be used right now. Its files may be damaged. Download it again on the Models page, or choose another Model. If it isn’t listed there, reinstall MintMancer.",
+  "@errorModelDamaged": {
+    "description": "The Job failed because the Engine can't use the Model (model_unavailable), in an App that can download Models."
+  },
+  "openModelsAction": "Open Models",
+  "@openModelsAction": {
+    "description": "Button on the error card when a Model can't be used: opens the Models page."
+  },
   "imageFormatPng": "PNG",
   "@imageFormatPng": {
     "description": "The PNG image format's name."
@@ -707,6 +727,204 @@
       "name": {
         "type": "String",
         "example": "beach.png"
+      }
+    }
+  },
+  "navModels": "Models",
+  "@navModels": {
+    "description": "Navigation rail label and title of the page that lists the installed Models and the ones to download."
+  },
+  "modelLabel": "Model",
+  "@modelLabel": {
+    "description": "Heading above the choice of the Model that upscales."
+  },
+  "modelNameQuality": "High quality",
+  "@modelNameQuality": {
+    "description": "The user-facing name of RealESRGAN_x4plus."
+  },
+  "modelNameFast": "Fast",
+  "@modelNameFast": {
+    "description": "The user-facing name of realesr-general-x4v3."
+  },
+  "modelHintQuality": "The most detail, but slow, above all on the processor (CPU).",
+  "@modelHintQuality": {
+    "description": "What RealESRGAN_x4plus is for."
+  },
+  "modelHintFast": "Much faster, with softer detail.",
+  "@modelHintFast": {
+    "description": "What realesr-general-x4v3 is for."
+  },
+  "modelSavedUnavailable": "The Model you chose can’t be used right now, so MintMancer uses this one.",
+  "@modelSavedUnavailable": {
+    "description": "Under the choice of the Model, when the one saved in the settings is missing or unusable."
+  },
+  "getMoreModels": "Get more Models",
+  "@getMoreModels": {
+    "description": "Link under the choice of the Model, to the Models page."
+  },
+  "installedModels": "Installed",
+  "@installedModels": {
+    "description": "Title of the list of installed Models."
+  },
+  "noInstalledModels": "No Model is installed.",
+  "@noInstalledModels": {
+    "description": "In place of the list of installed Models."
+  },
+  "modelUnusable": "Can’t be used right now.",
+  "@modelUnusable": {
+    "description": "Under an installed Model that the Engine reports as unusable."
+  },
+  "modelNotOnDevice": "Can’t run on the device upscaling uses now.",
+  "@modelNotOnDevice": {
+    "description": "Under an installed Model that works, but not on the graphics card or processor that Jobs run on."
+  },
+  "modelsEngineNotReady": "MintMancer’s engine isn’t ready yet.",
+  "@modelsEngineNotReady": {
+    "description": "On the Models page, in place of the installed Models, and in the dialog that confirms a download, while the Engine starts, restarts or has failed."
+  },
+  "moreModels": "More Models",
+  "@moreModels": {
+    "description": "Title of the part of the Models page with the Models to download."
+  },
+  "moreModelsPrivacy": "MintMancer goes online only when you ask it to here, to fetch the list and the Models you choose from GitHub. Your images never leave this computer.",
+  "@moreModelsPrivacy": {
+    "description": "Above the button that fetches the list of Models to download."
+  },
+  "findModels": "Find Models",
+  "@findModels": {
+    "description": "Button that fetches the list of Models to download."
+  },
+  "refreshModels": "Refresh the list",
+  "@refreshModels": {
+    "description": "Button that fetches the list of Models to download again."
+  },
+  "noModelsToDownload": "There are no Models to download yet.",
+  "@noModelsToDownload": {
+    "description": "The fetched list is empty."
+  },
+  "downloadAction": "Download…",
+  "@downloadAction": {
+    "description": "Button of a Model to download. It opens a dialog first."
+  },
+  "updateAction": "Update…",
+  "@updateAction": {
+    "description": "Button of a Model to download when an older version is installed. It opens a dialog first."
+  },
+  "modelInstalled": "Installed",
+  "@modelInstalled": {
+    "description": "In place of the Download button."
+  },
+  "modelNeedsNewerApp": "Needs a newer version of MintMancer.",
+  "@modelNeedsNewerApp": {
+    "description": "Under a Model to download that this App is too old for."
+  },
+  "downloadAgainAction": "Download again…",
+  "@downloadAgainAction": {
+    "description": "Button under a Model to download that is installed already, to repair it. It opens a dialog first."
+  },
+  "modelRuntimeUnavailable": "Can’t run on this computer.",
+  "@modelRuntimeUnavailable": {
+    "description": "Under a Model to download when no Runtime it needs works."
+  },
+  "downloadDialogTitle": "Download the Model “{name}”?",
+  "@downloadDialogTitle": {
+    "description": "Title of the dialog before a Model is downloaded.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Fast"
+      }
+    }
+  },
+  "downloadDialogFacts": "Download size: {size}. License: {license}.",
+  "@downloadDialogFacts": {
+    "description": "In the dialog before a Model is downloaded, above the text of its license. {license} is an SPDX identifier.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "4.5 MB"
+      },
+      "license": {
+        "type": "String",
+        "example": "BSD-3-Clause"
+      }
+    }
+  },
+  "downloadConfirm": "Download",
+  "@downloadConfirm": {
+    "description": "Starts the download, in the dialog before it."
+  },
+  "downloadProgress": "{received} of {size}",
+  "@downloadProgress": {
+    "description": "How much of a Model is downloaded.",
+    "placeholders": {
+      "received": {
+        "type": "String",
+        "example": "1.2 MB"
+      },
+      "size": {
+        "type": "String",
+        "example": "4.5 MB"
+      }
+    }
+  },
+  "modelInstalling": "Installing… A running upscale finishes first.",
+  "@modelInstalling": {
+    "description": "Under a Model that is downloaded and being installed."
+  },
+  "packageErrorNoConnection": "MintMancer couldn’t connect. Check your internet connection and try again.",
+  "@packageErrorNoConnection": {
+    "description": "A download failed: the server couldn't be reached, or the connection broke."
+  },
+  "packageErrorServer": "The file isn’t available right now. Try again later.",
+  "@packageErrorServer": {
+    "description": "A download failed: the server doesn't have the file, or refused it."
+  },
+  "packageErrorDamaged": "The download was damaged, so it was deleted. Try again.",
+  "@packageErrorDamaged": {
+    "description": "A download failed: its size or checksum is wrong."
+  },
+  "packageErrorUntrusted": "MintMancer couldn’t confirm that this comes from its makers, so it wasn’t used.",
+  "@packageErrorUntrusted": {
+    "description": "The Catalog or a Package has no valid signature by a trusted key, or isn't what was asked for."
+  },
+  "packageErrorOutdated": "The list of Models is older than the one you had before, so it wasn’t used. Try again later.",
+  "@packageErrorOutdated": {
+    "description": "The Catalog is older than the last one the App accepted."
+  },
+  "packageErrorExpired": "The list of Models has expired. Check that this computer’s date is right, or try again later.",
+  "@packageErrorExpired": {
+    "description": "The Catalog is past its expiry date, or the computer's clock is wrong."
+  },
+  "packageErrorNeedsNewerApp": "This needs a newer version of MintMancer.",
+  "@packageErrorNeedsNewerApp": {
+    "description": "The Catalog or a Package is of a format this App doesn't know."
+  },
+  "packageErrorDiskFull": "There isn’t enough free space on the drive. Free some up and try again.",
+  "@packageErrorDiskFull": {
+    "description": "A Package couldn't be downloaded or installed: the drive is full."
+  },
+  "packageErrorCantWrite": "MintMancer couldn’t save the files. Another program may be using them. Try again.",
+  "@packageErrorCantWrite": {
+    "description": "A Package couldn't be installed: a file couldn't be written or moved."
+  },
+  "sizeMegabytes": "{size} MB",
+  "@sizeMegabytes": {
+    "description": "A file's size in megabytes.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "4.5"
+      }
+    }
+  },
+  "sizeGigabytes": "{size} GB",
+  "@sizeGigabytes": {
+    "description": "A file's size in gigabytes.",
+    "placeholders": {
+      "size": {
+        "type": "String",
+        "example": "4.5"
       }
     }
   }

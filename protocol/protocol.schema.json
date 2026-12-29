@@ -307,6 +307,12 @@
           "items": { "type": "string", "minLength": 1 }
         },
         "native_scale": { "type": "integer", "minimum": 1 },
+        "devices": {
+          "description": "The ids of the usable Devices it can run on: those that one of the available Runtimes with weights for it can use. Only on a usable Model, and empty when it can run on none.",
+          "type": "array",
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
         "content_type": {
           "description": "What the Model is trained for, for example `photo` or `anime`.",
           "type": "string",
@@ -548,7 +554,7 @@
           "additionalProperties": false
         },
         {
-          "description": "The Model named isn't installed or isn't usable (see `models` in `engine.hello`), or its weights file doesn't match the checksum in its Model package's manifest, which the Engine checks before loading the Model. No output was written.",
+          "description": "The Model named isn't installed or isn't usable (see `models` in `engine.hello`), or its weights file can't be read or doesn't match the checksum in its Model package's manifest, which the Engine checks before loading the Model. No output was written.",
           "type": "object",
           "properties": {
             "code": { "const": "model_unavailable" },

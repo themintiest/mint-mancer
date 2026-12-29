@@ -69,6 +69,7 @@ class Model {
     required this.id,
     required this.architecture,
     required this.runtimes,
+    this.devices,
     this.package = '',
     this.license,
     this.reason,
@@ -81,6 +82,10 @@ class Model {
   /// preference.
   final List<String> runtimes;
 
+  /// The ids of the usable Devices it can run on; null when the Engine
+  /// didn't say.
+  final List<String>? devices;
+
   /// The id of its Model package.
   final String package;
 
@@ -91,6 +96,11 @@ class Model {
   final Unavailability? reason;
 
   bool get usable => reason == null;
+
+  /// Whether it can run a Job on [device]; with none, whether it is usable at
+  /// all.
+  bool runsOn(Device? device) =>
+      usable && (device == null || (devices?.contains(device.id) ?? true));
 }
 
 /// A Runtime the Engine supports, and whether it works on this machine.

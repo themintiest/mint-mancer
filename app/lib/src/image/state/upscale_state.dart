@@ -213,6 +213,7 @@ class UpscaleState {
     this.phase = const UpscaleIdle(),
     this.errorCode,
     this.gpuOutOfMemory = false,
+    this.modelFailed = false,
   });
 
   final ChosenImage? image;
@@ -228,6 +229,10 @@ class UpscaleState {
   /// Whether [errorCode] says that a Job ran out of memory on a GPU, so that
   /// the CPU may still manage it.
   final bool gpuOutOfMemory;
+
+  /// Whether [errorCode] says that the Engine couldn't use the Model it was
+  /// given, so that downloading that Model again may help.
+  final bool modelFailed;
 
   /// The output size at the Target scale, or null without a readable image.
   ({int width, int height})? get resultSize => switch (image?.facts) {
@@ -318,7 +323,7 @@ class UpscaleState {
       phase is UpscaleIdle && image?.facts != null && sizeCheck is SizeFits;
 
   /// A copy with the given changes. A new [errorCode] replaces
-  /// [gpuOutOfMemory] too.
+  /// [gpuOutOfMemory] and [modelFailed] too.
   UpscaleState copyWith({
     ChosenImage? image,
     int? targetScale,
@@ -326,6 +331,7 @@ class UpscaleState {
     UpscalePhase? phase,
     String? Function()? errorCode,
     bool gpuOutOfMemory = false,
+    bool modelFailed = false,
   }) => UpscaleState(
     image: image ?? this.image,
     targetScale: targetScale ?? this.targetScale,
@@ -333,5 +339,6 @@ class UpscaleState {
     phase: phase ?? this.phase,
     errorCode: errorCode == null ? this.errorCode : errorCode(),
     gpuOutOfMemory: errorCode == null ? this.gpuOutOfMemory : gpuOutOfMemory,
+    modelFailed: errorCode == null ? this.modelFailed : modelFailed,
   );
 }

@@ -18,16 +18,7 @@
       "description": "The Package's version. It equals the name of the Package's folder.",
       "$ref": "#/$defs/Version"
     },
-    "compatible_engine": {
-      "description": "The core Engine versions this Package works with: from `min` (inclusive) up to `below` (exclusive). Without `below`, every version from `min` on.",
-      "type": "object",
-      "properties": {
-        "min": { "$ref": "#/$defs/Version" },
-        "below": { "$ref": "#/$defs/Version" }
-      },
-      "required": ["min"],
-      "additionalProperties": false
-    },
+    "compatible_engine": { "$ref": "#/$defs/CompatibleEngine" },
     "license": {
       "description": "The license of the Package as a whole.",
       "$ref": "#/$defs/License"
@@ -88,6 +79,16 @@
       "description": "Dot-separated numbers, compared number by number, for example `0.1.0`.",
       "type": "string",
       "pattern": "^[0-9]+(\\.[0-9]+)*$"
+    },
+    "CompatibleEngine": {
+      "description": "The core Engine versions this Package works with: from `min` (inclusive) up to `below` (exclusive). Without `below`, every version from `min` on.",
+      "type": "object",
+      "properties": {
+        "min": { "$ref": "#/$defs/Version" },
+        "below": { "$ref": "#/$defs/Version" }
+      },
+      "required": ["min"],
+      "additionalProperties": false
     },
     "RelativePath": {
       "description": "A path inside the Package's folder, with forward slashes: not absolute, no drive, no backslash, no `.` or `..` part.",
