@@ -29,6 +29,9 @@ const outOfMemoryCode = 'out_of_memory';
 /// The largest output side, in pixels, the App lets a Job produce.
 const maxOutputSide = 16384;
 
+/// The largest side of a WebP image, in pixels: the format holds no more.
+const maxWebpSide = 16383;
+
 /// The format of the upscaled image.
 enum OutputFormat {
   /// PNG, whatever the input's format.
@@ -54,7 +57,8 @@ class ChosenImage {
   final ImageFacts? facts;
 }
 
-/// The outcome of checking the output size against [maxOutputSide].
+/// The outcome of checking the output size against [maxOutputSide] and
+/// [maxWebpSide].
 sealed class SizeCheck {
   const SizeCheck();
 }
@@ -87,6 +91,16 @@ final class SizeTooLarge extends SizeCheck {
   const SizeTooLarge({required this.width, required this.height});
 
   /// The input's size.
+  final int width;
+  final int height;
+}
+
+/// The output is within [maxOutputSide], but over [maxWebpSide], and it would
+/// be written as WebP. As PNG it fits.
+final class SizeTooLargeForWebp extends SizeCheck {
+  const SizeTooLargeForWebp({required this.width, required this.height});
+
+  /// The output's size.
   final int width;
   final int height;
 }
@@ -224,9 +238,19 @@ class UpscaleState {
   SizeCheck get sizeCheck {
     final facts = image?.facts;
     if (facts == null) return const SizeFits();
-    bool fits(int scale) =>
-        math.max(facts.width, facts.height) * scale <= maxOutputSide;
-    if (fits(targetScale)) return const SizeFits();
+    final longSide = math.max(facts.width, facts.height);
+    bool fits(int scale) => longSide * scale <= maxOutputSide;
+    if (fits(targetScale)) {
+      final asWebp =
+          outputFormat == OutputFormat.sameAsInput &&
+          facts.format == ImageFormat.webp;
+      return asWebp && longSide * targetScale > maxWebpSide
+          ? SizeTooLargeForWebp(
+              width: facts.width * targetScale,
+              height: facts.height * targetScale,
+            )
+          : const SizeFits();
+    }
     final smaller = targetScales.reversed.where(fits).firstOrNull;
     if (smaller == null) {
       return SizeTooLarge(width: facts.width, height: facts.height);

@@ -90,6 +90,43 @@ void main() {
   String zoomPercent(WidgetTester tester) =>
       tester.widget<Text>(find.byKey(const ValueKey('zoom-percent'))).data!;
 
+  /// The top left pixel of the image shown by the [Image] in [within], as
+  /// 0xRRGGBBAA, once it has been read.
+  Future<int> shownPixel(WidgetTester tester, Finder within) async {
+    final raw = find.descendant(of: within, matching: find.byType(RawImage));
+    await pumpUntil(
+      tester,
+      () => tester.widget<RawImage>(raw).image != null,
+      reason: 'the image was never read',
+    );
+    final data = await tester.runAsync(
+      () => tester.widget<RawImage>(raw).image!.toByteData(),
+    );
+    return data!.getUint32(0);
+  }
+
+  testWidgets('an image edited since it was last chosen is read again', (
+    tester,
+  ) async {
+    await pumpEnglishApp(tester);
+    final chosen = find.byKey(const ValueKey('chosen-image'));
+    final path = images.realPng('photo.png', 8, 8, (_, _) => red);
+    await dropFiles(tester, [path]);
+    expect(await shownPixel(tester, chosen), red);
+
+    images.realPng('photo.png', 8, 8, (_, _) => blue);
+    await dropFiles(tester, [path]);
+    await tapText(tester, 'Replace');
+
+    expect(await shownPixel(tester, chosen), blue);
+    await tester.tap(upscaleButton());
+    await tester.pumpAndSettle();
+    engine.succeed();
+    await tester.pumpAndSettle();
+    final before = find.byKey(const ValueKey('preview-before'));
+    expect(await shownPixel(tester, before), blue);
+  });
+
   group('the Preview', () {
     testWidgets('compares the original with the Preview copy', (tester) async {
       await pumpEnglishApp(tester);
@@ -963,6 +1000,19 @@ void main() {
       expect(find.text('Close MintMancer?'), findsOneWidget);
       await tapText(tester, 'Cancel');
       expect(await exit, ui.AppExitResponse.cancel);
+      expect(File(outputPath()).existsSync(), isTrue);
+    });
+
+    testWidgets('Close on the reinstall screen lets the App ask first', (
+      tester,
+    ) async {
+      await finishJobThenNeedReinstall(tester);
+
+      // The test's Windows refuses a close that can be refused, and fails the
+      // test on one that can't.
+      await tapText(tester, 'Close');
+
+      expect(tester.takeException(), isNull);
       expect(File(outputPath()).existsSync(), isTrue);
     });
 
