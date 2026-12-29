@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://mintmancer.invalid/catalog.schema.json",
+  "title": "MintMancer Catalog and signatures",
+  "description": "What the App downloads, and how it is signed. `SignedCatalog` is the published `catalog.json`, which holds a `Catalog`. `PackageSignatures` is the `package.sig.json` inside a Package file. The publishing script and the App both validate against this schema in their tests. The App ignores properties it doesn't know, so that a later Catalog of the same `schema_version` can say more.",
+  "$ref": "#/$defs/SignedCatalog",
+  "$defs": {
+    "SignedCatalog": {
+      "type": "object",
+      "properties": {
+        "format": { "const": 1 },
+        "catalog": {
+          "description": "The Catalog, a `Catalog` as UTF-8 JSON, in base64. What is signed is `mintmancer-catalog-v1`, a line feed, and those bytes as they are, so no canonical form of JSON is needed.",
+          "$ref": "#/$defs/Base64"
+        },
+        "signatures": { "$ref": "#/$defs/Signatures" }
+      },
+      "required": ["format", "catalog", "signatures"],
+      "additionalProperties": false
+    },
+    "PackageSignatures": {
+      "description": "The signatures of a Package file, over its manifest, which lists the SHA-256 of every other file: what is signed is `mintmancer-package-v1`, a line feed, and the bytes of `package.json`.",
+      "type": "object",
+      "properties": {
+        "format": { "const": 1 },
+        "signatures": { "$ref": "#/$defs/Signatures" }
+      },
+      "required": ["format", "signatures"],
+      "additionalProperties": false
+    },
+    "Signatures": {
+      "description": "One or more signatures of the same bytes. One valid signature by a key the App trusts is enough; those of other keys or algorithms are skipped, so that a key or an algorithm can be replaced while older Apps still accept the old one.",
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "properties": {
+          "key_id": {
+            "description": "The first 16 hexadecimal digits of the SHA-256 of the raw public key.",
+            "type": "string",
+            "pattern": "^[0-9a-f]{16}$"
+          },
+          "algorithm": { "description": "`ed25519` today.", "type": "string", "pattern": "^[a-z0-9-]+$" },
+          "signature": { "$ref": "#/$defs/Base64" }
+        },
+        "required": ["key_id", "algorithm", "signature"],
+        "additionalProperties": false
+      }
+    },
+    "Catalog": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "description": "Raised only for a change that an older App would misread. An App refuses a Catalog with a higher one than it knows.",
+          "const": 1
+        },
+        "version": {
+          "description": "Only ever increases. The App refuses a Catalog older than the last one it accepted.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "expires": {
+          "description": "When the App stops accepting this Catalog, in UTC. Installed Packages keep working.",
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+        },
+        "redirect_hosts": {
+          "description": "The hosts that a download listed here may be redirected to, besides its own.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "packages": { "type": "array", "items": { "$ref": "#/$defs/Entry" } }
+      },
+      "required": ["schema_version", "version", "expires", "redirect_hosts", "packages"],
+      "additionalProperties": false
+    },
+    "Entry": {
+      "description": "One version of one Package. The App leaves out an entry whose `kind` it can't install.",
+      "type": "object",
+      "properties": {
+        "id": { "$ref": "package.schema.json#/$defs/PackageId" },
+        "version": { "$ref": "package.schema.json#/$defs/Version" },
+        "kind": { "enum": ["model", "runtime"] },
+        "min_app_version": {
+          "description": "The oldest App that can use it.",
+          "$ref": "package.schema.json#/$defs/Version"
+        },
+        "runtimes": {
+          "description": "The Runtimes it can use: at least one must be available.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "package.schema.json#/$defs/Name" }
+        },
+        "models": {
+          "description": "The ids of the Models it adds.",
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "summary": {
+          "description": "What it is for, in one sentence, by language code. `en` is always there. The one user-facing text that doesn't come from the App, since a Model can be published after it.",
+          "type": "object",
+          "properties": { "en": { "type": "string", "minLength": 1 } },
+          "required": ["en"],
+          "additionalProperties": { "type": "string", "minLength": 1 }
+        },
+        "file": {
+          "description": "The Package file: a zip that holds `package.json`, `package.sig.json` and every file the manifest lists.",
+          "$ref": "#/$defs/Download"
+        },
+        "unpacked_size": {
+          "description": "The size of the installed Package, in bytes.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "license": {
+          "type": "object",
+          "properties": {
+            "id": { "description": "An SPDX license expression.", "type": "string", "minLength": 1 },
+            "text": {
+              "description": "The texts of the Package's license files, in the order of its manifest, one after another, to read before downloading it. The App refuses to install a Package whose license files don't add up to the same SHA-256.",
+              "$ref": "#/$defs/Download"
+            }
+          },
+          "required": ["id", "text"],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "kind",
+        "min_app_version",
+        "runtimes",
+        "models",
+        "summary",
+        "file",
+        "unpacked_size",
+        "license"
+      ],
+      "additionalProperties": false
+    },
+    "Download": {
+      "type": "object",
+      "properties": {
+        "url": { "type": "string", "pattern": "^https://" },
+        "size": { "description": "In bytes.", "type": "integer", "minimum": 1 },
+        "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      },
+      "required": ["url", "size", "sha256"],
+      "additionalProperties": false
+    },
+    "Base64": { "type": "string", "pattern": "^[A-Za-z0-9+/]+={0,2}$" }
+  }
+}

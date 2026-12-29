@@ -57,6 +57,43 @@ The core Engine runs with no Runtime and no Model installed. It finds Models in 
 
 The Engine has no development mode: discovery, Runtime checks and the registry work the same with these as with installed Packages.
 
+## Publishing Packages
+
+The App downloads Packages that `scripts/publish_packages.py` packs and signs with Ed25519. A Package's signature covers its manifest, which lists the SHA-256 of every file; the Catalog, the signed list of what can be downloaded, gives the SHA-256 of each Package file. Formats are in `protocol/catalog.schema.json`. The App accepts either when one of its signatures is by a key in `app/lib/src/services/trusted_keys.dart`, and turns downloading off while that list is empty. Signatures are checked when a Package is installed, never afterwards, so installed Packages keep working when a key is replaced.
+
+The script runs on the maintainer's machine only: private keys stay out of the repository, CI and every online service.
+
+1. **Once, make two keys**, the one to sign with and a spare that takes over if the first is lost. Keep each, with its password, in its own safe place away from this machine as well. Add both public keys, which the command prints, to `trusted_keys.dart`:
+
+   ```sh
+   uv run --script scripts/publish_packages.py new-key --out <folder outside the repository>/packages-1.pem
+   uv run --script scripts/publish_packages.py new-key --out <folder outside the repository>/packages-2.pem
+   ```
+
+2. **For each new version of a Package**, build it, describe it in `scripts/catalog_listing.json`, and pack it into `engine/dist/packages/`:
+
+   ```sh
+   uv run python scripts/build_model_packages.py --runtimes ncnn --package realesr-general-x4v3
+   uv run --script scripts/publish_packages.py pack --key <key file> --package realesr-general-x4v3
+   ```
+
+3. **Write the Catalog**. It lists every Package file in `engine/dist/packages/`, so keep there exactly the versions to offer:
+
+   ```sh
+   uv run --script scripts/publish_packages.py catalog --key <key file>
+   ```
+
+4. **Upload to `themintiest/mint-mancer-packages`** (GitHub Releases): the Package file to a new release of its own, tagged `<id>-<version>`, whose files never change; then the license texts and, last, the Catalog to the release tagged `catalog`, the only one whose files are replaced:
+
+   ```sh
+   gh release create realesr-general-x4v3-1.0.0 dist/packages/realesr-general-x4v3-1.0.0.zip --repo themintiest/mint-mancer-packages
+   gh release upload catalog dist/packages/*.licenses.txt dist/packages/catalog.json --clobber --repo themintiest/mint-mancer-packages
+   ```
+
+The Catalog expires after a year (`--days`), and then the App refuses it: repeat steps 3 and 4's second command before that. To replace a key, release an App that trusts both, sign with both (`--key` twice), and remove the old one in a later release.
+
+To try it in a debug build of the App, sign with a throwaway key, give `catalog` the `--base-url` of an HTTPS server on this machine, and see "Downloading Models" in `app/CLAUDE.md`.
+
 ## Layout
 
 Code lives in `src/mintmancer_engine/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. Use absolute imports (`from mintmancer_engine.image_upscaling import ...`); the import-boundary test rejects relative ones. Code goes in files named for what they contain, and each `__init__.py` only lists the module's public names; see `.claude/rules/code-organization.md`.
