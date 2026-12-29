@@ -85,6 +85,10 @@
           "description": "The oldest App that can use it.",
           "$ref": "package.schema.json#/$defs/Version"
         },
+        "compatible_engine": {
+          "description": "The same as in its manifest, so that the App can tell before the download whether its Engine can use it.",
+          "$ref": "package.schema.json#/$defs/CompatibleEngine"
+        },
         "runtimes": {
           "description": "The Runtimes it can use: at least one must be available.",
           "type": "array",
@@ -130,6 +134,7 @@
         "version",
         "kind",
         "min_app_version",
+        "compatible_engine",
         "runtimes",
         "models",
         "summary",

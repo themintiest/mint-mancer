@@ -15,7 +15,8 @@ import 'package:mintmancer/src/state/settings_cubit.dart';
 /// and runs and cancels them through [EngineSupervisor].
 ///
 /// The queue chooses the Model and the Device for each Job when it starts,
-/// both as chosen in [SettingsCubit]'s settings when they are usable. A Job
+/// both as chosen in [SettingsCubit]'s settings when they are usable, and the
+/// Model among those that run on the Device. A Job
 /// that asks for the CPU ([JobSpec.onCpu]) gets it.
 ///
 /// It owns the working folder: a finished Job's output stays there until the
@@ -130,7 +131,7 @@ class JobQueueCubit extends Cubit<JobQueueState> {
     final JobOutcome outcome;
     try {
       final model = engine
-          .modelChoice(_settings.state.models[job.spec.task])
+          .modelChoice(_settings.state.models[job.spec.task], device)
           .model;
       outcome = model == null || device == null
           // The last usable Model can go away while the Job is queued.

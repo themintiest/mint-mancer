@@ -4,6 +4,7 @@ import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/package_catalog_cubit.dart';
 import 'package:mintmancer/src/state/package_catalog_state.dart';
+import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/ui/shell/download_dialog.dart';
 import 'package:mintmancer/src/ui/shell/file_sizes.dart';
 import 'package:mintmancer/src/ui/shell/model_names.dart';
@@ -44,6 +45,9 @@ class _InstalledModels extends StatelessWidget {
     final l10n = AppLocalizations.of(context);
     final engine = context.watch<EngineCubit>().state;
     if (engine is! EngineReady) return Text(l10n.modelsEngineNotReady);
+    final device = engine
+        .deviceChoice(context.watch<SettingsCubit>().state.device)
+        .device;
     if (engine.models.isEmpty) return Text(l10n.noInstalledModels);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -54,7 +58,11 @@ class _InstalledModels extends StatelessWidget {
             name: modelName(l10n, model.id),
             id: model.id,
             description: modelHint(l10n, model.id),
-            problem: model.usable ? null : l10n.modelUnusable,
+            problem: model.runsOn(device)
+                ? null
+                : model.usable
+                ? l10n.modelNotOnDevice
+                : l10n.modelUnusable,
           ),
       ],
     );
@@ -155,6 +163,7 @@ class _CatalogEntryView extends StatelessWidget {
                           l10n.modelNeedsNewerApp,
                         CatalogEntryStatus.runtimeUnavailable =>
                           l10n.modelRuntimeUnavailable,
+                        CatalogEntryStatus.forOlderApp => l10n.modelForOlderApp,
                         _ => null,
                       },
               ),
@@ -168,13 +177,23 @@ class _CatalogEntryView extends StatelessWidget {
                     ? () => confirmDownload(context, entry, name)
                     : null,
                 child: Text(switch (status) {
-                  CatalogEntryStatus.installed => l10n.modelInstalled,
+                  CatalogEntryStatus.installed ||
+                  CatalogEntryStatus.newerInstalled => l10n.modelInstalled,
                   CatalogEntryStatus.updatable => l10n.updateAction,
                   _ => l10n.downloadAction,
                 }),
               ),
           ],
         ),
+        // Repairs an installed Model whose files were damaged since.
+        if (activity == null && status == CatalogEntryStatus.installed)
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton(
+              onPressed: () => confirmDownload(context, entry, name),
+              child: Text(l10n.downloadAgainAction),
+            ),
+          ),
         if (activity != null && activity.id == entry.id) _Progress(activity),
       ],
     );

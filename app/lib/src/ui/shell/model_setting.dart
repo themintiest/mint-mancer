@@ -11,7 +11,7 @@ import 'package:mintmancer/src/ui/shell/model_names.dart';
 /// side panel, with the gap below it.
 ///
 /// It takes no room while there is nothing to choose or to say: with one
-/// usable Model, in an App that can't download more.
+/// Model that runs on the Device Jobs use, in an App that can't download more.
 class ModelSetting extends StatelessWidget {
   const ModelSetting({super.key, required this.task, required this.enabled});
 
@@ -29,9 +29,12 @@ class ModelSetting extends StatelessWidget {
     final settings = context.watch<SettingsCubit>();
     final canDownload = context.read<PackageCatalogCubit>().enabled;
     if (engine is! EngineReady) return const SizedBox.shrink();
-    final choice = engine.modelChoice(settings.state.models[task]);
+    final device = engine.deviceChoice(settings.state.device).device;
+    final choice = engine.modelChoice(settings.state.models[task], device);
     final model = choice.model;
-    final usable = engine.models.where((model) => model.usable).toList();
+    final usable = engine.models
+        .where((model) => model.runsOn(device))
+        .toList();
     if (model == null ||
         usable.length == 1 && !choice.savedUnavailable && !canDownload) {
       return const SizedBox.shrink();

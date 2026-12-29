@@ -128,6 +128,52 @@ void main() {
     expect(app.leftovers, isEmpty);
   });
 
+  testWidgets('an update keeps the older version while another copy of the App '
+      'runs', (tester) async {
+    final app = await ModelDownload.start(tester);
+    Directory('${app.packages.path}/$fastModelId/1.0.0')
+        .createSync(recursive: true);
+    final other = Directory('${app.work.path}/session-1')
+      ..createSync(recursive: true);
+    final lock = File('${other.path}/.lock').openSync(mode: FileMode.write)
+      ..lockSync();
+    addTearDown(lock.closeSync);
+    await app.publish((s) => s.publish([TestPackage(s, version: '1.1.0')]));
+    await app.openModels();
+    await app.tap(find.text('Find Models'));
+    await app.waitFor(find.text('Update…'));
+    await app.tap(find.text('Update…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    await app.tap(find.widgetWithText(FilledButton, 'Download'));
+    await app.waitForInstalled();
+
+    expect(app.installed, ['1.0.0', '1.1.0']);
+  });
+
+  testWidgets('an installed Model can be downloaded again to repair it', (
+    tester,
+  ) async {
+    final app = await ModelDownload.start(tester);
+    await app.publish((s) => s.publish([TestPackage(s)]));
+    await app.openModels();
+    await app.download();
+    await app.waitForInstalled();
+    final weights = File(
+      '${app.packages.path}/$fastModelId/1.0.0/weights.param',
+    );
+    final good = weights.readAsStringSync();
+    weights.writeAsStringSync('damaged');
+
+    await app.tap(find.text('Download again…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    await app.tap(find.widgetWithText(FilledButton, 'Download'));
+    await app.waitFor(find.byType(LinearProgressIndicator));
+    await app.waitFor(find.text('Download again…'));
+
+    expect(weights.readAsStringSync(), good);
+    expect(app.leftovers, isEmpty);
+  });
+
   testWidgets('what an earlier session left behind is deleted', (tester) async {
     final app = await ModelDownload.start(tester);
     final stale = Directory('${app.folder.path}/mintmancer-downloads/session-1')
@@ -444,6 +490,18 @@ void main() {
       ({'min_app_version': '99.0.0'}, 'Needs a newer version of MintMancer.'),
       (
         {
+          'compatible_engine': {'min': '9.0.0'},
+        },
+        'Needs a newer version of MintMancer.',
+      ),
+      (
+        {
+          'compatible_engine': {'min': '0.0.1', 'below': '0.1.0'},
+        },
+        'Made for an older version of MintMancer.',
+      ),
+      (
+        {
           'runtimes': ['torch'],
         },
         'Can’t run on this computer.',
@@ -520,6 +578,14 @@ void main() {
     ) {
       final package = TestPackage(s);
       package.manifest['compatible_engine'] = {'min': '9.0.0'};
+      return s.publish([package]);
+    });
+    refuses('when it is for an older Engine', 'an older version of', (s) {
+      final package = TestPackage(s);
+      package.manifest['compatible_engine'] = {
+        'min': '0.0.1',
+        'below': '0.1.0',
+      };
       return s.publish([package]);
     });
     refuses('when its license is not the one shown', 'comes from its makers', (

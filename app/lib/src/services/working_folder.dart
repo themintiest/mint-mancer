@@ -33,6 +33,10 @@ class WorkingFolder {
     return '${part.path}$_separator$jobId.$extension';
   }
 
+  /// Whether another copy of the App is running: each holds its part of the
+  /// folder from its start.
+  bool get anotherCopyRuns => _sessions.heldByAnotherCopy;
+
   /// Claims this App's part of the folder, and deletes whatever is there that
   /// no running copy of the App holds: what earlier sessions left.
   void removeLeftovers() {

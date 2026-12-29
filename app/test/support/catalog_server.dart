@@ -98,6 +98,7 @@ class TestPackage {
         'version': version,
         'kind': 'model',
         'min_app_version': '1.0.0',
+        'compatible_engine': {'min': '0.1.0'},
         'runtimes': ['ncnn'],
         'models': ['realesr-general-x4v3'],
         'summary': {

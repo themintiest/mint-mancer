@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
+import 'package:mintmancer/src/services/compatible_engine.dart';
 import 'package:mintmancer/src/services/package_failure.dart';
 import 'package:mintmancer/src/services/package_manifests.dart';
 import 'package:mintmancer/src/services/package_signatures.dart';
@@ -77,6 +78,7 @@ Future<void> unpackPackage(
       } finally {
         output.closeSync();
       }
+      _flush(target);
       if (await sha256OfFile(target) != checksum) {
         throw PackageException(
           PackageFailure.damaged,
@@ -92,6 +94,18 @@ Future<void> unpackPackage(
     throw PackageException(PackageFailure.damaged, '$e');
   } finally {
     input.closeSync();
+  }
+}
+
+/// Has Windows write [file] to the drive now, so that a power cut after the
+/// install can't leave a Package whose manifest is there but whose files
+/// aren't.
+void _flush(File file) {
+  final open = file.openSync(mode: FileMode.append);
+  try {
+    open.flushSync();
+  } finally {
+    open.closeSync();
   }
 }
 
@@ -141,17 +155,20 @@ Map<String, Object?> _checkedManifest(
       "the manifest isn't the chosen Package's",
     );
   }
-  final (min, below) = switch (manifest['compatible_engine']) {
-    {'min': final String min, 'below': final String below} => (min, below),
-    {'min': final String min} => (min, null),
-    _ => (null, null),
-  };
-  if (min == null ||
-      compareVersions(expected.engineVersion, min) < 0 ||
-      below != null && compareVersions(expected.engineVersion, below) >= 0) {
-    throw PackageException(
+  final engines = CompatibleEngine.fromJson(manifest['compatible_engine']);
+  final failure = switch (engines) {
+    null => PackageFailure.untrusted,
+    _ when engines.needsNewer(expected.engineVersion) =>
       PackageFailure.needsNewerApp,
-      'made for Engine $min up to $below, not ${expected.engineVersion}',
+    _ when engines.needsOlder(expected.engineVersion) =>
+      PackageFailure.forOlderApp,
+    _ => null,
+  };
+  if (failure != null) {
+    throw PackageException(
+      failure,
+      'made for Engine ${engines?.min} up to ${engines?.below}, not '
+      '${expected.engineVersion}',
     );
   }
   return manifest;

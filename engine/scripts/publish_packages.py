@@ -221,6 +221,7 @@ def catalog_entry(path: Path, base_url: str, listing: dict[str, Any]) -> dict[st
         "version": manifest["version"],
         "kind": manifest["kind"],
         "min_app_version": listed["min_app_version"],
+        "compatible_engine": manifest["compatible_engine"],
         "runtimes": sorted(runtimes),
         "models": [model["id"] for model in models],
         "summary": listed["summary"],

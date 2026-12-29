@@ -33,19 +33,20 @@ Future<void> main() async {
     CatalogSource.ofThisApp(),
     acceptedFile: CatalogService.defaultAcceptedFile(),
   );
+  final workingFolder = WorkingFolder(WorkingFolder.defaultDirectory());
   runApp(
     MintMancerApp(
       engineCubit: engineCubit,
       jobQueueCubit: JobQueueCubit(
         engineCubit,
         supervisor,
-        WorkingFolder(WorkingFolder.defaultDirectory()),
+        workingFolder,
         settingsCubit,
       ),
       packageCatalogCubit: PackageCatalogCubit(
         engineCubit,
         catalogService,
-        PackageInstaller(supervisor, catalogService),
+        PackageInstaller(supervisor, catalogService, workingFolder),
       ),
       settingsCubit: settingsCubit,
       diagnosticsCubit: DiagnosticsCubit(diagnostics, engineCubit),

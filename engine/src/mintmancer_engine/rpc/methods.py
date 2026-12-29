@@ -39,7 +39,7 @@ def hello(
         "devices": [_device_json(device) for device in availability.devices],
         "packages": [_package_json(package) for package in availability.packages],
         "runtimes": [_runtime_json(runtime) for runtime in availability.runtimes],
-        "models": [_model_json(model) for model in availability.models],
+        "models": [_model_json(m, availability.devices_for(m.id)) for m in availability.models],
         "tasks": [
             {"id": task_id, "media_type": task.media_type} for task_id, task in TASKS.items()
         ],
@@ -114,7 +114,7 @@ def _runtime_json(runtime: RuntimeStatus) -> Json:
     return _with_reason({"id": runtime.id}, runtime.reason, "available", "unavailable")
 
 
-def _model_json(status: ModelStatus) -> Json:
+def _model_json(status: ModelStatus, devices: list[str]) -> Json:
     message: Json = {
         "id": status.id,
         "architecture": status.architecture,
@@ -124,6 +124,8 @@ def _model_json(status: ModelStatus) -> Json:
         "package": status.package,
         "license": _license_json(status.license),
     }
+    if status.reason is None:
+        message["devices"] = devices
     return _with_reason(message, status.reason, "usable", "unusable")
 
 

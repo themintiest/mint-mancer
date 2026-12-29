@@ -141,6 +141,10 @@ class Availability:
         )
         return status.runnable[candidates[0]] if candidates else None
 
+    def devices_for(self, model_id: str) -> list[str]:
+        """The ids of the Devices that the Model with this id can run on."""
+        return [s.device.id for s in self.devices if self.model_for(model_id, s) is not None]
+
 
 def check_availability(installed: Sequence[InstalledPackage]) -> Availability:
     """Detect the Devices and check what of them and of the installed Packages, as discovery

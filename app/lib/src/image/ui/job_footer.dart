@@ -5,6 +5,7 @@ import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/image/state/upscale_cubit.dart';
 import 'package:mintmancer/src/image/state/upscale_state.dart';
+import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/theme/app_theme.dart';
 import 'package:mintmancer/src/image/ui/discard_dialog.dart';
 import 'package:mintmancer/src/image/ui/result_export.dart';
@@ -38,9 +39,12 @@ class _Ready extends StatelessWidget {
     final state = context.watch<UpscaleCubit>().state;
     final engine = context.watch<EngineCubit>().state;
     final upscale = context.read<UpscaleCubit>();
-    final canStart = state.canUpscale && engine.canRunJobs;
+    final device = context.select((SettingsCubit cubit) => cubit.state.device);
+    final canStart = state.canUpscale && engine.canRunJobs(device);
     final noModel =
-        engine is EngineReady && engine.modelChoice(null).model == null;
+        engine is EngineReady &&
+        engine.modelChoice(null, engine.deviceChoice(device).device).model ==
+            null;
     final hint = state.image == null
         ? l10n.upscaleHintNoImage
         : engine is EngineStarting || engine is EngineStopping
@@ -117,6 +121,7 @@ class _Ready extends StatelessWidget {
             alternative:
                 state.gpuOutOfMemory &&
                     engine is EngineReady &&
+                    engine.modelChoice(null, engine.usableCpu).model != null &&
                     engine.usableCpu != null
                 ? (
                     note: l10n.cpuTimeEstimate,

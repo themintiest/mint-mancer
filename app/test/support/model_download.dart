@@ -61,6 +61,7 @@ class ModelDownload {
   );
 
   Directory get packages => Directory(_path('packages'));
+  Directory get work => Directory(_path('work'));
   File get settings => File(_path('MintMancer/settings.json'));
 
   String _path(String relative) =>
@@ -108,6 +109,7 @@ class ModelDownload {
         ),
       ),
       settingsFile: settings,
+      workingFolder: work,
       catalogSource: source ?? server.source,
       windowSize: windowSize,
     );

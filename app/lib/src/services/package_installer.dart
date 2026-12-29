@@ -10,6 +10,7 @@ import 'package:mintmancer/src/services/package_failure.dart';
 import 'package:mintmancer/src/services/package_file.dart';
 import 'package:mintmancer/src/services/package_manifests.dart';
 import 'package:mintmancer/src/services/session_folder.dart';
+import 'package:mintmancer/src/services/working_folder.dart';
 
 export 'package:mintmancer/src/package_downloads/package_downloader.dart'
     show DownloadCancellation;
@@ -22,10 +23,11 @@ export 'package:mintmancer/src/package_downloads/package_downloader.dart'
 /// whole, checked Package into it, or an older one out of it, with the
 /// Engine stopped.
 class PackageInstaller {
-  PackageInstaller(this._supervisor, this._catalogs);
+  PackageInstaller(this._supervisor, this._catalogs, this._workingFolder);
 
   final EngineSupervisor _supervisor;
   final CatalogService _catalogs;
+  final WorkingFolder _workingFolder;
 
   static final _separator = Platform.pathSeparator;
 
@@ -113,7 +115,9 @@ class PackageInstaller {
   }
 
   /// Puts the [unpacked] Package into the packages folder while the Engine
-  /// is stopped, and takes its older versions out.
+  /// is stopped, and takes its older versions out. While another copy of the
+  /// App runs, whose Engine may still use them, they stay until the next
+  /// update.
   ///
   /// The new version goes in before the older ones go out, and the Engine
   /// uses the newest: whenever the App stops in between, the packages folder
@@ -133,6 +137,7 @@ class PackageInstaller {
         await _rename(target, '${unpacked.path}.replaced');
       }
       await _rename(unpacked, target.path);
+      if (_workingFolder.anotherCopyRuns) return;
       for (final folders in await installedPackageFolders(packagesFolder)) {
         for (final folder in folders) {
           final version = folder.path.split(_separator).last;

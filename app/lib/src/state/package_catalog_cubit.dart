@@ -51,6 +51,7 @@ class PackageCatalogCubit extends Cubit<PackageCatalogState> {
         packages: engine.packages,
         runtimes: engine.runtimes,
         appVersion: appVersion,
+        engineVersion: engine.engineVersion,
       );
 
   /// Fetches the Catalog, again when the App already has one.

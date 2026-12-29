@@ -68,6 +68,18 @@ class SessionFolder {
     _deleteQuietly(own);
   }
 
+  /// Whether another running copy of the App holds a part of the folder, or
+  /// may be about to.
+  bool get heldByAnotherCopy {
+    try {
+      return directory.listSync().whereType<Directory>().any(
+        (part) => part.absolute.path != _own?.path && _isHeld(part),
+      );
+    } on FileSystemException {
+      return false; // No folder: no copy has made its part.
+    }
+  }
+
   /// Deletes whatever is in the folder that no running copy of the App
   /// holds. Never throws.
   void removeLeftovers() {

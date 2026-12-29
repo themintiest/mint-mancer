@@ -36,7 +36,7 @@ A plain `uv sync` gives an Engine without PyTorch, and the App then reports that
 
 The Models page downloads Packages listed in the signed Catalog (`services/catalog_source.dart` has its address, `services/trusted_keys.dart` the public keys the App trusts). It does so only in an App that trusts at least one key. A debug build uses another Catalog when `MINTMANCER_CATALOG_URL` (an HTTPS address) and `MINTMANCER_CATALOG_KEY` (the public key that signs it, in base64) are both set, with `MINTMANCER_CATALOG_CERTIFICATE`, a PEM file, for a server whose certificate no authority signed. A release build ignores all three. How Packages are signed and published is in "Publishing Packages" in `engine/CLAUDE.md`.
 
-A Package is downloaded and unpacked in `mintmancer-downloads`, beside the packages folder, where each running copy of the App has its own locked part, as in the working folder (`services/session_folder.dart`). It then moves into the packages folder in one rename while the Engine is stopped (`EngineSupervisor.withEngineStopped`).
+A Package is downloaded and unpacked in `mintmancer-downloads`, beside the packages folder, where each running copy of the App has its own locked part, as in the working folder (`services/session_folder.dart`). It then moves into the packages folder in one rename while the Engine is stopped (`EngineSupervisor.withEngineStopped`). Older versions of it are deleted then, unless another copy of the App runs, whose Engine may still use them: they stay until the next update.
 
 The shared run configuration `.run/MintMancer.run.xml` sets no environment variables: IntelliJ's Flutter run configurations pass `$PROJECT_DIR$` through unexpanded.
 
@@ -69,7 +69,7 @@ To add a Workspace (for example `video`):
 - Business logic lives in Cubits, Blocs and `services`. Widgets render state and forward user input.
 - Cubits and Blocs receive their `services` through constructors, so tests can pass fakes.
 - The Device chosen in Settings is saved as a `SavedDevice` (`services/settings_service.dart`): a GPU with its PCI vendor id, device id and name, any other Device by its id alone. A GPU's id can change, so `savedDevice` (`services/device_choice.dart`) falls back to the only GPU with the same vendor id, device id and name. When no Device matches, or several identical GPUs do, the App chooses automatically and the Device card says so.
-- The Model chosen for each Task is saved by its id (`Settings.models`). `chooseModel` (`services/model_choice.dart`) falls back to `RealESRGAN_x4plus`, then to the first usable Model, and the choice (`ui/shell/model_setting.dart`, which any Workspace can show for its Task) says so when the saved one can't be used. A Model's name and hint are in `ui/shell/model_names.dart`.
+- The Model chosen for each Task is saved by its id (`Settings.models`). `chooseModel` (`services/model_choice.dart`) takes only Models that run on the Device Jobs use (`devices` in `engine.hello`) and falls back to `RealESRGAN_x4plus`, then to the first usable Model, and the choice (`ui/shell/model_setting.dart`, which any Workspace can show for its Task) says so when the saved one can't be used. A Model's name and hint are in `ui/shell/model_names.dart`.
 - Automatic (`chooseDevice` in `services/device_choice.dart`) prefers a discrete GPU, then the CPU, then any other GPU. A Job can run on the CPU for that Job only (`JobSpec.onCpu`): the error card offers it when a Job ran out of memory on a GPU.
 
 ## Text and colors

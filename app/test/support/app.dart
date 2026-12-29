@@ -114,19 +114,15 @@ Future<SettingsCubit> pumpApp(
     homeFolderShortForm: homeFolderShortForm,
     windowsVersion: windowsVersion,
   );
+  final outputs = WorkingFolder(workingFolder ?? tempFolder());
   await tester.pumpWidget(
     MintMancerApp(
       engineCubit: engine,
-      jobQueueCubit: JobQueueCubit(
-        engine,
-        supervisor,
-        WorkingFolder(workingFolder ?? tempFolder()),
-        settings,
-      ),
+      jobQueueCubit: JobQueueCubit(engine, supervisor, outputs, settings),
       packageCatalogCubit: PackageCatalogCubit(
         engine,
         catalogs,
-        PackageInstaller(supervisor, catalogs),
+        PackageInstaller(supervisor, catalogs, outputs),
       ),
       settingsCubit: settings,
       diagnosticsCubit: DiagnosticsCubit(diagnostics, engine),

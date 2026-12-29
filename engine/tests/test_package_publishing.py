@@ -113,6 +113,7 @@ def test_a_package_is_packed_signed_and_listed(
         "sha256": hashlib.sha256(file.read_bytes()).hexdigest(),
     }
     assert entry["runtimes"] == ["ncnn"]
+    assert entry["compatible_engine"] == {"min": "0.1.0"}
     assert entry["unpacked_size"] == sum(path.stat().st_size for path in installed.iterdir())
     texts = b"One.\nTwo.\n"
     assert entry["license"]["text"]["sha256"] == hashlib.sha256(texts).hexdigest()

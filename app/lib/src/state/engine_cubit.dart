@@ -29,9 +29,9 @@ export 'package:mintmancer/src/services/protocol_types.dart'
 sealed class EngineState {
   const EngineState();
 
-  /// Whether the Engine can take a Job: it is ready, with a usable Model and
-  /// a usable Device.
-  bool get canRunJobs => false;
+  /// Whether the Engine can take a Job: it is ready, with a usable Device,
+  /// given the one the user [chosen] in Settings, and a Model that runs on it.
+  bool canRunJobs(SavedDevice? chosen) => false;
 
   /// What the App started the Engine with, for diagnostics; null while it
   /// starts, or when that isn't known.
@@ -82,9 +82,10 @@ class EngineReady extends EngineState {
   final List<Runtime> runtimes;
   final List<InstalledPackage> packages;
 
-  /// The Model a Job runs with, given the id of the one the user [chosen]
-  /// for its Task (null for none). See [chooseModel].
-  ModelChoice modelChoice(String? chosen) => chooseModel(models, chosen);
+  /// The Model a Job runs with on [device], given the id of the one the user
+  /// [chosen] for its Task (null for none). See [chooseModel].
+  ModelChoice modelChoice(String? chosen, Device? device) =>
+      chooseModel(models, chosen, device: device);
 
   /// The Device Jobs run on, given the Device the user [chosen] in Settings
   /// (null for Automatic). See [chooseDevice].
@@ -96,8 +97,10 @@ class EngineReady extends EngineState {
       devices.where((d) => d.usable && d.kind == DeviceKind.cpu).firstOrNull;
 
   @override
-  bool get canRunJobs =>
-      modelChoice(null).model != null && deviceChoice(null).device != null;
+  bool canRunJobs(SavedDevice? chosen) {
+    final device = deviceChoice(chosen).device;
+    return device != null && modelChoice(null, device).model != null;
+  }
 }
 
 /// The Engine speaks another protocol version: the installation is broken.

@@ -166,7 +166,9 @@ class _ImageWorkspaceViewState extends State<_ImageWorkspaceView> {
   void _upscaleIfAllowed() {
     final upscale = context.read<UpscaleCubit>();
     if (upscale.state.canUpscale &&
-        context.read<EngineCubit>().state.canRunJobs) {
+        context.read<EngineCubit>().state.canRunJobs(
+          context.read<SettingsCubit>().state.device,
+        )) {
       upscale.upscale();
     }
   }

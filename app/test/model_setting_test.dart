@@ -78,6 +78,49 @@ void main() {
     expect(await modelOfJob(tester, engine), 'RealESRGAN_x4plus');
   });
 
+  testWidgets('a Model that can’t run on the Device isn’t offered or used', (
+    tester,
+  ) async {
+    final engine = engineWith([
+      {
+        ...defaultModel,
+        'devices': [gpuId, 'cpu'],
+      },
+      {
+        ...fastModel,
+        'devices': ['cpu'],
+      },
+    ]);
+    await pumpApp(tester, engine.start, settingsFile: savedModel(fastModelId));
+
+    expect(find.textContaining('The Model you chose can’t'), findsOneWidget);
+    final offered = tester.widget<DropdownButton<String>>(setting).items!;
+    expect(offered.map((item) => item.value), ['RealESRGAN_x4plus']);
+    await tester.tap(find.text('Models'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Can’t run on the device'), findsOneWidget);
+    await tester.tap(find.text('Image'));
+    await tester.pumpAndSettle();
+    expect(await modelOfJob(tester, engine), 'RealESRGAN_x4plus');
+  });
+
+  testWidgets('without a Model for the Device, no Job can start', (
+    tester,
+  ) async {
+    final engine = engineWith([
+      {
+        ...defaultModel,
+        'devices': ['cpu'],
+      },
+    ]);
+    await pumpApp(tester, engine.start);
+    await dropFiles(tester, [ImageFiles(tempFolder()).png('a.png', 40, 30)]);
+
+    expect(find.byKey(const ValueKey('no-model-card')), findsOneWidget);
+    final upscale = find.widgetWithText(FilledButton, 'Upscale');
+    expect(tester.widget<FilledButton>(upscale).onPressed, isNull);
+  });
+
   testWidgets('the Model can’t be changed while a Job runs', (tester) async {
     final engine = engineWith([defaultModel, fastModel]);
     await pumpApp(tester, engine.start);
