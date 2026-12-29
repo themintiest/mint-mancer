@@ -98,7 +98,7 @@ class _Ready extends StatelessWidget {
             key: const ValueKey('error-card'),
             kind: _NoticeKind.error,
             message: switch (code) {
-              outOfMemoryCode => l10n.errorOutOfMemory,
+              outOfMemoryCode || outOfRamCode => l10n.errorOutOfMemory,
               unsupportedInputCode => l10n.errorUnsupportedInput,
               modelUnavailableCode => l10n.errorModelUnavailable,
               engineCrashedCode => l10n.errorEngineCrashed,

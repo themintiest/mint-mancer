@@ -28,8 +28,8 @@ ERROR_CODES: dict[type[Exception], str] = {
     # A Model whose weights don't match their checksum can't be used.
     WeightsMismatch: "model_unavailable",
     OutOfMemory: "out_of_memory",
-    # The RAM, outside a tile: the whole image is held there.
-    MemoryError: "out_of_memory",
+    # The whole image is held in the RAM, whatever the Device.
+    MemoryError: "out_of_ram",
     UnreadableImage: "unsupported_input",
 }
 

@@ -129,6 +129,7 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
   },
   for (final code in [
     'out_of_memory',
+    'out_of_ram',
     'unsupported_input',
     'model_unavailable',
     'internal',
