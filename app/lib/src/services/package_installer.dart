@@ -19,9 +19,10 @@ export 'package:mintmancer/src/package_downloads/package_downloader.dart'
 ///
 /// Everything up to the last step happens in this copy of the App's part of
 /// `mintmancer-downloads`, beside the packages folder and so on the same
-/// volume, while the Engine goes on working. The packages folder only ever changes by renaming a
-/// whole, checked Package into it, or an older one out of it, with the
-/// Engine stopped.
+/// volume, while the Engine goes on working. The packages folder only ever
+/// changes with the Engine stopped: a whole, checked Package is renamed into
+/// it, or an older one out of it, or each file of a Package downloaded again
+/// replaces the one there.
 class PackageInstaller {
   PackageInstaller(this._supervisor, this._catalogs, this._workingFolder);
 
@@ -122,9 +123,9 @@ class PackageInstaller {
   /// update.
   ///
   /// The new version goes in before the older ones go out, and the Engine
-  /// uses the newest: whenever the App stops in between, the packages folder
-  /// holds whole Packages only, so nothing has to be undone at the next
-  /// start.
+  /// uses the newest, and a version that is installed already never leaves
+  /// its place (see [_replaceFiles]). So whenever the App stops in between,
+  /// what worked still works, and nothing has to be undone at the next start.
   Future<void> _apply(
     CatalogEntry entry,
     Directory unpacked,
@@ -134,16 +135,10 @@ class PackageInstaller {
     final target = Directory('${versions.path}$_separator${entry.version}');
     final result = await _supervisor.withEngineStopped(() async {
       await versions.create(recursive: true);
-      // The same version, downloaded again. It may still work, so it goes
-      // back when the new one can't take its place.
-      final replaced = Directory('${unpacked.path}.replaced');
-      final replaces = await target.exists();
-      if (replaces) await _rename(target, replaced.path);
-      try {
+      if (await target.exists()) {
+        await _replaceFiles(unpacked, target);
+      } else {
         await _rename(unpacked, target.path);
-      } on FileSystemException {
-        if (replaces) await _rename(replaced, target.path);
-        rethrow;
       }
       if (_workingFolder.anotherCopyRuns) return;
       for (final folders in await installedPackageFolders(packagesFolder)) {
@@ -190,12 +185,29 @@ class PackageInstaller {
     }
   }
 
-  /// Renames [folder], trying for a few seconds: Windows refuses while
+  /// Moves every file of the [unpacked] Package over the one in [installed],
+  /// the same version, which may still work. It never leaves its place, and
+  /// each file is replaced in one step: a published version never changes, so
+  /// whenever this stops partway, what worked still works.
+  static Future<void> _replaceFiles(
+    Directory unpacked,
+    Directory installed,
+  ) async {
+    for (final file in await unpacked.list(recursive: true).toList()) {
+      if (file is! File) continue;
+      final path = file.path.substring(unpacked.path.length);
+      final target = File('${installed.path}$path');
+      await target.parent.create(recursive: true);
+      await _rename(file, target.path);
+    }
+  }
+
+  /// Renames [entity], trying for a few seconds: Windows refuses while
   /// another program, such as a virus scanner, has a file in it open.
-  static Future<void> _rename(Directory folder, String target) async {
+  static Future<void> _rename(FileSystemEntity entity, String target) async {
     for (var tries = 1; ; tries++) {
       try {
-        await folder.rename(target);
+        await entity.rename(target);
         return;
       } on FileSystemException {
         if (tries == 10) rethrow;
