@@ -528,10 +528,20 @@
       "description": "Why a Job failed.",
       "oneOf": [
         {
-          "description": "Out of memory, even after the implementation's own back-off.",
+          "description": "The Device ran out of memory, even after the implementation's own back-off.",
           "type": "object",
           "properties": {
             "code": { "const": "out_of_memory" },
+            "params": { "type": "object", "additionalProperties": false }
+          },
+          "required": ["code", "params"],
+          "additionalProperties": false
+        },
+        {
+          "description": "The PC ran out of RAM for the whole image, which every Device needs: another Device wouldn't help.",
+          "type": "object",
+          "properties": {
+            "code": { "const": "out_of_ram" },
             "params": { "type": "object", "additionalProperties": false }
           },
           "required": ["code", "params"],
