@@ -76,8 +76,7 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,MintMancer}"; Flags
 ; The App's data, except its settings file. A log in the temporary folder, used when
 ; %LOCALAPPDATA% is unusable, is left alone.
 Type: filesandordirs; Name: "{#AppData}\packages"
-Type: filesandordirs; Name: "{#AppData}\installing"
-Type: filesandordirs; Name: "{#AppData}\downloads"
+Type: filesandordirs; Name: "{#AppData}\mintmancer-downloads"
 Type: filesandordirs; Name: "{#AppData}\logs"
 Type: filesandordirs; Name: "{#AppData}\work"
 Type: files; Name: "{#AppData}\catalog-accepted.json"

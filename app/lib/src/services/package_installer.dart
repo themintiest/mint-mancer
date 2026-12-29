@@ -9,15 +9,16 @@ import 'package:mintmancer/src/services/engine_supervisor.dart';
 import 'package:mintmancer/src/services/package_failure.dart';
 import 'package:mintmancer/src/services/package_file.dart';
 import 'package:mintmancer/src/services/package_manifests.dart';
+import 'package:mintmancer/src/services/session_folder.dart';
 
 export 'package:mintmancer/src/package_downloads/package_downloader.dart'
     show DownloadCancellation;
 
 /// Downloads Packages and installs them into the packages folder.
 ///
-/// Everything up to the last step happens in `downloads` and `installing`,
-/// beside the packages folder and so on the same volume, while the Engine
-/// goes on working. The packages folder only ever changes by renaming a
+/// Everything up to the last step happens in this copy of the App's part of
+/// `mintmancer-downloads`, beside the packages folder and so on the same
+/// volume, while the Engine goes on working. The packages folder only ever changes by renaming a
 /// whole, checked Package into it, or an older one out of it, with the
 /// Engine stopped.
 class PackageInstaller {
@@ -48,13 +49,12 @@ class PackageInstaller {
     void Function()? onInstall,
   }) async {
     final name = '${entry.id}-${entry.version}';
-    final downloads = _beside(packagesFolder, 'downloads');
-    final installing = _beside(packagesFolder, 'installing');
-    final file = File('${downloads.path}$_separator$name.part');
-    final unpacked = Directory('${installing.path}$_separator$name');
+    final sessions = _downloadsBeside(packagesFolder);
     try {
-      await downloads.create(recursive: true);
-      _checkDiskSpace(downloads, entry.file.size + entry.unpackedSize);
+      final own = sessions.claim();
+      final file = File('${own.path}$_separator$name.part');
+      final unpacked = Directory('${own.path}$_separator$name');
+      _checkDiskSpace(own, entry.file.size + entry.unpackedSize);
       await fetching(
         () => _catalogs.downloader.fetchFile(
           entry.file.url,
@@ -74,7 +74,6 @@ class PackageInstaller {
         engineVersion: engineVersion,
         trustedKeys: _catalogs.source.trustedKeys,
       );
-      await _deleteFolder(unpacked);
       await _unpack(file, entry.file.sha256, unpacked, expected);
       await _apply(entry, unpacked, packagesFolder);
       return true;
@@ -89,8 +88,7 @@ class PackageInstaller {
         '${e.message} (OS error ${e.osError?.errorCode})',
       );
     } finally {
-      await _deleteFolder(downloads);
-      await _deleteFolder(installing);
+      sessions.release();
     }
   }
 
@@ -155,15 +153,19 @@ class PackageInstaller {
     }
   }
 
-  /// Deletes what an App that stopped partway left in `downloads` and
-  /// `installing`. Never throws.
-  static Future<void> removeLeftovers(String packagesFolder) async {
-    await _deleteFolder(_beside(packagesFolder, 'downloads'));
-    await _deleteFolder(_beside(packagesFolder, 'installing'));
-  }
+  /// Deletes what an App that stopped partway left behind, but nothing that
+  /// another running copy is downloading or installing. Never throws.
+  static void removeLeftovers(String packagesFolder) =>
+      _downloadsBeside(packagesFolder).removeLeftovers();
 
-  static Directory _beside(String packagesFolder, String name) =>
-      Directory('${Directory(packagesFolder).parent.path}$_separator$name');
+  /// The packages folder can be anywhere in a debug build, even beside the
+  /// user's own Downloads folder, so the name is one only MintMancer uses.
+  static SessionFolder _downloadsBeside(String packagesFolder) => SessionFolder(
+    Directory(
+      '${Directory(packagesFolder).parent.path}$_separator'
+      'mintmancer-downloads',
+    ),
+  );
 
   static void _checkDiskSpace(Directory folder, int needed) {
     final free = freeDiskSpace(folder.path);
@@ -186,14 +188,6 @@ class PackageInstaller {
         if (tries == 10) rethrow;
         await Future<void>.delayed(const Duration(milliseconds: 300));
       }
-    }
-  }
-
-  static Future<void> _deleteFolder(Directory folder) async {
-    try {
-      if (await folder.exists()) await folder.delete(recursive: true);
-    } on FileSystemException {
-      // In use by another program; deleted at the next start.
     }
   }
 

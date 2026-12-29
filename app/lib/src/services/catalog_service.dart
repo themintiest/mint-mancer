@@ -17,7 +17,9 @@ class CatalogService {
   CatalogService(this.source, {required this.acceptedFile})
     : downloader = PackageDownloader(certificate: source.certificate);
 
-  /// The file that remembers the version of the last Catalog accepted:
+  /// The file that remembers the version of the last Catalog accepted from
+  /// each address, so that one tried out in development never makes the App
+  /// refuse the published one:
   /// `%LOCALAPPDATA%\MintMancer\catalog-accepted.json`.
   /// See [appDataFolder] for when it is elsewhere.
   static File defaultAcceptedFile() => File(
@@ -143,24 +145,32 @@ class CatalogService {
     }
   }
 
-  Future<int?> _acceptedVersion() async {
-    try {
-      return switch (jsonDecode(await acceptedFile.readAsString())) {
-        {'version': final int version} => version,
+  Future<int?> _acceptedVersion() async =>
+      switch ((await _acceptedVersions())['${source.url}']) {
+        final int version => version,
         _ => null,
       };
+
+  /// The version last accepted from each address.
+  Future<Map<String, Object?>> _acceptedVersions() async {
+    try {
+      return switch (jsonDecode(await acceptedFile.readAsString())) {
+        {'versions': final Map<String, Object?> versions} => versions,
+        _ => const {},
+      };
     } on FileSystemException {
-      return null;
+      return const {};
     } on FormatException {
-      return null;
+      return const {};
     }
   }
 
   Future<void> _accept(int version) async {
+    final versions = {...await _acceptedVersions(), '${source.url}': version};
     final temp = File('${acceptedFile.path}.tmp');
     try {
       await acceptedFile.parent.create(recursive: true);
-      await temp.writeAsString(jsonEncode({'version': version}), flush: true);
+      await temp.writeAsString(jsonEncode({'versions': versions}), flush: true);
       await temp.rename(acceptedFile.path);
     } on FileSystemException {
       // The Catalog is still good; only an older one would be accepted next

@@ -32,9 +32,9 @@ class PackageCatalogCubit extends Cubit<PackageCatalogState> {
   final PackageInstaller _installer;
   late final StreamSubscription<EngineState> _engineChanges;
 
-  /// Deleting what an earlier session left behind, once the packages folder
-  /// is known.
-  Future<void>? _leftovers;
+  /// Whether what an earlier session left behind was deleted, which waits
+  /// until the packages folder is known.
+  var _leftoversRemoved = false;
 
   /// License texts already fetched, by their checksum.
   final _licenses = <String, String>{};
@@ -61,13 +61,17 @@ class PackageCatalogCubit extends Cubit<PackageCatalogState> {
       return;
     }
     emit(const PackageCatalogState(catalog: CatalogFetching()));
-    CatalogFetch result;
+    // Whatever goes wrong, the user can try again.
+    CatalogFetch result = const CatalogFetchFailed(
+      PackageFailure.serverRefused,
+    );
     try {
       result = CatalogFetched(await _service.fetch());
     } on PackageException catch (e) {
       result = CatalogFetchFailed(e.failure);
+    } finally {
+      if (!isClosed) emit(PackageCatalogState(catalog: result));
     }
-    if (!isClosed) emit(PackageCatalogState(catalog: result));
   }
 
   /// The license texts of [entry], fetched the first time. Throws
@@ -99,7 +103,6 @@ class PackageCatalogCubit extends Cubit<PackageCatalogState> {
     var shown = 0;
     ({String id, PackageFailure failure})? failed;
     try {
-      await _leftovers;
       await _installer.install(
         catalog,
         entry,
@@ -140,8 +143,9 @@ class PackageCatalogCubit extends Cubit<PackageCatalogState> {
 
   void _removeLeftovers(EngineState engine) {
     final folder = engine.launch?.packagesFolder;
-    if (folder == null || _leftovers != null) return;
-    _leftovers = PackageInstaller.removeLeftovers(folder);
+    if (folder == null || _leftoversRemoved) return;
+    _leftoversRemoved = true;
+    PackageInstaller.removeLeftovers(folder);
   }
 
   @override

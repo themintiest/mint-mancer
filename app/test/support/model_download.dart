@@ -76,11 +76,15 @@ class ModelDownload {
     ]..sort();
   }
 
-  /// What is left of the folders a download goes through.
-  List<String> get leftovers => [
-    for (final name in ['downloads', 'installing'])
-      if (Directory(_path(name)).existsSync()) name,
-  ];
+  /// What is left in the folder a download goes through.
+  List<String> get leftovers {
+    final folder = Directory(_path('mintmancer-downloads'));
+    if (!folder.existsSync()) return const [];
+    return [
+      for (final entry in folder.listSync())
+        entry.path.split(Platform.pathSeparator).last,
+    ];
+  }
 
   /// Serves [packages] (the fast Model by default), as
   /// [CatalogServer.publish] does.

@@ -203,7 +203,11 @@ class PackageDownloader {
           'not an HTTPS address: ${address.scheme}://${address.host}',
         );
       }
-      final request = await client.getUrl(address);
+      // The client's own timeout covers only the connection to a proxy, not
+      // the proxy's answer or the TLS handshake that follow.
+      final request = await client
+          .getUrl(address)
+          .timeout(connectTimeout + stallTimeout);
       request
         ..followRedirects = false
         ..persistentConnection = false
@@ -226,7 +230,14 @@ class PackageDownloader {
           'too many redirects',
         );
       }
-      address = address.resolve(location);
+      try {
+        address = address.resolve(location);
+      } on FormatException {
+        throw const DownloadException(
+          DownloadFailure.refused,
+          'redirected to a malformed address',
+        );
+      }
       if (!redirectHosts.contains(address.host)) {
         throw DownloadException(
           DownloadFailure.refused,
@@ -236,9 +247,14 @@ class PackageDownloader {
     }
   }
 
-  SecurityContext? _context() => switch (certificate) {
-    final String certificate =>
-      SecurityContext()..setTrustedCertificatesBytes(utf8.encode(certificate)),
-    null => null,
-  };
+  SecurityContext? _context() {
+    final certificate = this.certificate;
+    if (certificate == null) return null;
+    try {
+      return SecurityContext()
+        ..setTrustedCertificatesBytes(utf8.encode(certificate));
+    } on TlsException catch (e) {
+      throw DownloadException(DownloadFailure.refused, '$e');
+    }
+  }
 }

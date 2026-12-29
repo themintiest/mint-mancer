@@ -130,12 +130,50 @@ void main() {
 
   testWidgets('what an earlier session left behind is deleted', (tester) async {
     final app = await ModelDownload.start(tester);
-    for (final name in ['downloads', 'installing/x-1.0.0']) {
-      Directory('${app.folder.path}/$name').createSync(recursive: true);
-    }
+    final stale = Directory('${app.folder.path}/mintmancer-downloads/session-1')
+      ..createSync(recursive: true);
+    File('${stale.path}/.lock').writeAsStringSync('');
+    File('${stale.path}/x-1.0.0.part').writeAsStringSync('left over');
     await app.openModels();
     await settleRealTime(tester);
     expect(app.leftovers, isEmpty);
+  });
+
+  testWidgets('what another running copy of the App is installing is kept', (
+    tester,
+  ) async {
+    final app = await ModelDownload.start(tester);
+    final other = Directory('${app.folder.path}/mintmancer-downloads/session-1')
+      ..createSync(recursive: true);
+    final lock = File('${other.path}/.lock').openSync(mode: FileMode.write)
+      ..lockSync();
+    addTearDown(lock.closeSync);
+    final unpacked = Directory('${other.path}/x-1.0.0')..createSync();
+    await app.publish((s) => s.publish([TestPackage(s)]));
+
+    await app.openModels();
+    await app.download();
+    await app.waitForInstalled();
+
+    expect(unpacked.existsSync(), isTrue);
+    expect(app.leftovers, ['session-1']);
+  });
+
+  testWidgets('the user’s own folders beside the packages folder are kept', (
+    tester,
+  ) async {
+    final app = await ModelDownload.start(tester);
+    final files = [
+      for (final name in ['Downloads', 'Installing'])
+        File('${app.folder.path}/$name/mine.txt')..createSync(recursive: true),
+    ];
+    await app.publish((s) => s.publish([TestPackage(s)]));
+
+    await app.openModels();
+    await app.download();
+    await app.waitForInstalled();
+
+    expect(files.every((file) => file.existsSync()), isTrue);
   });
 
   testWidgets('an App that trusts no key offers no downloads', (tester) async {
@@ -273,6 +311,14 @@ void main() {
       await s.publish([TestPackage(s)]);
       s.redirects['catalog.json'] = s.address.replaceFirst('https', 'http');
     });
+    refuses(
+      'when it is redirected to a malformed address',
+      'isn’t available right now',
+      (s) async {
+        await s.publish([TestPackage(s)]);
+        s.redirects['catalog.json'] = 'https://[bad/x';
+      },
+    );
     refuses('after too many redirects', 'isn’t available right now', (s) async {
       await s.publish([TestPackage(s)]);
       s.redirects['catalog.json'] = '/get/catalog.json';
@@ -306,6 +352,76 @@ void main() {
       await app.openModels();
       await app.download();
       await app.waitForInstalled();
+    });
+
+    testWidgets('one from another address doesn’t make the usual one too old', (
+      tester,
+    ) async {
+      final app = await ModelDownload.start(tester);
+      final usual = app.server.source;
+      Future<void> findModels(CatalogSource source, int version) async {
+        await app.publish((s) => s.publish([TestPackage(s)], version: version));
+        await app.openModels(source: source);
+        await app.tap(find.text('Find Models'));
+      }
+
+      await findModels(usual, 5);
+      await app.waitFor(find.text('Download…'));
+      await closeApp(tester);
+      await findModels(
+        CatalogSource(
+          url: usual.url.replace(query: 'development'),
+          trustedKeys: usual.trustedKeys,
+          certificate: usual.certificate,
+          redirectHosts: usual.redirectHosts,
+        ),
+        9,
+      );
+      await app.waitFor(find.text('Download…'));
+      await closeApp(tester);
+      await findModels(usual, 6);
+      await app.waitFor(find.text('Download…'));
+      await closeApp(tester);
+      // The usual one's own last version still counts.
+      await findModels(usual, 5);
+      await app.waitFor(find.textContaining('older than the one you had'));
+    });
+
+    testWidgets('an unusable development certificate ends the search', (
+      tester,
+    ) async {
+      final app = await ModelDownload.start(tester);
+      await app.openModels(
+        source: CatalogSource(
+          url: app.server.source.url,
+          trustedKeys: app.server.source.trustedKeys,
+          certificate: 'not a certificate',
+        ),
+      );
+      await app.tap(find.text('Find Models'));
+      await app.waitFor(find.textContaining('isn’t available right now'));
+    });
+
+    testWidgets('a proxy that never answers is a connection problem', (
+      tester,
+    ) async {
+      final app = await ModelDownload.start(tester);
+      final proxy = (await tester.runAsync(
+        () => ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
+      ))!;
+      addTearDown(proxy.close);
+      final connections = <Socket>[];
+      proxy.listen(connections.add);
+      HttpOverrides.global = _Proxy('PROXY localhost:${proxy.port}');
+      await app.openModels();
+      await app.tap(find.text('Find Models'));
+      await settleRealTime(tester);
+      expect(connections, isNotEmpty);
+
+      // On the test's clock.
+      await tester.pump(const Duration(minutes: 1));
+
+      await app.waitFor(find.textContaining('couldn’t connect'));
     });
 
     testWidgets('no server at all is a connection problem', (tester) async {
@@ -464,4 +580,15 @@ void main() {
     expect(find.widgetWithText(FilledButton, 'Download'), findsNothing);
     expect(app.server.requested, isNot(contains(packageFile)));
   });
+}
+
+/// Sends every request through [proxy], as `HTTPS_PROXY` does.
+class _Proxy extends HttpOverrides {
+  _Proxy(this.proxy);
+
+  final String proxy;
+
+  @override
+  String findProxyFromEnvironment(Uri url, Map<String, String>? environment) =>
+      proxy;
 }
