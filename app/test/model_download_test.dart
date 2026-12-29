@@ -89,6 +89,41 @@ void main() {
     expect(app.engines.started, hasLength(1));
   });
 
+  testWidgets('a download is cancelled at once while the server doesn’t '
+      'finish connecting', (tester) async {
+    final app = await ModelDownload.start(tester);
+    // It takes the connection, and never answers the TLS handshake.
+    final connections = <Socket>[];
+    final silent = (await tester.runAsync(
+      () => ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
+    ))!;
+    silent.listen(connections.add);
+    addTearDown(() {
+      for (final connection in connections) {
+        connection.destroy();
+      }
+      return silent.close();
+    });
+    app.server.redirects[packageFile] = 'https://localhost:${silent.port}/file';
+    await app.publish((s) => s.publish([TestPackage(s)]));
+    await app.openModels();
+    await app.download();
+    for (var i = 0; i < 50 && connections.isEmpty; i++) {
+      await settleRealTime(tester);
+    }
+    expect(connections, isNotEmpty);
+
+    await app.tap(find.text('Cancel'));
+    await settleRealTime(tester);
+
+    expect(find.widgetWithText(FilledButton, 'Download…'), findsOneWidget);
+    expect(app.leftovers, isEmpty);
+
+    // The connection it gave up on times out later, which changes nothing.
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.widgetWithText(FilledButton, 'Download…'), findsOneWidget);
+  });
+
   testWidgets('the running Job finishes before a Package is installed', (
     tester,
   ) async {

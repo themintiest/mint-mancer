@@ -160,11 +160,22 @@ class PackageDownloader {
       }
     }
 
-    // Closing the client breaks off whatever it waits for.
-    cancellation?._onCancel = () => client.close(force: true);
+    // Closing the client breaks off a download, but not the TLS handshake
+    // before it: that is left to end by itself.
+    final cancelled = Completer<Never>();
+    cancelled.future.ignore();
+    cancellation?._onCancel = () {
+      client.close(force: true);
+      cancelled.completeError(
+        const DownloadException(DownloadFailure.cancelled),
+      );
+    };
     try {
       throwIfCancelled();
-      final response = await _open(client, url, redirectHosts);
+      final response = await Future.any([
+        _open(client, url, redirectHosts, throwIfCancelled),
+        cancelled.future,
+      ]);
       await for (final data in response.timeout(stallTimeout)) {
         throwIfCancelled();
         await onData(data);
@@ -194,6 +205,7 @@ class PackageDownloader {
     HttpClient client,
     Uri url,
     Set<String> redirectHosts,
+    void Function() throwIfCancelled,
   ) async {
     var address = url;
     for (var redirects = 0; ; redirects++) {
@@ -208,6 +220,12 @@ class PackageDownloader {
       final request = await client
           .getUrl(address)
           .timeout(connectTimeout + stallTimeout);
+      try {
+        throwIfCancelled();
+      } on DownloadException {
+        request.abort();
+        rethrow;
+      }
       request
         ..followRedirects = false
         ..persistentConnection = false
