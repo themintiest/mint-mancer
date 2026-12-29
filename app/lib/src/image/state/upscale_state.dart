@@ -23,12 +23,8 @@ const unsupportedInputCode = 'unsupported_input';
 /// The error code for a Job whose Model the Engine can't use.
 const modelUnavailableCode = 'model_unavailable';
 
-/// The error code for a Job whose Device ran out of memory.
+/// The error code for a Job that ran out of memory.
 const outOfMemoryCode = 'out_of_memory';
-
-/// The error code for a Job that ran out of the PC's RAM, which it needs on
-/// every Device.
-const outOfRamCode = 'out_of_ram';
 
 /// The largest output side, in pixels, the App lets a Job produce.
 const maxOutputSide = 16384;

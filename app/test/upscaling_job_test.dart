@@ -808,18 +808,6 @@ void main() {
 
         expect(find.text(useCpu), findsNothing);
       });
-
-      testWidgets('of the PC’s own memory, on a GPU: says so without offering '
-          'the CPU', (tester) async {
-        await pumpEnglishApp(tester);
-        await startJob(tester);
-        engine.fail('out_of_ram');
-        await tester.pumpAndSettle();
-
-        expect(find.textContaining('Not enough memory'), findsOneWidget);
-        expect(find.text('Try again'), findsOneWidget);
-        expect(find.text(useCpu), findsNothing);
-      });
     });
 
     testWidgets('a new image clears the error', (tester) async {
