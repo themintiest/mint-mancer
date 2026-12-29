@@ -1,4 +1,4 @@
-MintMancer enlarges images with AI, entirely on your own PC. Your images never leave your computer, and MintMancer makes no network calls.
+MintMancer enlarges images with AI, entirely on your own PC. Your images never leave your computer. MintMancer goes online only to list and download more Models, and only when you ask it to.
 
 - Enlarges a PNG, JPEG or WebP image to 2×, 3× or 4× its size with Real-ESRGAN, one image at a time. The result can be up to 16,384 px on each side.
 - Compares the result with the original before you export it.
@@ -10,7 +10,7 @@ MintMancer enlarges images with AI, entirely on your own PC. Your images never l
 - Windows 10 or 11, 64-bit (x64).
 - For speed, a graphics card whose driver supports Vulkan and half-precision (FP16) calculations. Without one, MintMancer uses the processor, which is much slower.
 
-You don't need Python, CUDA or an internet connection: the installer contains everything.
+You don't need Python, CUDA or an internet connection: the installer contains everything it takes to enlarge images. Only downloading more Models needs a connection.
 
 ## Install
 

@@ -40,8 +40,12 @@ class ModelDownload {
   /// Holds the packages folder, and the settings.
   final Directory folder;
 
+  /// Whether the Engines started from now on never become ready.
+  var enginesHang = false;
+
   late final engines = FakeEngines(
     () => FakeEngine(
+      hangsOnHello: enginesHang,
       hello: helloResult(
         runtimes: [
           {'id': 'ncnn', 'status': 'available'},

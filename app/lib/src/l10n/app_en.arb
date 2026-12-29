@@ -768,7 +768,7 @@
   },
   "modelsEngineNotReady": "MintMancer’s engine isn’t ready yet.",
   "@modelsEngineNotReady": {
-    "description": "On the Models page, in place of the installed Models while the Engine starts, restarts or has failed."
+    "description": "On the Models page, in place of the installed Models, and in the dialog that confirms a download, while the Engine starts, restarts or has failed."
   },
   "moreModels": "More Models",
   "@moreModels": {

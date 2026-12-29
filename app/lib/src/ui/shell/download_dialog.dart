@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/l10n/generated/app_localizations.dart';
+import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/package_catalog_cubit.dart';
 import 'package:mintmancer/src/ui/shell/dialogs.dart';
 import 'package:mintmancer/src/ui/shell/file_sizes.dart';
@@ -76,6 +77,10 @@ class _DownloadDialogState extends State<_DownloadDialog> {
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
     final entry = widget.entry;
+    // It can stop while the dialog is open, and installing needs it.
+    final engineReady = context.select(
+      (EngineCubit cubit) => cubit.state is EngineReady,
+    );
     return AlertDialog(
       title: Text(l10n.downloadDialogTitle(widget.name)),
       content: SizedBox(
@@ -113,6 +118,11 @@ class _DownloadDialogState extends State<_DownloadDialog> {
                 _ => const Center(child: CircularProgressIndicator()),
               },
             ),
+            if (!engineReady)
+              Text(
+                l10n.modelsEngineNotReady,
+                style: TextStyle(color: colors.error),
+              ),
           ],
         ),
       ),
@@ -123,7 +133,7 @@ class _DownloadDialogState extends State<_DownloadDialog> {
         ),
         if (_failure == null)
           FilledButton(
-            onPressed: _license == null
+            onPressed: _license == null || !engineReady
                 ? null
                 : () => Navigator.of(context).pop(true),
             child: Text(l10n.downloadConfirm),

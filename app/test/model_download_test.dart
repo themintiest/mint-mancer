@@ -259,6 +259,30 @@ void main() {
     expect(app.leftovers, isEmpty);
   });
 
+  testWidgets('a download can’t be confirmed while the Engine isn’t ready', (
+    tester,
+  ) async {
+    final app = await ModelDownload.start(tester);
+    await app.publish((s) => s.publish([TestPackage(s)]));
+    await app.openModels();
+    await app.tap(find.text('Find Models'));
+    await app.waitFor(find.text('Download…'));
+    await app.tap(find.text('Download…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    final download = find.widgetWithText(FilledButton, 'Download');
+    expect(tester.widget<FilledButton>(download).onPressed, isNotNull);
+
+    app.enginesHang = true;
+    app.engines.current.crash();
+    await app.waitFor(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.textContaining('isn’t ready'),
+      ),
+    );
+    expect(tester.widget<FilledButton>(download).onPressed, isNull);
+  });
+
   testWidgets('a packages folder that is a link gets its downloads beside the '
       'folder it leads to', (tester) async {
     // As on another drive, where a rename from beside the link fails.
