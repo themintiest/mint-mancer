@@ -109,7 +109,7 @@
   "errorGeneric": "Đã xảy ra lỗi và quá trình phóng to bị dừng. MintMancer đã tự khôi phục, bạn có thể thử lại.",
   "errorEngineCrashed": "Bộ phận xử lý của MintMancer bị dừng đột ngột. MintMancer đang khởi động lại bộ phận này, bạn có thể thử lại khi đã sẵn sàng.",
   "errorModelUnavailable": "Hiện không dùng được mô hình phóng to ảnh. Hãy khởi động lại MintMancer rồi thử lại. Nếu lỗi vẫn tiếp diễn, hãy cài đặt lại MintMancer.",
-  "errorDownloadedModelUnavailable": "Hiện không dùng được mô hình này. Các tệp của mô hình có thể đã bị hỏng. Hãy tải lại ở trang Mô hình hoặc chọn mô hình khác.",
+  "errorModelDamaged": "Hiện không dùng được mô hình này. Các tệp của mô hình có thể đã bị hỏng. Hãy tải lại ở trang Mô hình hoặc chọn mô hình khác. Nếu mô hình không có trong danh sách ở đó, hãy cài đặt lại MintMancer.",
   "openModelsAction": "Mở trang Mô hình",
   "imageFormatPng": "PNG",
   "imageFormatJpeg": "JPEG",

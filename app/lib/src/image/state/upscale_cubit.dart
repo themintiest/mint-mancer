@@ -5,7 +5,6 @@ import 'dart:math' as math;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/image/services/image_facts.dart';
 import 'package:mintmancer/src/image/state/upscale_state.dart';
-import 'package:mintmancer/src/services/model_choice.dart';
 import 'package:mintmancer/src/state/job_queue_cubit.dart';
 import 'package:mintmancer/src/state/job_queue_state.dart';
 
@@ -228,10 +227,7 @@ class UpscaleCubit extends Cubit<UpscaleState> {
                 errorCode: () => code,
                 gpuOutOfMemory:
                     code == outOfMemoryCode && job.device == DeviceKind.gpu,
-                downloadedModelFailed:
-                    code == modelUnavailableCode &&
-                    model != null &&
-                    model != defaultModelId,
+                modelFailed: code == modelUnavailableCode && model != null,
               ),
             );
           case JobCancelled():

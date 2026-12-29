@@ -290,7 +290,6 @@ void main() {
     app.engines.current.fail('model_unavailable');
 
     await app.waitFor(find.textContaining('Its files may be damaged'));
-    expect(find.textContaining('reinstall MintMancer'), findsNothing);
     await app.tap(find.text('Open Models'));
     expect(find.text('Download again…').hitTestable(), findsOneWidget);
 
@@ -303,6 +302,23 @@ void main() {
     await app.tap(find.text('Image'));
     expect(find.byKey(const ValueKey('error-card')), findsNothing);
   });
+
+  testWidgets(
+    'a damaged high quality Model leads to the Models page too, since '
+    'an update of it can be downloaded',
+    (tester) async {
+      final app = await ModelDownload.start(tester);
+      await app.openModels();
+      await app.tap(find.text('Image'));
+      await dropFiles(tester, [ImageFiles(tempFolder()).png('a.png', 40, 30)]);
+      await app.tap(find.widgetWithText(FilledButton, 'Upscale'));
+      app.engines.current.fail('model_unavailable');
+
+      await app.waitFor(find.textContaining('Its files may be damaged'));
+      await app.tap(find.text('Open Models'));
+      expect(find.text('Find Models').hitTestable(), findsOneWidget);
+    },
+  );
 
   testWidgets('nothing is installed from a list that has expired since', (
     tester,

@@ -6,6 +6,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mintmancer/src/services/catalog_source.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/engine_supervisor.dart';
 
@@ -584,11 +585,17 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('A damaged downloaded Model fits in Vietnamese at the minimum '
+  testWidgets('A damaged Model fits in Vietnamese at the minimum '
       'size', (tester) async {
     setVietnamese(tester);
-    final engine = FakeEngine(hello: helloResult(models: [fastModel]));
-    await pumpApp(tester, engine.start, windowSize: minimumWindowSize);
+    final engine = FakeEngine(hello: helloResult());
+    final key = (await tester.runAsync(() => SigningKey.of(1)))!;
+    await pumpApp(
+      tester,
+      engine.start,
+      windowSize: minimumWindowSize,
+      catalogSource: CatalogSource(url: Uri(), trustedKeys: [key.trusted]),
+    );
     await startJob(tester);
     engine.fail('model_unavailable');
     await tester.pumpAndSettle();
