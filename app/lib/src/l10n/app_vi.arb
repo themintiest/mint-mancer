@@ -160,7 +160,6 @@
   "modelNeedsNewerApp": "Cần phiên bản MintMancer mới hơn.",
   "modelForOlderApp": "Dành cho phiên bản MintMancer cũ hơn.",
   "downloadAgainAction": "Tải lại…",
-  "replaceWithVersionAction": "Thay bằng phiên bản {version}…",
   "modelRuntimeUnavailable": "Không chạy được trên máy tính này.",
   "downloadDialogTitle": "Tải về mô hình “{name}”?",
   "downloadDialogFacts": "Dung lượng tải: {size}. Giấy phép: {license}.",

@@ -178,7 +178,6 @@ class _CatalogEntryView extends StatelessWidget {
                     : null,
                 child: Text(switch (status) {
                   CatalogEntryStatus.installed ||
-                  CatalogEntryStatus.replaceable ||
                   CatalogEntryStatus.newerInstalled => l10n.modelInstalled,
                   CatalogEntryStatus.updatable => l10n.updateAction,
                   _ => l10n.downloadAction,
@@ -187,18 +186,12 @@ class _CatalogEntryView extends StatelessWidget {
           ],
         ),
         // Repairs an installed Model whose files were damaged since.
-        if (activity == null &&
-            (status == CatalogEntryStatus.installed ||
-                status == CatalogEntryStatus.replaceable))
+        if (activity == null && status == CatalogEntryStatus.installed)
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: TextButton(
               onPressed: () => confirmDownload(context, entry, name),
-              child: Text(
-                status == CatalogEntryStatus.installed
-                    ? l10n.downloadAgainAction
-                    : l10n.replaceWithVersionAction(entry.version),
-              ),
+              child: Text(l10n.downloadAgainAction),
             ),
           ),
         if (activity != null && activity.id == entry.id) _Progress(activity),

@@ -13,10 +13,7 @@ enum CatalogEntryStatus {
   /// This version of it is installed.
   installed,
 
-  /// A newer version of it is installed, which this one can replace.
-  replaceable,
-
-  /// A newer version of it is installed, and this one can't be used here.
+  /// A newer version of it is installed.
   newerInstalled,
 
   /// It needs a newer version of the App, or of the App's Engine.
@@ -42,26 +39,11 @@ CatalogEntryStatus catalogEntryStatus(
   final installed = packages
       .where((package) => package.id == entry.id && package.reason == null)
       .firstOrNull;
-  final order = installed == null
-      ? null
-      : compareVersions(installed.version, entry.version);
-  if (order == 0) return CatalogEntryStatus.installed;
-  final obstacle = _obstacle(entry, runtimes, appVersion, engineVersion);
-  return switch (order) {
-    null => obstacle ?? CatalogEntryStatus.available,
-    < 0 => obstacle ?? CatalogEntryStatus.updatable,
-    _ when obstacle == null => CatalogEntryStatus.replaceable,
-    _ => CatalogEntryStatus.newerInstalled,
-  };
-}
-
-/// Why [entry] can't be used on this computer, or null when it can.
-CatalogEntryStatus? _obstacle(
-  CatalogEntry entry,
-  List<Runtime> runtimes,
-  String appVersion,
-  String engineVersion,
-) {
+  if (installed != null) {
+    final order = compareVersions(installed.version, entry.version);
+    if (order == 0) return CatalogEntryStatus.installed;
+    if (order > 0) return CatalogEntryStatus.newerInstalled;
+  }
   if (compareVersions(appVersion, entry.minAppVersion) < 0 ||
       entry.compatibleEngine.needsNewer(engineVersion)) {
     return CatalogEntryStatus.needsNewerApp;
@@ -72,5 +54,7 @@ CatalogEntryStatus? _obstacle(
   if (!runtimes.any((r) => r.available && entry.runtimes.contains(r.id))) {
     return CatalogEntryStatus.runtimeUnavailable;
   }
-  return null;
+  return installed == null
+      ? CatalogEntryStatus.available
+      : CatalogEntryStatus.updatable;
 }

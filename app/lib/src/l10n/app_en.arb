@@ -806,13 +806,6 @@
   "@downloadAgainAction": {
     "description": "Button under a Model to download that is installed already, to repair it. It opens a dialog first."
   },
-  "replaceWithVersionAction": "Replace with version {version}…",
-  "@replaceWithVersionAction": {
-    "description": "Button under a Model to download when a newer version than the listed one is installed: installs the listed one in its place, for example because the newer one is damaged or was withdrawn. It opens a dialog first.",
-    "placeholders": {
-      "version": { "type": "String", "example": "1.0.0" }
-    }
-  },
   "modelRuntimeUnavailable": "Can’t run on this computer.",
   "@modelRuntimeUnavailable": {
     "description": "Under a Model to download when no Runtime it needs works."
