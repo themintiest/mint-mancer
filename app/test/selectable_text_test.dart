@@ -42,7 +42,7 @@ void main() {
         'Your NVIDIA driver (version 531.18) is too old for the PyTorch '
         'package. Update it to version 570.65 or newer to use your graphics '
         'card. MintMancer will use the processor (CPU), which is much slower: '
-        'a Full HD image takes about 4 minutes.';
+        'with the High quality Model, a Full HD image takes about 4 minutes.';
     await _drag(tester, _start(tester, name), _end(tester, reason));
     await _pressCtrlC(tester);
 

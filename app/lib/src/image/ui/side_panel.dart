@@ -6,6 +6,7 @@ import 'package:mintmancer/src/image/state/upscale_state.dart';
 import 'package:mintmancer/src/image/ui/file_names.dart';
 import 'package:mintmancer/src/image/ui/job_footer.dart';
 import 'package:mintmancer/src/ui/shell/engine_status_view.dart';
+import 'package:mintmancer/src/ui/shell/model_setting.dart';
 
 /// The Image Workspace's side panel: the Device card pinned at the top, the
 /// file and the settings in the middle, which scrolls, and the cards and the
@@ -47,7 +48,14 @@ class SidePanel extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   spacing: 20,
-                  children: [_FileInfo(), _TargetScale(), _OutputFormat()],
+                  children: [
+                    _FileInfo(),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [_ModelSetting(), _TargetScale()],
+                    ),
+                    _OutputFormat(),
+                  ],
                 ),
               ),
             ),
@@ -109,6 +117,18 @@ class _FileInfo extends StatelessWidget {
       ],
     );
   }
+}
+
+class _ModelSetting extends StatelessWidget {
+  const _ModelSetting();
+
+  @override
+  Widget build(BuildContext context) => ModelSetting(
+    task: imageUpscalingTask,
+    enabled: context.select(
+      (UpscaleCubit cubit) => cubit.state.phase is UpscaleIdle,
+    ),
+  );
 }
 
 class _TargetScale extends StatelessWidget {

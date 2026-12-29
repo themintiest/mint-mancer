@@ -80,6 +80,7 @@ Type: filesandordirs; Name: "{#AppData}\installing"
 Type: filesandordirs; Name: "{#AppData}\downloads"
 Type: filesandordirs; Name: "{#AppData}\logs"
 Type: filesandordirs; Name: "{#AppData}\work"
+Type: files; Name: "{#AppData}\catalog-accepted.json"
 ; The bundled Python, with anything written into it after Setup.
 Type: filesandordirs; Name: "{app}\engine"
 

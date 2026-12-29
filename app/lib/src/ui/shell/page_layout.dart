@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// A full page in one centered column, at most 680 px wide, that scrolls when
-/// the window is short. Settings and About use it.
+/// the window is short. Models, Settings and About use
+/// it.
 class SingleColumnPage extends StatelessWidget {
   const SingleColumnPage({super.key, required this.children});
 

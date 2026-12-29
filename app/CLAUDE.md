@@ -32,13 +32,19 @@ setx MINTMANCER_PACKAGES_DIR "<repo>\engine\.dev-packages"
 
 A plain `uv sync` gives an Engine without PyTorch, and the App then reports that no upscaling Model is usable.
 
+### Downloading Models
+
+The Models page downloads Packages listed in the signed Catalog (`services/catalog_source.dart` has its address, `services/trusted_keys.dart` the public keys the App trusts). It does so only in an App that trusts at least one key. A debug build uses another Catalog when `MINTMANCER_CATALOG_URL` (an HTTPS address) and `MINTMANCER_CATALOG_KEY` (the public key that signs it, in base64) are both set, with `MINTMANCER_CATALOG_CERTIFICATE`, a PEM file, for a server whose certificate no authority signed. A release build ignores all three. How Packages are signed and published is in "Publishing Packages" in `engine/CLAUDE.md`.
+
+A Package is downloaded to `downloads` and unpacked into `installing`, both beside the packages folder, and moves into the packages folder in one rename while the Engine is stopped (`EngineSupervisor.withEngineStopped`).
+
 The shared run configuration `.run/MintMancer.run.xml` sets no environment variables: IntelliJ's Flutter run configurations pass `$PROJECT_DIR$` through unexpanded.
 
 **Copy diagnostics** says which Python and packages folder the App started the Engine with, where each came from, and which Runtime packages it put on the import path or skipped, and why. When the Engine fails to start, it adds the start error or exit code and the start of the Engine's stderr. Once it has started, it lists the Devices, Runtimes, Models and installed Packages the Engine reported, with their reason codes. Its "App events" section is the session's record, kept in memory by `EngineSupervisor`, of the switch to the CPU after repeated GPU crashes and of each Engine the App ended because a cancelled Job didn't stop. Each event gives its time in UTC, the Job id and the Device's id and name, never a file path. The record keeps the last 50 events and says how many earlier ones it dropped.
 
 ## Layout
 
-Code lives in `lib/src/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. The shared modules form layers, `ui` → `state` → `services` → `engine_client`, plus `l10n` and `theme` for `ui`. Each Workspace is a slice, `lib/src/<workspace>/{ui,state,services}`, with the same layers inside it. Import other App files as `package:mintmancer/...`. File names and where state types go (`<name>_state.dart`) are in `.claude/rules/code-organization.md`.
+Code lives in `lib/src/<module>/`, with modules and import direction as defined in `.claude/rules/architecture.md`. The shared modules form layers, `ui` → `state` → `services` → `engine_client` and `package_downloads`, plus `l10n` and `theme` for `ui`. Each Workspace is a slice, `lib/src/<workspace>/{ui,state,services}`, with the same layers inside it. Import other App files as `package:mintmancer/...`. File names and where state types go (`<name>_state.dart`) are in `.claude/rules/code-organization.md`.
 
 ### Workspaces
 
@@ -63,6 +69,7 @@ To add a Workspace (for example `video`):
 - Business logic lives in Cubits, Blocs and `services`. Widgets render state and forward user input.
 - Cubits and Blocs receive their `services` through constructors, so tests can pass fakes.
 - The Device chosen in Settings is saved as a `SavedDevice` (`services/settings_service.dart`): a GPU with its PCI vendor id, device id and name, any other Device by its id alone. A GPU's id can change, so `savedDevice` (`services/device_choice.dart`) falls back to the only GPU with the same vendor id, device id and name. When no Device matches, or several identical GPUs do, the App chooses automatically and the Device card says so.
+- The Model chosen for each Task is saved by its id (`Settings.models`). `chooseModel` (`services/model_choice.dart`) falls back to `RealESRGAN_x4plus`, then to the first usable Model, and the choice (`ui/shell/model_setting.dart`, which any Workspace can show for its Task) says so when the saved one can't be used. A Model's name and hint are in `ui/shell/model_names.dart`.
 - Automatic (`chooseDevice` in `services/device_choice.dart`) prefers a discrete GPU, then the CPU, then any other GPU. A Job can run on the CPU for that Job only (`JobSpec.onCpu`): the error card offers it when a Job ran out of memory on a GPU.
 
 ## Text and colors
@@ -78,4 +85,4 @@ To add a Workspace (for example `video`):
 
 - Widget tests pump the App with a fake Engine. See `.claude/rules/testing.md`.
 - The Engine's lifecycle is tested at `EngineSupervisor`'s interface (`test/engine_supervisor_test.dart`), against the same fake Engine on real time with short `EngineTimings`. See "Seam 3" in `.claude/rules/testing.md`.
-- `test/import_boundaries_test.dart` enforces the layering, the Workspace slices and their boundaries, that `lib/main.dart` imports no Workspace code, that no import cycle runs through the shell, generic file and folder names, and the no-network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.
+- `test/import_boundaries_test.dart` enforces the layering, the Workspace slices and their boundaries, that `lib/main.dart` imports no Workspace code, that no import cycle runs through the shell, generic file and folder names, and the network and process rules. Update its map when adding a module and `appWorkspaces` when adding a Workspace.

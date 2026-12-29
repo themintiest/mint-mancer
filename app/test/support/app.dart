@@ -6,13 +6,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mintmancer/src/engine_client/engine_process.dart';
+import 'package:mintmancer/src/services/catalog_service.dart';
+import 'package:mintmancer/src/services/catalog_source.dart';
 import 'package:mintmancer/src/services/diagnostics_service.dart';
 import 'package:mintmancer/src/services/engine_supervisor.dart';
+import 'package:mintmancer/src/services/package_installer.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 import 'package:mintmancer/src/state/diagnostics_cubit.dart';
 import 'package:mintmancer/src/services/working_folder.dart';
 import 'package:mintmancer/src/state/engine_cubit.dart';
 import 'package:mintmancer/src/state/job_queue_cubit.dart';
+import 'package:mintmancer/src/state/package_catalog_cubit.dart';
 import 'package:mintmancer/src/state/settings_cubit.dart';
 import 'package:mintmancer/src/ui/shell/mintmancer_app.dart';
 
@@ -69,6 +73,9 @@ const minimumWindowSize = Size(900, 600);
 /// [EngineSupervisor], for a test to make the planned changes that no screen
 /// makes yet.
 ///
+/// The App downloads Models from [catalogSource]; without one, as in an App
+/// that trusts no key, it can't download any.
+///
 /// Pass `settle: false` when the screen animates without end, such as a
 /// spinner.
 Future<SettingsCubit> pumpApp(
@@ -84,6 +91,7 @@ Future<SettingsCubit> pumpApp(
   Size windowSize = defaultWindowSize,
   Stopwatch Function()? engineStopwatch,
   void Function(EngineSupervisor supervisor)? onSupervisor,
+  CatalogSource? catalogSource,
 }) async {
   tester.view.physicalSize = windowSize;
   tester.view.devicePixelRatio = 1;
@@ -96,6 +104,10 @@ Future<SettingsCubit> pumpApp(
   );
   onSupervisor?.call(supervisor);
   final engine = EngineCubit(supervisor);
+  final catalogs = CatalogService(
+    catalogSource ?? CatalogSource(url: Uri(), trustedKeys: const []),
+    acceptedFile: File('${service.file.parent.path}/catalog-accepted.json'),
+  );
   final diagnostics = DiagnosticsService(
     logFolder: logFolder ?? tempFolder(),
     homeFolder: homeFolder,
@@ -110,6 +122,11 @@ Future<SettingsCubit> pumpApp(
         supervisor,
         WorkingFolder(workingFolder ?? tempFolder()),
         settings,
+      ),
+      packageCatalogCubit: PackageCatalogCubit(
+        engine,
+        catalogs,
+        PackageInstaller(supervisor, catalogs),
       ),
       settingsCubit: settings,
       diagnosticsCubit: DiagnosticsCubit(diagnostics, engine),

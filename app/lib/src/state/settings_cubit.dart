@@ -37,6 +37,10 @@ class SettingsCubit extends Cubit<Settings> {
     ),
   );
 
+  /// Chooses the Model that Jobs of the Task [task] run with.
+  Future<void> setModel(String task, String model) =>
+      _update(state.copyWith(models: {...state.models, task: model}));
+
   Future<void> _update(Settings settings) async {
     if (settings == state) return;
     emit(settings);

@@ -105,6 +105,7 @@ class Settings {
     this.colorScheme = ColorSchemePreference.system,
     this.lastWorkspace = WorkspaceId.image,
     this.device,
+    this.models = const {},
   });
 
   /// Reads settings from the file's JSON. A missing or invalid value falls
@@ -126,6 +127,11 @@ class Settings {
       const Settings().lastWorkspace,
     ),
     device: SavedDevice.fromJson(json['device']),
+    models: {
+      if (json['models'] case final Map<String, Object?> models)
+        for (final MapEntry(key: task, value: model) in models.entries)
+          if (model is String && model.isNotEmpty) task: model,
+    },
   );
 
   final LanguagePreference language;
@@ -139,11 +145,17 @@ class Settings {
   /// chooses automatically.
   final SavedDevice? device;
 
+  /// The id of the Model the user chose for each Task, by the Task's id. One
+  /// is kept when that Model is missing or unusable, in which case the App
+  /// chooses another.
+  final Map<String, String> models;
+
   Map<String, Object?> toJson() => {
     'language': language.name,
     'color_scheme': colorScheme.name,
     'last_workspace': lastWorkspace.name,
     'device': device?.toJson(),
+    'models': models,
   };
 
   Settings copyWith({
@@ -151,11 +163,13 @@ class Settings {
     ColorSchemePreference? colorScheme,
     WorkspaceId? lastWorkspace,
     SavedDevice? Function()? device,
+    Map<String, String>? models,
   }) => Settings(
     language: language ?? this.language,
     colorScheme: colorScheme ?? this.colorScheme,
     lastWorkspace: lastWorkspace ?? this.lastWorkspace,
     device: device == null ? this.device : device(),
+    models: models ?? this.models,
   );
 
   @override
@@ -164,10 +178,20 @@ class Settings {
       other.language == language &&
       other.colorScheme == colorScheme &&
       other.lastWorkspace == lastWorkspace &&
-      other.device == device;
+      other.device == device &&
+      other.models.length == models.length &&
+      models.entries.every((e) => other.models[e.key] == e.value);
 
   @override
-  int get hashCode => Object.hash(language, colorScheme, lastWorkspace, device);
+  int get hashCode => Object.hash(
+    language,
+    colorScheme,
+    lastWorkspace,
+    device,
+    Object.hashAllUnordered(
+      models.entries.map((e) => Object.hash(e.key, e.value)),
+    ),
+  );
 }
 
 T _enumByName<T extends Enum>(Object? value, List<T> values, T fallback) {

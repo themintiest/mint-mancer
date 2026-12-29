@@ -12,7 +12,7 @@ The first release is being prepared. No release is available yet.
 
 ## Goals
 
-- **Local and offline**: your images never leave your computer, and the app makes no network calls.
+- **Local and offline**: your images never leave your computer. The app goes online only to list and download more Models, and only when you ask it to.
 - **GPU-accelerated**: uses an NVIDIA, AMD or Intel GPU through Vulkan when its driver supports Vulkan and FP16 calculations, and falls back to the CPU, which is much slower, otherwise.
 - **Easy to install**: one offline installer, with no need to install Python, CUDA or AI frameworks yourself, and no administrator rights.
 - **Easy to use**: sensible defaults for people who have never opened a terminal.

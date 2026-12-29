@@ -10,9 +10,11 @@ import 'package:mintmancer/src/engine_client/engine_process.dart';
 import 'package:mintmancer/src/services/engine_supervisor.dart';
 
 import 'support/app.dart';
+import 'support/catalog_server.dart';
 import 'support/clipboard.dart';
 import 'support/fake_engine.dart';
 import 'support/image_files.dart';
+import 'support/model_download.dart';
 
 const picture = r'C:\Users\Test\Pictures\ảnh_bãi_biển_hoàng_hôn_rất_dài.jpg';
 
@@ -155,6 +157,7 @@ final actions = <String, Future<void> Function(WidgetTester, FakeEngine)>{
     await tester.pumpAndSettle();
     expect(find.text('Chỉ dùng cho ảnh này'), findsOneWidget);
   },
+  'Models': (tester, _) => openRailEntry(tester, 'Mô hình'),
   'Settings': (tester, _) => openRailEntry(tester, 'Cài đặt'),
   'About': (tester, _) => openRailEntry(tester, 'Giới thiệu'),
   'Diagnostics copied': (tester, _) async {
@@ -548,6 +551,62 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Tự động (khuyến nghị)'), findsWidgets);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('The choice of the Model fits in Vietnamese at the minimum '
+      'size', (tester) async {
+    setVietnamese(tester);
+    final file = tempSettingsFile()
+      ..createSync(recursive: true)
+      ..writeAsStringSync('{"models": {"image_upscaling": "gone"}}');
+    final engine = FakeEngine(
+      hello: helloResult(models: [defaultModel, fastModel]),
+    );
+    await pumpApp(
+      tester,
+      engine.start,
+      settingsFile: file,
+      windowSize: minimumWindowSize,
+    );
+    expect(find.textContaining('mô hình bạn đã chọn'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('model-setting')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Downloading a Model fits in Vietnamese at the minimum size', (
+    tester,
+  ) async {
+    setVietnamese(tester);
+    final app = await ModelDownload.start(tester);
+    final until = Completer<void>();
+    app.server.waits[packageFile] = (after: 200, until: until);
+    await app.publish((s) => s.publish([TestPackage(s)]));
+    await app.openModels(label: 'Mô hình', windowSize: minimumWindowSize);
+    await app.tap(find.text('Tìm mô hình'));
+    await app.waitFor(find.text('Tải về…'));
+    expect(find.text('Một mô hình nhỏ và nhanh.'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await app.tap(find.text('Tải về…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    expect(tester.takeException(), isNull);
+
+    // It downloads, then breaks off.
+    await app.tap(find.widgetWithText(FilledButton, 'Tải về'));
+    await app.waitFor(find.textContaining('MB /'));
+    expect(tester.takeException(), isNull);
+    await app.tap(find.text('Hủy'));
+    await app.waitFor(find.text('Tải về…'));
+    until.complete();
+    app.server.waits.clear();
+
+    app.server.cutOff[packageFile] = 300;
+    await app.tap(find.text('Tải về…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    await app.tap(find.widgetWithText(FilledButton, 'Tải về'));
+    await app.waitFor(find.textContaining('không kết nối được'));
     expect(tester.takeException(), isNull);
   });
 }

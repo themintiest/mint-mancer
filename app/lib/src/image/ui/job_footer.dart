@@ -39,7 +39,8 @@ class _Ready extends StatelessWidget {
     final engine = context.watch<EngineCubit>().state;
     final upscale = context.read<UpscaleCubit>();
     final canStart = state.canUpscale && engine.canRunJobs;
-    final noModel = engine is EngineReady && engine.jobModel == null;
+    final noModel =
+        engine is EngineReady && engine.modelChoice(null).model == null;
     final hint = state.image == null
         ? l10n.upscaleHintNoImage
         : engine is EngineStarting || engine is EngineStopping

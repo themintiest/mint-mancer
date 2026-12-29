@@ -252,7 +252,7 @@ void main() {
   });
 
   group('running a Job', () {
-    testWidgets('uses the first usable Model', (tester) async {
+    testWidgets('uses the usable Model', (tester) async {
       await pumpEnglishApp(
         tester,
         withEngine: () => FakeEngine(
@@ -663,7 +663,8 @@ void main() {
     group('out of memory', () {
       const useCpu = 'Use the processor (CPU)';
       const estimate =
-          'On the processor (CPU), a Full HD image takes about 4 minutes.';
+          'On the processor (CPU), a Full HD image takes about 4 minutes with '
+          'the High quality Model.';
 
       Finder inDeviceCard(String text) => find.descendant(
         of: find.byKey(const ValueKey('device-card')),

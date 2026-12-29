@@ -4,12 +4,14 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:mintmancer/src/services/bundled_python_notices.dart';
 import 'package:mintmancer/src/services/device_choice.dart';
 import 'package:mintmancer/src/services/engine_supervisor.dart';
+import 'package:mintmancer/src/services/model_choice.dart';
 import 'package:mintmancer/src/services/package_licenses.dart';
 import 'package:mintmancer/src/services/protocol_types.dart';
 import 'package:mintmancer/src/services/settings_service.dart';
 
 export 'package:mintmancer/src/services/device_choice.dart'
     show CpuFallback, DeviceChoice, savedDevice;
+export 'package:mintmancer/src/services/model_choice.dart' show ModelChoice;
 export 'package:mintmancer/src/services/package_licenses.dart'
     show PackageLicenseText;
 export 'package:mintmancer/src/services/protocol_types.dart'
@@ -60,7 +62,11 @@ class EngineReady extends EngineState {
     this.packages = const [],
     this.launch,
     this.cpuOnly = false,
+    this.engineVersion = '',
   });
+
+  /// The Engine's own version.
+  final String engineVersion;
 
   @override
   final EngineLaunch? launch;
@@ -76,8 +82,9 @@ class EngineReady extends EngineState {
   final List<Runtime> runtimes;
   final List<InstalledPackage> packages;
 
-  /// The Model a Job runs with: the first usable one. Null when none is.
-  Model? get jobModel => models.where((model) => model.usable).firstOrNull;
+  /// The Model a Job runs with, given the id of the one the user [chosen]
+  /// for its Task (null for none). See [chooseModel].
+  ModelChoice modelChoice(String? chosen) => chooseModel(models, chosen);
 
   /// The Device Jobs run on, given the Device the user [chosen] in Settings
   /// (null for Automatic). See [chooseDevice].
@@ -89,7 +96,8 @@ class EngineReady extends EngineState {
       devices.where((d) => d.usable && d.kind == DeviceKind.cpu).firstOrNull;
 
   @override
-  bool get canRunJobs => jobModel != null && deviceChoice(null).device != null;
+  bool get canRunJobs =>
+      modelChoice(null).model != null && deviceChoice(null).device != null;
 }
 
 /// The Engine speaks another protocol version: the installation is broken.
@@ -159,6 +167,7 @@ class EngineCubit extends Cubit<EngineState> {
         packages: info.packages,
         launch: launch,
         cpuOnly: cpuOnly,
+        engineVersion: info.engineVersion,
       ),
     EngineStatusStopping() => const EngineStopping(),
     EngineStatusFailed(:final reason, :final plannedRestart) => EngineFailed(
