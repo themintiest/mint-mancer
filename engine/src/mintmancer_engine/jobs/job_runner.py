@@ -25,7 +25,7 @@ type ReportProgress = Callable[[str, int, int], None]
 ERROR_CODES: dict[type[Exception], str] = {
     Cancelled: "cancelled",
     ModelUnavailable: "model_unavailable",
-    # A Model whose weights don't match their checksum can't be used.
+    # A Model whose weights are gone or don't match their checksum can't be used.
     WeightsMismatch: "model_unavailable",
     OutOfMemory: "out_of_memory",
     # The whole image is held in the RAM, whatever the Device.

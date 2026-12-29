@@ -56,6 +56,25 @@ def test_a_model_whose_weights_dont_match_their_checksum_is_unavailable(
     assert "match" in mismatch[0]
 
 
+def test_a_model_whose_weights_are_gone_since_the_start_is_unavailable(
+    start_engine_with_fake: StartEngine, packages_dir: Path, tmp_path: Path
+):
+    """As when another copy of the App replaces the Package, or an antivirus takes the file."""
+    write_image(tmp_path / "input.png", 40, 30)
+    manifest, files = model_manifest(models=[fake_model("fake_x2", 2, weights=TWO_FILE_WEIGHTS)])
+    folder = write_package(packages_dir, manifest, files)
+    engine = start_engine_with_fake(packages=packages_dir)
+    engine.request(HELLO)
+    (folder / "weights/fake_x2.bin").unlink()
+
+    _, response = run_job(engine, job_run(tmp_path, model="fake_x2"))
+
+    assert_job_failed(response, "model_unavailable")
+    assert_no_output(tmp_path)
+    assert loads(engine, "fake_x2") == 0
+    assert "its weights file, fake_x2.bin, can't be read" in engine.log()
+
+
 # A Model whose weights for the fake Runtime are two files, as ncnn's are, and for the
 # spare Runtime one file.
 TWO_FILE_WEIGHTS = {

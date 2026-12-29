@@ -19,7 +19,8 @@ logger = logging.getLogger(__name__)
 
 
 class WeightsMismatch(Exception):
-    """A Model's weights file doesn't match its checksum in its Model package's manifest."""
+    """A Model's weights file can't be read, or doesn't match its checksum in its Model
+    package's manifest."""
 
 
 class ModelCache:
@@ -30,8 +31,8 @@ class ModelCache:
     def upscaler(self, model: Model, device: DeviceFacts) -> ImageUpscaler:
         """The ImageUpscaler of `model`, loaded on `device`.
 
-        Raises WeightsMismatch, having loaded nothing, when a weights file doesn't match its
-        checksum. The Model loaded until then stays loaded in that case.
+        Raises WeightsMismatch, having loaded nothing, when a weights file can't be read or
+        doesn't match its checksum. The Model loaded until then stays loaded in that case.
         """
         key = (model, device.id)
         if self._key == key and self._upscaler is not None:
@@ -54,8 +55,18 @@ class ModelCache:
 
 def _check_weights(model: Model) -> None:
     for weights in model.weights:
-        with weights.path.open("rb") as file:
-            found = hashlib.file_digest(file, "sha256").hexdigest()
+        try:
+            with weights.path.open("rb") as file:
+                found = hashlib.file_digest(file, "sha256").hexdigest()
+        except OSError as error:
+            # It was there when the Engine started.
+            logger.warning(
+                "Model %s can't be used: its weights file, %s, can't be read: %s",
+                model.id,
+                weights.path.name,
+                error.strerror,
+            )
+            raise WeightsMismatch(model.id) from error
         if found != weights.sha256:
             logger.warning(
                 "Model %s can't be used: its weights file, %s, doesn't match its checksum",
