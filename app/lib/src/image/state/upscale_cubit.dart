@@ -95,6 +95,13 @@ class UpscaleCubit extends Cubit<UpscaleState> {
     emit(state.copyWith(outputFormat: format));
   }
 
+  /// Forgets that the last Job's Model couldn't be used: Jobs may now run with
+  /// another one, or with a repaired one.
+  void modelsChanged() {
+    if (state.errorCode != modelUnavailableCode) return;
+    emit(state.copyWith(errorCode: () => null));
+  }
+
   /// Submits a Job for the chosen image with the current settings.
   void upscale() => _submit();
 

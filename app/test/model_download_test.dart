@@ -234,6 +234,15 @@ void main() {
     expect(find.textContaining('reinstall MintMancer'), findsNothing);
     await app.tap(find.text('Open Models'));
     expect(find.text('Download again…').hitTestable(), findsOneWidget);
+
+    // Repaired, it is no longer reported.
+    await app.tap(find.text('Download again…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    await app.tap(find.widgetWithText(FilledButton, 'Download'));
+    await app.waitFor(find.byType(LinearProgressIndicator));
+    await app.waitFor(find.text('Download again…'));
+    await app.tap(find.text('Image'));
+    expect(find.byKey(const ValueKey('error-card')), findsNothing);
   });
 
   testWidgets('nothing is installed from a list that has expired since', (

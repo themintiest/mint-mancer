@@ -104,6 +104,24 @@ void main() {
     expect(await modelOfJob(tester, engine), 'RealESRGAN_x4plus');
   });
 
+  testWidgets('choosing another Model clears the error about the last one', (
+    tester,
+  ) async {
+    final engine = engineWith([defaultModel, fastModel]);
+    await pumpApp(tester, engine.start, settingsFile: savedModel(fastModelId));
+    await modelOfJob(tester, engine);
+    engine.fail('model_unavailable');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('error-card')), findsOneWidget);
+
+    await tester.tap(setting);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('High quality').last);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('error-card')), findsNothing);
+  });
+
   testWidgets('without a Model for the Device, no Job can start', (
     tester,
   ) async {
