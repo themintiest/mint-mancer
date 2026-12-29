@@ -724,6 +724,15 @@ void main() {
       );
       expect(button.onPressed, isNull);
       await closeApp(tester);
+
+      // Nor does it replace a newer version that may work.
+      Directory('${app.packages.path}/$fastModelId/1.1.0')
+          .createSync(recursive: true);
+      await app.openModels();
+      await app.tap(find.text('Find Models'));
+      await app.waitForInstalled();
+      expect(find.textContaining('Replace with version'), findsNothing);
+      await closeApp(tester);
     }
   });
 

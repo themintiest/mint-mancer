@@ -178,6 +178,7 @@ class _CatalogEntryView extends StatelessWidget {
                     : null,
                 child: Text(switch (status) {
                   CatalogEntryStatus.installed ||
+                  CatalogEntryStatus.replaceable ||
                   CatalogEntryStatus.newerInstalled => l10n.modelInstalled,
                   CatalogEntryStatus.updatable => l10n.updateAction,
                   _ => l10n.downloadAction,
@@ -188,7 +189,7 @@ class _CatalogEntryView extends StatelessWidget {
         // Repairs an installed Model whose files were damaged since.
         if (activity == null &&
             (status == CatalogEntryStatus.installed ||
-                status == CatalogEntryStatus.newerInstalled))
+                status == CatalogEntryStatus.replaceable))
           Align(
             alignment: AlignmentDirectional.centerEnd,
             child: TextButton(
