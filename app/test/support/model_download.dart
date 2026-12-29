@@ -77,12 +77,14 @@ class ModelDownload {
     ]..sort();
   }
 
-  /// What is left in the folder a download goes through.
+  /// The folder a download goes through.
+  Directory get downloads => Directory(_path('mintmancer-downloads'));
+
+  /// What is left in [downloads].
   List<String> get leftovers {
-    final folder = Directory(_path('mintmancer-downloads'));
-    if (!folder.existsSync()) return const [];
+    if (!downloads.existsSync()) return const [];
     return [
-      for (final entry in folder.listSync())
+      for (final entry in downloads.listSync())
         entry.path.split(Platform.pathSeparator).last,
     ];
   }

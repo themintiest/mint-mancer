@@ -215,6 +215,34 @@ void main() {
     );
   }, skip: !Platform.isWindows);
 
+  testWidgets('a packages folder that is a link gets its downloads beside the '
+      'folder it leads to', (tester) async {
+    // As on another drive, where a rename from beside the link fails.
+    final app = await ModelDownload.start(tester);
+    final elsewhere = tempFolder();
+    final real = Directory('${elsewhere.path}${Platform.pathSeparator}real')
+      ..createSync();
+    final made = Process.runSync('cmd', [
+      '/c',
+      'mklink',
+      '/J',
+      app.packages.path,
+      real.path,
+    ]);
+    expect(made.exitCode, 0, reason: '${made.stdout}${made.stderr}');
+    await app.publish((s) => s.publish([TestPackage(s)]));
+    await app.openModels();
+    await app.download();
+    await app.waitForInstalled();
+
+    expect(app.installed, ['1.0.0']);
+    expect(app.downloads.existsSync(), isFalse);
+    expect(
+      Directory('${elsewhere.path}/mintmancer-downloads').listSync(),
+      isEmpty,
+    );
+  }, skip: !Platform.isWindows);
+
   testWidgets('what an earlier session left behind is deleted', (tester) async {
     final app = await ModelDownload.start(tester);
     final stale = Directory('${app.folder.path}/mintmancer-downloads/session-1')

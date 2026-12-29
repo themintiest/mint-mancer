@@ -168,12 +168,23 @@ class PackageInstaller {
 
   /// The packages folder can be anywhere in a debug build, even beside the
   /// user's own Downloads folder, so the name is one only MintMancer uses.
-  static SessionFolder _downloadsBeside(String packagesFolder) => SessionFolder(
-    Directory(
-      '${Directory(packagesFolder).parent.path}$_separator'
-      'mintmancer-downloads',
-    ),
-  );
+  ///
+  /// When the packages folder is a link, it goes beside the folder the link
+  /// leads to, which can be on another drive: a folder can't be renamed from
+  /// one drive to another.
+  static SessionFolder _downloadsBeside(String packagesFolder) {
+    var folder = Directory(packagesFolder);
+    try {
+      if (FileSystemEntity.isLinkSync(folder.path)) {
+        folder = Directory(folder.resolveSymbolicLinksSync());
+      }
+    } on FileSystemException {
+      // It leads nowhere: the install fails and says so.
+    }
+    return SessionFolder(
+      Directory('${folder.parent.path}${_separator}mintmancer-downloads'),
+    );
+  }
 
   static void _checkDiskSpace(Directory folder, int needed) {
     final free = freeDiskSpace(folder.path);
