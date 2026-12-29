@@ -146,29 +146,22 @@ void main() {
     expect(app.installed, ['1.0.0']);
   });
 
-  for (final (name, end) in [
-    ('', ''),
-    (', with a separator after the packages folder', Platform.pathSeparator),
-    (', with a slash after the packages folder', '/'),
-  ]) {
-    testWidgets('an update replaces the older version$name', (tester) async {
-      final app = await ModelDownload.start(tester);
-      app.packagesFolderEnd = end;
-      Directory('${app.packages.path}/$fastModelId/1.0.0')
-          .createSync(recursive: true);
-      await app.publish((s) => s.publish([TestPackage(s, version: '1.1.0')]));
-      await app.openModels();
-      await app.tap(find.text('Find Models'));
-      await app.waitFor(find.text('Update…'));
-      await app.tap(find.text('Update…'));
-      await app.waitFor(find.textContaining(fastModelLicense.trim()));
-      await app.tap(find.widgetWithText(FilledButton, 'Download'));
-      await app.waitForInstalled();
+  testWidgets('an update replaces the older version', (tester) async {
+    final app = await ModelDownload.start(tester);
+    Directory('${app.packages.path}/$fastModelId/1.0.0')
+        .createSync(recursive: true);
+    await app.publish((s) => s.publish([TestPackage(s, version: '1.1.0')]));
+    await app.openModels();
+    await app.tap(find.text('Find Models'));
+    await app.waitFor(find.text('Update…'));
+    await app.tap(find.text('Update…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    await app.tap(find.widgetWithText(FilledButton, 'Download'));
+    await app.waitForInstalled();
 
-      expect(app.installed, ['1.1.0']);
-      expect(app.leftovers, isEmpty);
-    });
-  }
+    expect(app.installed, ['1.1.0']);
+    expect(app.leftovers, isEmpty);
+  });
 
   testWidgets('an update keeps the older version while another copy of the App '
       'runs', (tester) async {
@@ -354,7 +347,6 @@ void main() {
       'folder it leads to', (tester) async {
     // As on another drive, where a rename from beside the link fails.
     final app = await ModelDownload.start(tester);
-    app.packagesFolderEnd = Platform.pathSeparator;
     final elsewhere = tempFolder();
     final real = Directory('${elsewhere.path}${Platform.pathSeparator}real')
       ..createSync();

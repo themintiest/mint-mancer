@@ -53,8 +53,7 @@ class PackageInstaller {
   }) async {
     CatalogService.checkNotExpired(catalog);
     final name = '${entry.id}-${entry.version}';
-    final packages = _plainPath(packagesFolder);
-    final sessions = _downloadsBeside(packages);
+    final sessions = _downloadsBeside(packagesFolder);
     try {
       final own = sessions.claim();
       final file = File('${own.path}$_separator$name.part');
@@ -82,7 +81,7 @@ class PackageInstaller {
         trustedKeys: _catalogs.source.trustedKeys,
       );
       await _unpack(file, entry.file.sha256, unpacked, expected);
-      await _apply(entry, unpacked, packages);
+      await _apply(entry, unpacked, packagesFolder);
       return true;
     } on DownloadException {
       // [fetching] lets only a cancelled download through.
@@ -146,8 +145,7 @@ class PackageInstaller {
       for (final folders in await installedPackageFolders(packagesFolder)) {
         for (final folder in folders) {
           final version = folder.path.split(_separator).last;
-          final id = folder.parent.path.split(_separator).last;
-          if (id != entry.id || version == entry.version) {
+          if (folder.parent.path != versions.path || version == entry.version) {
             continue;
           }
           try {
@@ -167,18 +165,7 @@ class PackageInstaller {
   /// Deletes what an App that stopped partway left behind, but nothing that
   /// another running copy is downloading or installing. Never throws.
   static void removeLeftovers(String packagesFolder) =>
-      _downloadsBeside(_plainPath(packagesFolder)).removeLeftovers();
-
-  /// [folder] with Windows' own separators and none at its end, however
-  /// MINTMANCER_PACKAGES_DIR is written: paths are compared as text here, and
-  /// a link followed by a separator doesn't count as one.
-  static String _plainPath(String folder) {
-    var path = Platform.isWindows ? folder.replaceAll('/', r'\') : folder;
-    while (path.endsWith(_separator) && Directory(path).parent.path != path) {
-      path = path.substring(0, path.length - 1);
-    }
-    return path;
-  }
+      _downloadsBeside(packagesFolder).removeLeftovers();
 
   /// The packages folder can be anywhere in a debug build, even beside the
   /// user's own Downloads folder, so the name is one only MintMancer uses.
