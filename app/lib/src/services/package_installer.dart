@@ -67,6 +67,8 @@ class PackageInstaller {
           onProgress: onProgress,
         ),
       );
+      // Cancelled after the last byte came, while the file was being written.
+      if (cancellation.cancelled) return false;
       onInstall?.call();
       final expected = ExpectedPackage(
         id: entry.id,
@@ -132,11 +134,17 @@ class PackageInstaller {
     final target = Directory('${versions.path}$_separator${entry.version}');
     final result = await _supervisor.withEngineStopped(() async {
       await versions.create(recursive: true);
-      // The same version, when it is installed but broken.
-      if (await target.exists()) {
-        await _rename(target, '${unpacked.path}.replaced');
+      // The same version, downloaded again. It may still work, so it goes
+      // back when the new one can't take its place.
+      final replaced = Directory('${unpacked.path}.replaced');
+      final replaces = await target.exists();
+      if (replaces) await _rename(target, replaced.path);
+      try {
+        await _rename(unpacked, target.path);
+      } on FileSystemException {
+        if (replaces) await _rename(replaced, target.path);
+        rethrow;
       }
-      await _rename(unpacked, target.path);
       if (_workingFolder.anotherCopyRuns) return;
       for (final folders in await installedPackageFolders(packagesFolder)) {
         for (final folder in folders) {

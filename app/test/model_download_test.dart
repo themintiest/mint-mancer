@@ -174,6 +174,47 @@ void main() {
     expect(app.leftovers, isEmpty);
   });
 
+  testWidgets('an installed Model stays when the new download can’t take its '
+      'place', (tester) async {
+    final app = await ModelDownload.start(tester);
+    await app.publish((s) => s.publish([TestPackage(s)]));
+    await app.openModels();
+    await app.download();
+    await app.waitForInstalled();
+    // A running Job holds the install back once the download is unpacked.
+    await app.tap(find.text('Image'));
+    await dropFiles(tester, [ImageFiles(tempFolder()).png('a.png', 40, 30)]);
+    await app.tap(find.widgetWithText(FilledButton, 'Upscale'));
+    await app.tap(find.text('Models'));
+    await app.tap(find.text('Download again…'));
+    await app.waitFor(find.textContaining(fastModelLicense.trim()));
+    await app.tap(find.widgetWithText(FilledButton, 'Download'));
+    await app.waitFor(find.textContaining('A running upscale finishes first'));
+    File? manifest() =>
+        Directory('${app.folder.path}/mintmancer-downloads')
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((file) => file.path.endsWith('package.json'))
+            .firstOrNull;
+    for (var i = 0; i < 50 && manifest() == null; i++) {
+      await settleRealTime(tester);
+    }
+    // Windows doesn't move a folder while a file in it is open, as a virus
+    // scanner can have it.
+    final scanned = manifest()!.openSync();
+    addTearDown(scanned.closeSync);
+
+    app.engines.current.succeed();
+    await app.waitFor(find.textContaining('couldn’t save the files'));
+
+    expect(app.installed, ['1.0.0']);
+    expect(
+      File('${app.packages.path}/$fastModelId/1.0.0/weights.param')
+          .readAsStringSync(),
+      'param 1.0.0',
+    );
+  }, skip: !Platform.isWindows);
+
   testWidgets('what an earlier session left behind is deleted', (tester) async {
     final app = await ModelDownload.start(tester);
     final stale = Directory('${app.folder.path}/mintmancer-downloads/session-1')
