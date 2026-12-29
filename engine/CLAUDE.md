@@ -90,7 +90,13 @@ The script runs on the maintainer's machine only: private keys stay out of the r
    gh release upload catalog dist/packages/*.licenses.txt dist/packages/catalog.json --clobber --repo themintiest/mint-mancer-packages
    ```
 
-The Catalog expires after a year (`--days`), and then the App refuses it: repeat steps 3 and 4's second command before that. To replace a key:
+The Catalog expires after a year (`--days`), and then the App refuses it: repeat steps 3 and 4's second command before that. The Catalog gives the SHA-256 of each published Package file, so when `engine/dist/packages/` no longer holds them, as on another machine, download the published ones instead of packing them again, which can give a different file with another Python:
+
+```sh
+gh release download realesr-general-x4v3-1.0.0 --dir dist/packages --repo themintiest/mint-mancer-packages
+gh release download catalog --pattern "*.licenses.txt" --dir dist/packages --repo themintiest/mint-mancer-packages
+```
+ To replace a key:
 
 1. Release an App that trusts both.
 2. Pack a new version of every Package, signed with both (`--key` twice), since a published version is never signed again. Then sign the Catalog with both. `catalog` refuses to list a Package that lacks a signature by one of its keys: an App that trusts only that key would refuse it after downloading it.

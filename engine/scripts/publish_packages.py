@@ -28,6 +28,7 @@ import base64
 import getpass
 import hashlib
 import json
+import shutil
 import sys
 import time
 import zipfile
@@ -162,6 +163,15 @@ def newest(folder: Path) -> Path:
     return max(versions, key=lambda path: [int(part) for part in path.name.split(".")])
 
 
+def zip_entry(name: str) -> zipfile.ZipInfo:
+    """An entry of a Package file, with a fixed date: packing the same Package again gives the
+    same file, whose SHA-256 the Catalog lists."""
+    entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+    entry.compress_type = zipfile.ZIP_DEFLATED
+    entry.external_attr = 0o644 << 16
+    return entry
+
+
 def pack(args: argparse.Namespace) -> None:
     keys = load_keys(args)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -181,10 +191,15 @@ def pack(args: argparse.Namespace) -> None:
             raise SystemExit(f"{target.name} exists already: a published version never changes")
         partial = target.with_suffix(".part")
         with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
-            archive.writestr(MANIFEST, data)
-            archive.writestr(SIGNATURES, json.dumps(signed, indent=2) + "\n")
+            archive.writestr(zip_entry(MANIFEST), data)
+            archive.writestr(zip_entry(SIGNATURES), json.dumps(signed, indent=2) + "\n")
             for entry in manifest["files"]:
-                archive.write(folder / entry["path"], entry["path"])
+                source = folder / entry["path"]
+                packed = zip_entry(entry["path"])
+                # Known before it is written, so that a file over 2 GiB fits.
+                packed.file_size = source.stat().st_size
+                with source.open("rb") as file, archive.open(packed, "w") as target_file:
+                    shutil.copyfileobj(file, target_file, 1 << 20)
         if partial.stat().st_size > LARGEST_FILE:
             partial.unlink()
             raise SystemExit(f"{name} is over GitHub Releases' 2 GiB for one file")

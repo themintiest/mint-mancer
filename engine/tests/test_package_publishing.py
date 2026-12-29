@@ -7,6 +7,7 @@ checks of what it writes are in the App's tests.
 import base64
 import hashlib
 import json
+import os
 import shutil
 import subprocess
 import zipfile
@@ -153,6 +154,23 @@ def test_a_package_without_a_signature_by_each_key_is_not_listed(
     # As when the first key is lost, while every App still trusts it.
     succeed("catalog", "--key", keys[1], "--out", out, "--accept-other-keys")
     assert (out / "catalog.json").exists()
+
+
+def test_packing_the_same_package_again_gives_the_same_file(
+    keys: list[Path], packages: Path, tmp_path: Path
+) -> None:
+    """Whoever lost the published file can make it again, as the Catalog gives its checksum."""
+    name = f"{PACKAGE}-1.0.0.zip"
+    assert pack(keys[:1], packages, tmp_path / "first").returncode == 0
+    for path in (packages / PACKAGE / "1.0.0").iterdir():
+        os.utime(path, (1_000_000_000, 1_000_000_000))
+    assert pack(keys[:1], packages, tmp_path / "second").returncode == 0
+
+    first, second = (tmp_path / out / name for out in ("first", "second"))
+    assert first.read_bytes() == second.read_bytes()
+    with zipfile.ZipFile(first) as archive:
+        # Nor does it say when it was packed.
+        assert {info.date_time for info in archive.infolist()} == {(1980, 1, 1, 0, 0, 0)}
 
 
 def test_a_file_that_differs_from_the_manifest_is_not_packed(
